@@ -12,6 +12,7 @@ from typing import Any
 
 import typer
 
+from onefinance.audit._capture import capture_cache_activity
 from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
@@ -256,14 +257,15 @@ def price(
 
     try:
         client = _make_client(config)
-        bars = client.get_price_history(
-            symbol,
-            start=s,
-            end=e,
-            no_cache=effective_no_cache,
-            provider=provider,
-            ttl=ttl,
-        )
+        with capture_cache_activity() as activity:
+            bars = client.get_price_history(
+                symbol,
+                start=s,
+                end=e,
+                no_cache=effective_no_cache,
+                provider=provider,
+                ttl=ttl,
+            )
         data = [b.model_dump(mode="json") for b in bars]
         if adjusted:
             for row in data:
@@ -274,7 +276,7 @@ def price(
             data,
             {
                 "source": source,
-                "cache_hit": not effective_no_cache,
+                **activity.metadata,
                 "rows": len(data),
                 "adjusted": adjusted,
             },
@@ -345,12 +347,13 @@ def quote(
 
     try:
         client = _make_client(config)
-        q = client.get_quote(
-            symbol,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
-            provider=provider,
-            enrich=enrich,
-        )
+        with capture_cache_activity() as activity:
+            q = client.get_quote(
+                symbol,
+                no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+                provider=provider,
+                enrich=enrich,
+            )
         data = q.model_dump(mode="json")
         data["price_age_seconds"] = _price_age_seconds(q.timestamp)
         envelope = make_envelope(
@@ -358,7 +361,7 @@ def quote(
             data,
             {
                 "source": q.source,
-                "cache_hit": not no_cache,
+                **activity.metadata,
                 "enriched": enrich,
                 "rows": 1,
             },
@@ -953,15 +956,16 @@ def indicators(
 
     try:
         client = _make_client(config)
-        ind = client.get_indicators(
-            symbol,
-            start=s,
-            end=e,
-            no_cache=effective_no_cache,
-            provider=provider,
-            ttl=ttl,
-            with_quote=not no_quote,
-        )
+        with capture_cache_activity() as activity:
+            ind = client.get_indicators(
+                symbol,
+                start=s,
+                end=e,
+                no_cache=effective_no_cache,
+                provider=provider,
+                ttl=ttl,
+                with_quote=not no_quote,
+            )
         bars = client.get_price_history(
             symbol,
             start=s,
@@ -978,7 +982,7 @@ def indicators(
             data,
             {
                 "source": bars[0].source if bars else "none",
-                "cache_hit": not effective_no_cache,
+                **activity.metadata,
                 "bars": len(bars),
             },
         )

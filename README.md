@@ -280,6 +280,18 @@ Stale fallback shares the request ID of its failed provider attempts.
 `completed_requests` shows coverage because older logs lack completion records.
 Composite operations can dispatch multiple requests.
 
+For `price`, `quote`, and `indicators`, response `metadata.cache_hit` reports actual
+full cache reuse, including covering-range reuse. A miss, bypass, or price-range
+extension is not a full hit. `cache_status` summarizes the outcome; `cache_requests`
+lists each calculation request's endpoint and outcome (including both history and
+quote requests for indicators). These fields work with audit-file logging disabled.
+
+Price-history date ranges are inclusive. Daily cache lifetimes are shortened when
+the latest completed session is missing, and cannot cross the next relevant session
+boundary. Extensions refresh unfinished boundary bars; indicators use completed
+daily bars under the existing conservative US/Eastern 16:00 close convention.
+The cache-key/index version change bypasses older price entries automatically.
+
 Cache diagnostics record `bypass`, `absent_or_expired`, `range_reuse`,
 `range_extension`, and `compatible_quote`, plus cache writes with their TTL.
 Diskcache removes expired values, so a miss alone cannot distinguish expiry from absence or eviction.

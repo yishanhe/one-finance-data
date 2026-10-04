@@ -41,7 +41,7 @@ def _plan_gate_recommendations(
     plan_gated: list[tuple[str, str]],
     provider_map: dict[str, BaseProvider],
 ) -> list[dict[str, Any]]:
-    """Suggest a tier order that avoids endpoints the active plan has benched."""
+    """Suggest alternatives or subscription checks for plan-gated endpoints."""
     gated_by_endpoint: dict[str, set[str]] = {}
     for provider, endpoint in plan_gated:
         gated_by_endpoint.setdefault(endpoint, set()).add(provider)
@@ -49,22 +49,37 @@ def _plan_gate_recommendations(
     recommendations: list[dict[str, Any]] = []
     for endpoint, gated in sorted(gated_by_endpoint.items()):
         tier = config.get_tier_list(endpoint)
-        working_first = [
+        candidates = [
             provider
             for provider in tier
             if provider not in gated
             and provider in provider_map
             and provider_map[provider].supports(endpoint)
         ]
-        if working_first:
+        if candidates:
             recommendations.append(
                 {
                     "endpoint": endpoint,
                     "move_after": sorted(gated),
-                    "prefer_first": working_first[0],
+                    "prefer_first": candidates[0],
                     "suggestion": (
-                        f"Move {working_first[0]} ahead of plan-gated providers "
-                        f"for {endpoint} in tiers."
+                        f"Try {candidates[0]} ahead of plan-gated providers "
+                        f"for {endpoint} in tiers; endpoint access is not live-verified."
+                    ),
+                }
+            )
+        else:
+            recommendations.append(
+                {
+                    "endpoint": endpoint,
+                    "move_after": sorted(gated),
+                    "prefer_first": None,
+                    "suggestion": (
+                        f"No configured alternative supports {endpoint}. Verify subscription "
+                        f"access with {', '.join(sorted(gated))}, or configure an entitled "
+                        "provider. An API key alone does not grant endpoint access. "
+                        "Cached restrictions expire after 24 hours; --no-cache does not "
+                        "bypass them."
                     ),
                 }
             )

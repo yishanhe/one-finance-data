@@ -40,6 +40,10 @@ def make_key(data_type: str, **params: Any) -> str:
         A deterministic cache key like ``"price_history:a3f9c2e8b1d4f6a0"``.
     """
     normalised = {k: _normalise_value(v) for k, v in params.items() if v is not None}
+    if data_type == "price_history":
+        # Old entries may omit the inclusive end or contain an unsettled bar
+        # under a long TTL. Do not reuse them after the boundary repair.
+        normalised["cache_version"] = 2
     param_json = json.dumps(normalised, sort_keys=True, separators=(",", ":"))
     param_hash = hashlib.sha256(param_json.encode()).hexdigest()[:16]
     return f"{data_type}:{param_hash}"

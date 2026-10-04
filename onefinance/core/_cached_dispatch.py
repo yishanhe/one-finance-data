@@ -90,6 +90,7 @@ class CachedDispatcher:
         secondary_reason: str = "range_reuse",
         miss_resolver: Callable[[AuditContext], T | None] | None = None,
         on_store: Callable[[T], None] | None = None,
+        result_ttl: Callable[[T, int], int] | None = None,
         lkg_key: str | None = None,
     ) -> T:
         """Return a cached value or route, store, and return a fresh value."""
@@ -139,6 +140,7 @@ class CachedDispatcher:
                         fresh=fresh,
                         context=context,
                         on_store=on_store,
+                        result_ttl=result_ttl,
                         lkg_key=stable_lkg_key,
                     )
 
@@ -152,6 +154,7 @@ class CachedDispatcher:
                 fresh=fresh,
                 context=context,
                 on_store=on_store,
+                result_ttl=result_ttl,
                 lkg_key=stable_lkg_key,
             )
 
@@ -268,6 +271,7 @@ class CachedDispatcher:
         fresh: bool,
         context: AuditContext,
         on_store: Callable[[T], None] | None,
+        result_ttl: Callable[[T, int], int] | None,
         lkg_key: str,
     ) -> T:
         lkg_ttl = self._stale.ttl_for(endpoint) if self._stale.enabled else None
@@ -291,6 +295,8 @@ class CachedDispatcher:
                 return stale
             raise
 
+        if result_ttl is not None:
+            ttl = result_ttl(result, ttl)
         self._cache.set(cache_key, cast(Any, result), ttl=ttl, tag=endpoint)
         self._audit.record_cache_store(context=context, ttl=ttl)
         if on_store is not None:

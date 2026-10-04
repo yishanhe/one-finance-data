@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from onefinance.core.errors import (
     AllProvidersFailedError,
     ConfigError,
@@ -102,3 +104,27 @@ class TestConfigError:
         err = ConfigError("FMP_API_KEY not set")
         assert err.code == "CONFIG_MISSING_KEY"
         assert err.retry_safe is False
+
+
+@pytest.mark.parametrize(
+    "reason", ["not supported (HTTP 402)", "globally cached not_supported (402/403)"]
+)
+def test_plan_gated_failure_has_subscription_recovery_advice(reason: str) -> None:
+    error = AllProvidersFailedError(
+        "economic_calendar", [], unavailable_providers=[("fmp", reason)]
+    )
+    assert "economic_calendar" in (error.suggested_action or "")
+    assert "subscription access" in (error.suggested_action or "")
+    assert "--no-cache does not bypass" in (error.suggested_action or "")
+    assert error.retry_safe is False
+
+
+def test_recoverable_provider_keeps_cooldown_advice() -> None:
+    error = AllProvidersFailedError(
+        "economic_calendar",
+        [("finnhub", RateLimitError("finnhub", "rate limited", retry_after_seconds=10))],
+        unavailable_providers=[("fmp", "not supported (HTTP 402)")],
+        fallback_providers_available=["finnhub"],
+    )
+    assert error.retry_safe is True
+    assert "Wait for cooldown" in (error.suggested_action or "")

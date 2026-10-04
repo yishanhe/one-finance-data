@@ -6,6 +6,7 @@ These tests mock ``yf.Ticker`` so they don't hit the network.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Any
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -39,6 +40,35 @@ def provider() -> YFinanceProvider:
 
 
 class TestGetPriceHistory:
+    @pytest.mark.parametrize(
+        ("start", "end", "yahoo_end"),
+        [
+            (date(2026, 9, 21), date(2026, 9, 21), "2026-09-22"),
+            (date(2026, 9, 18), date(2026, 9, 21), "2026-09-22"),
+            (date(2026, 9, 18), date(2026, 9, 20), "2026-09-21"),
+            (date(2024, 2, 28), date(2024, 2, 29), "2024-03-01"),
+        ],
+    )
+    def test_inclusive_end_with_exclusive_yahoo(
+        self, provider: YFinanceProvider, start: date, end: date, yahoo_end: str
+    ) -> None:
+        ticker = MagicMock()
+
+        def history(**kwargs: Any) -> pd.DataFrame:
+            # Emulate Yahoo's actual end boundary instead of returning fixed
+            # rows that would hide an off-by-one request.
+            index = pd.date_range(kwargs["start"], kwargs["end"], inclusive="left")
+            return pd.DataFrame(
+                {"Open": 1, "High": 2, "Low": 1, "Close": 2, "Volume": 100}, index=index
+            )
+
+        ticker.history.side_effect = history
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
+            bars = provider.get_price_history("QQQ", start, end)
+        assert ticker.history.call_args.kwargs["end"] == yahoo_end
+        assert bars[0].date == start
+        assert bars[-1].date == end
+
     def test_returns_price_bars(self, provider: YFinanceProvider) -> None:
         """Normal case: yfinance returns a DataFrame with OHLCV data."""
         index = pd.DatetimeIndex(

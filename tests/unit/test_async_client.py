@@ -71,6 +71,7 @@ async def test_async_client_context_and_quote(tmp_path: Path) -> None:
         providers=[provider],
         fallback_order=["yfinance"],
         cache_dir=tmp_path / "cache",
+        audit_log_path=tmp_path / "audit.jsonl",
     )
     async with AsyncOneFinanceClient(sync_client=sync_client) as client:
         quote = await client.get_quote("AAPL")

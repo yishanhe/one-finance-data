@@ -26,7 +26,7 @@ import diskcache  # type: ignore[import-untyped]
 import onefinance.core.models as _models  # noqa: F401  — ensure subclasses imported
 from onefinance._clock import get_clock
 from onefinance.cache.keys import make_key
-from onefinance.core.models import FinanceModel
+from onefinance.core.models import FinanceModel, PriceBar
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +262,42 @@ def ttl_for_price_history(start: date, end: date) -> int:
             return _TTL_PRICE_MARKET_OPEN_HISTORICAL
         return _TTL_PRICE_MARKET_OPEN
     return max(_TTL_PRICE_MARKET_CLOSED, seconds_until_next_market_open())
+
+
+def price_bar_is_settled(bar: PriceBar) -> bool:
+    """Whether a daily bar was fetched after its session closed.
+
+    Uses the same US/Eastern session convention as the existing cache policy.
+    The conservative 16:00 close also avoids treating early-close data as final
+    prematurely. This is not an exchange-specific completeness guarantee.
+    """
+    close = datetime.combine(bar.date, _MARKET_CLOSE, tzinfo=_ET)
+    return bar.fetched_at >= close
+
+
+def ttl_for_price_bars(start: date, end: date, bars: list[PriceBar], ttl: int) -> int:
+    """Bound a daily result's TTL by observed coverage and session boundaries."""
+    now = get_clock().now().astimezone(_ET)
+    expected = min(end, now.date())
+    if expected == now.date() and now.time() < _MARKET_CLOSE:
+        expected -= timedelta(days=1)
+    while not _is_trading_day(expected):
+        expected -= timedelta(days=1)
+
+    completed = [bar.date for bar in bars if price_bar_is_settled(bar)]
+    if expected >= start and (not completed or max(completed) < expected):
+        # A delayed/missing close is not immutable history. Empty results also
+        # retry promptly; they must never become reusable long-lived coverage.
+        ttl = min(ttl, _TTL_PRICE_MARKET_OPEN)
+
+    if end >= now.date():
+        if is_market_open_now():
+            boundary = datetime.combine(now.date(), _MARKET_CLOSE, tzinfo=_ET)
+            ttl = min(ttl, max(1, int((boundary - now).total_seconds())))
+        else:
+            # No floor: a 6h minimum could cross the pre-market/open boundary.
+            ttl = min(ttl, max(1, seconds_until_next_market_open()))
+    return ttl
 
 
 def ttl_for_quote() -> int:
@@ -728,7 +764,7 @@ class CacheManager:
 
     @staticmethod
     def _range_index_key(symbol: str, interval: str) -> str:
-        return f"price_index:{symbol.upper()}:{interval}"
+        return f"price_index:v2:{symbol.upper()}:{interval}"
 
     def find_covering_price_range(
         self, symbol: str, interval: str, start: date, end: date
@@ -775,8 +811,18 @@ class CacheManager:
             if cached is None:
                 continue  # evicted
             bars = cached if isinstance(cached, list) else [cached]
-            sliced = _slice_range_items(bars, start, entry.end)
-            return sliced, entry.end, entry.key
+            sliced = [
+                bar
+                for bar in _slice_range_items(bars, start, entry.end)
+                if price_bar_is_settled(bar)
+            ]
+            if not sliced:
+                continue
+            # Requested coverage can exceed actual coverage (delayed close,
+            # holiday, or an unfinished boundary bar). Fetch after the last
+            # settled bar, never after a merely requested end date.
+            covered_end = max(bar.date for bar in sliced)
+            return sliced, covered_end, entry.key
         return None
 
     def extend_price_range(

@@ -148,10 +148,21 @@ class AllProvidersFailedError(FinanceError):
             default=None,
         )
 
+        plan_restricted = any(
+            getattr(error, "http_status", None) in {402, 403} for _, error in failures
+        ) or any("402" in reason or "403" in reason for _, reason in self.unavailable_providers)
         if self.fallback_providers_available:
             suggestion = (
                 f"Wait for cooldown to expire; "
                 f"providers that may recover: {', '.join(self.fallback_providers_available)}"
+            )
+        elif plan_restricted:
+            suggestion = (
+                f"Verify subscription access to '{endpoint}' with the listed providers; "
+                "an API key alone does not grant endpoint access. Configure an entitled "
+                "provider, then retry. Cached unsupported results expire after 24 hours; "
+                "--no-cache does not bypass them. Inspect `ofclient providers check` "
+                "for endpoint availability."
             )
         else:
             suggestion = "All configured providers exhausted. Check API keys and quotas."

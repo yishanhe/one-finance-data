@@ -247,7 +247,8 @@ class YFinanceProvider(BaseProvider):
         try:
             df = ticker.history(
                 start=start.isoformat(),
-                end=end.isoformat(),
+                # Our public range is inclusive; Yahoo's end is exclusive.
+                end=(end + timedelta(days=1)).isoformat(),
                 interval=interval,
                 auto_adjust=False,
                 timeout=self.timeout,
@@ -268,6 +269,8 @@ class YFinanceProvider(BaseProvider):
             try:
                 # idx is a pandas Timestamp. If tz-aware, it has intraday time.
                 bar_date = idx.date() if hasattr(idx, "date") else idx
+                if not start <= bar_date <= end:
+                    continue
                 bar_ts = idx.to_pydatetime() if hasattr(idx, "to_pydatetime") else None
                 bars.append(
                     PriceBar(

@@ -39,6 +39,7 @@ def test_client_batch_executes_concurrently(tmp_path: Path) -> None:
         providers=[provider],
         fallback_order=["yfinance"],
         cache_dir=tmp_path / "cache",
+        audit_log_path=tmp_path / "audit.jsonl",
     )
     symbols = ["BTCA", "BTCB", "BTCC"]
     results = client.batch(client.get_quote, symbols, max_workers=3)

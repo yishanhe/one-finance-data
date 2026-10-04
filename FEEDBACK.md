@@ -1,38 +1,77 @@
 # OneFinance / ofclient Feedback
 
-Updated: 2026-08-25
+Updated: 2026-10-04
+
+## Included in v0.3.0
+
+- [x] **Yahoo inclusive price-history boundary and cache reuse**
+
+  Yahoo now receives the exclusive boundary `end + 1 day`; output is clamped to
+  `[start, end]` before caching. Price-history keys and range indexes are versioned
+  together, so earlier incomplete entries cannot be reused. Other endpoint caches
+  and user configuration are preserved; old price entries expire normally.
+
+  Range extension starts after the last returned settled bar, replacing an unfinished
+  boundary bar and recovering a missing requested end. Missing completed-session data
+  retries after at most 60 seconds. Daily results expire by the next relevant session
+  boundary, including market close and pre-market/open; a TTL floor cannot span it.
+  Indicators exclude unfinished daily bars now that Yahoo can return today's bar.
+  Settlement uses the existing conservative US/Eastern 16:00 convention; this is not
+  an exchange-specific completeness guarantee.
+
+  Regression coverage: same-day and leap-day inclusion, exact/covering/extension
+  migration, adjacent extensions, missing and unfinished boundary bars, empty results,
+  weekends/holidays, and cache expiry across close. Live verification on 2026-10-03:
+  QQQ with `start=end=2026-09-21` returned one genuine bar dated 2026-09-21.
+
+  Original report (2026-09-21): a two-year request omitted the September 21 close.
+  The downstream qqq-indicator workaround requests one extra calendar day and clamps
+  the result. That downstream code and globally installed packages are unchanged.
+
+- [x] **CLI cache metadata reported permission to cache instead of an actual hit**
+
+  `price`, `quote`, and `indicators` now observe request-scoped cache activity, even
+  with persistent audit logging disabled. `cache_hit` is true only for full reuse.
+  `cache_status` and `cache_requests` distinguish exact reuse, covering-range reuse,
+  extension, miss, bypass, and mixed/partial outcomes. Environment bypass is honored.
+  Indicator metadata covers its calculation's history and quote requests, excluding
+  the later metadata-only lookup. No global last-request state is used.
+
+- [x] **Macro diagnostics and recovery advice**
+
+  Per-provider failure details were fixed on 2026-08-25. Plan-gated failures now
+  explain that API-key presence does not establish endpoint access, point to
+  `ofclient providers check`, and describe the 24-hour negative-cache lifetime
+  (`--no-cache` does not bypass it). Provider health supplies subscription guidance
+  when no configured alternative supports the endpoint, and labels alternative
+  access as unverified rather than claiming that it works.
 
 ## Open Issues
 
-- [ ] **Yahoo price-history end boundary omits the expected close** (verified 2026-09-21)
+- [ ] **Macro data availability requires an entitled provider**
 
-  `YFinanceProvider.get_price_history` documents an inclusive date range but passes `end.isoformat()` unchanged to Yahoo's exclusive `history(end=...)`. Both the repository and installed `/opt/homebrew/lib/python3.14/site-packages/onefinance/providers/yfinance_provider.py` contain this behavior. The client promises `[start,end]` but cannot restore the omitted bar; range-extension code may also skip boundary dates by advancing from the requested end instead of actual covered dates.
+  Fresh verification on 2026-10-03, using an isolated empty cache and the configured
+  credentials for October 5–9: Finnhub returned HTTP 403 and FMP HTTP 402. Both
+  providers remain unavailable for this endpoint on the tested credentials.
 
-  Live reproduction after the 2026-09-21 close: `ofclient price QQQ --range 2y --format json` ended at 2026-09-18 (498 rows); `ofclient price QQQ --start 2024-09-21 --end 2026-09-22 --format json` returned the genuine 2026-09-21 OHLCV (500 rows, close 741.469970703125). All six QQQ-model inputs recovered with explicit dates. No quote-to-bar synthesis or `--no-cache` used.
+  Next action: confirm economic-calendar access with the provider, configure an
+  entitled provider, and retry after cached restrictions expire. Merely changing
+  the requested dates or adding `--no-cache` does not resolve a plan restriction.
 
-  Downstream mitigation deployed only in investor qqq-indicator/daily_decision.py: request expected_session + one calendar day, clamp model bars to expected_session, preserve the old-data block, retain request provenance. Upstream fix remains OPEN: normalize inclusive provider boundaries and audit exact/covering/extension caches, including existing falsely covered ranges. Add end-inclusion, adjacent-range extension, and post-close freshness tests before releasing. Do not silently install a global package change from a single-profile repair.
+  Forex Factory was evaluated as a potential fallback. Its official
+  [calendar](https://www.forexfactory.com/calendar) publishes a **weekly** JSON export;
+  it does not establish coverage for arbitrary requested historical/future ranges.
+  Its [terms](https://www.forexfactory.com/notices) restrict copying and redistribution
+  of calendar data. No default adapter was added without an appropriate data-use
+  agreement and a defined coverage/timezone contract. The existing downstream feed
+  consumer is unchanged.
 
-  Separately, CLI `metadata.cache_hit` is currently `not effective_no_cache`, not evidence of a real cache hit. Use audit data / provider bar timestamps when diagnosing freshness; this flag alone cannot establish the cause.
-
-- [ ] **`ofclient macro` — ALL_PROVIDERS_FAILED with FMP_API_KEY present** (reported 2026-08-15)
-
-  **Diagnostics fixed 2026-08-25; data availability remains open.** The command now reports
-  each unavailable provider instead of an empty message. Current live result identifies
-  Finnhub as cached unsupported and FMP as plan-gated (HTTP 402); no unsupported YFinance
-  fallback is attempted.
+  Historical reproduction, before the diagnostic fix (2026-08-15):
 
   ```bash
   ofclient macro --start 2026-08-15 --end 2026-08-29 --country US --format json
-  # {"status": "error", "error": {"code": "ALL_PROVIDERS_FAILED", "message": "All providers failed for 'economic_calendar': "}}
-  ofclient providers check   # confirms fmp api_key_present: true
+  # Historical error: ALL_PROVIDERS_FAILED with no per-provider detail.
   ```
-
-  Empty error message (no per-provider detail like `sentiment` gave), so couldn't tell which
-  provider(s) were tried or why they failed. Reproducible across several date ranges and with
-  no `--country` filter too. A downstream skill (`reporters/weekly-events`) currently uses a
-  free ForexFactory JSON feed for this and would consider switching to `ofclient macro` if it
-  worked, for schema consistency with the rest of the pipeline — not urgent since the FF feed
-  works fine, but flagging since the command exists and silently can't serve its stated purpose.
 
 ## Deferred
 
@@ -54,23 +93,15 @@ Updated: 2026-08-25
   reported with a timestamp so it can be correlated with real traffic (a one-off
   burst test can't catch an intermittent condition).
 
-- **A2 (FMP silent volume corruption)** — cross-provider volume sanity-checking needs
-  real FMP vs yfinance responses to calibrate a tolerance band; a wrong threshold is
-  worse than no check (false positives dropping good data). Needs a session with
-  `FMP_API_KEY` set to observe actual corrupted payloads and design the check against
-  real data. (Carried over from 2026-07-03 triage.)
+## Closed — Not Reproduced
 
-  **Investigated 2026-08-15 with live `FMP_API_KEY`, not reproduced.** Compared FMP
-  vs yfinance daily-bar volume for AAPL/MSFT/TSLA/NVDA plus a thinner/meme/ETF set
-  (SIRI, PLTR, SOFI, BABA, NIO, SPY, CCL, F, GME, AMC, QQQ, IWM) across three windows
-  (last 10 trading days, the original 2026-07-03 triage window, and the same calendar
-  window one and two years back) — every comparable ratio landed at 1.000–1.002
-  (rounding-level agreement, no corruption). Also checked live `get_quote` volume for
-  6 symbols — same result. Separately confirmed a real but unrelated finding: FMP's
-  `historical-price-eod/full` 402s per-symbol for GME/AMC/QQQ/IWM/MU under this API
-  plan tier ("this value set for 'symbol' is not available under your current
-  subscription") — not corruption, and already handled correctly by the existing
-  per-symbol negative-cache + `endpoint_ok` healing (client falls through to the next
-  tier; a success on AAPL doesn't let the per-symbol 402 escalate to a global bench).
-  No corrupted payload found to calibrate a threshold against — recommend closing
-  unless a new report supplies a concrete symbol/date.
+- **A2 (FMP silent volume corruption)** — investigated 2026-08-15 with a live
+  FMP API key. FMP vs Yahoo daily volumes agreed within rounding (ratios 1.000–1.002)
+  across large-cap, ETF, thinner, and meme symbols in three historical windows;
+  six live quote-volume comparisons also agreed. No corruption was found.
+
+  Per-symbol HTTP 402 restrictions were observed separately and already follow the
+  negative-cache/fallback path. No uncalibrated volume rejection threshold was added.
+  Reopen only with a concrete symbol, date, endpoint, and sanitized source payloads
+  demonstrating the discrepancy. This is the historical investigation result,
+  not a claim that every future provider response is correct.

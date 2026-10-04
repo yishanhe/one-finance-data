@@ -26,7 +26,9 @@ from onefinance.cache.keys import make_key
 from onefinance.cache.manager import (
     CacheManager,
     default_ttl,
+    price_bar_is_settled,
     ttl_for_option_chain,
+    ttl_for_price_bars,
     ttl_for_price_history,
     ttl_for_quote,
 )
@@ -410,10 +412,17 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider_name=provider,
             symbol=sym,
-            fetch_fn=lambda p: p.get_price_history(sym, start_d, end_d, interval),
+            fetch_fn=lambda p: [
+                bar
+                for bar in p.get_price_history(sym, start_d, end_d, interval)
+                if start_d <= bar.date <= end_d
+            ],
             secondary_get=secondary_get,
             miss_resolver=miss_resolver,
             on_store=on_store,
+            result_ttl=(lambda result, seconds: ttl_for_price_bars(start_d, end_d, result, seconds))
+            if subsumable
+            else None,
         )
         # Enforce [start, end] boundary regardless of provider or cache source.
         # Prevents out-of-range bars from causing date misalignment across symbols.
@@ -437,18 +446,22 @@ class OneFinanceClient:
             return None
 
         cached_bars, cached_end, cached_key = delta
-        self._audit_recorder.record_cache_decision(context=audit_context, reason="range_extension")
         tail_start = cached_end + timedelta(days=1)
         try:
             new_bars: list[PriceBar] = self._router.dispatch(
                 "price_history",
-                lambda p: p.get_price_history(symbol, tail_start, end, interval),
+                lambda p: [
+                    bar
+                    for bar in p.get_price_history(symbol, tail_start, end, interval)
+                    if tail_start <= bar.date <= end
+                ],
                 provider_name=provider_name,
                 context=audit_context,
             )
             existing_dates = {b.date for b in cached_bars}
             merged = list(cached_bars) + [b for b in new_bars if b.date not in existing_dates]
             merged.sort(key=lambda b: b.date)
+            ttl = ttl_for_price_bars(start, end, merged, ttl)
             self._cache.extend_price_range(
                 symbol,
                 interval,
@@ -459,6 +472,9 @@ class OneFinanceClient:
                 all_bars=merged,
                 ttl=ttl,
                 destination_key=cache_key,
+            )
+            self._audit_recorder.record_cache_decision(
+                context=audit_context, reason="range_extension"
             )
             self._audit_recorder.record_cache_store(context=audit_context, ttl=ttl)
             logger.debug(
@@ -823,6 +839,8 @@ class OneFinanceClient:
         )
 
         reference_price: float | None = None
+        if interval == "1d":
+            bars = [bar for bar in bars if price_bar_is_settled(bar)]
         reference_time: datetime | None = None
         if with_quote and bars:  # no bars → compute_indicators raises; skip the quote
             try:
@@ -1559,6 +1577,7 @@ class OneFinanceClient:
         secondary_reason: str = "range_reuse",
         miss_resolver: Callable[[AuditContext], T | None] | None = None,
         on_store: Callable[[T], None] | None = None,
+        result_ttl: Callable[[T, int], int] | None = None,
         lkg_key: str | None = None,
     ) -> T:
         """Check cache, then dispatch via the provider router.
@@ -1593,6 +1612,7 @@ class OneFinanceClient:
             secondary_reason=secondary_reason,
             miss_resolver=miss_resolver,
             on_store=on_store,
+            result_ttl=result_ttl,
             lkg_key=lkg_key,
         )
 

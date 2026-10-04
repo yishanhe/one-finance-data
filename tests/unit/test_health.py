@@ -291,14 +291,13 @@ class TestPlanGated:
         assert fmp_row["plan_gated_endpoints"] == ["quote", "ratios"]
         yf_row = next(p for p in report["providers"] if p["name"] == "yfinance")
         assert yf_row["plan_gated_endpoints"] == []
-        assert report["plan_gate_recommendations"] == [
-            {
-                "endpoint": "quote",
-                "move_after": ["fmp"],
-                "prefer_first": "yfinance",
-                "suggestion": "Move yfinance ahead of plan-gated providers for quote in tiers.",
-            }
-        ]
+        recommendations = report["plan_gate_recommendations"]
+        assert recommendations[0]["endpoint"] == "quote"
+        assert recommendations[0]["prefer_first"] == "yfinance"
+        assert "not live-verified" in recommendations[0]["suggestion"]
+        assert recommendations[1]["endpoint"] == "ratios"
+        assert recommendations[1]["prefer_first"] is None
+        assert "subscription" in recommendations[1]["suggestion"]
 
     def test_plan_gated_defaults_empty(self, monkeypatch: MonkeyPatch) -> None:
         report = check_providers_health(_config(), {})
@@ -310,7 +309,8 @@ class TestPlanGated:
         report = check_providers_health(
             _config(), {"fmp": _fake_provider("fmp")}, plan_gated=[("fmp", "quote")]
         )
-        assert report["plan_gate_recommendations"] == []
+        assert report["plan_gate_recommendations"][0]["prefer_first"] is None
+        assert "No configured alternative" in report["plan_gate_recommendations"][0]["suggestion"]
 
     def test_does_not_recommend_unsupported_provider(self) -> None:
         alternative = _fake_provider("yfinance")
@@ -320,4 +320,5 @@ class TestPlanGated:
             {"fmp": _fake_provider("fmp"), "yfinance": alternative},
             plan_gated=[("fmp", "quote")],
         )
-        assert report["plan_gate_recommendations"] == []
+        assert report["plan_gate_recommendations"][0]["prefer_first"] is None
+        assert "No configured alternative" in report["plan_gate_recommendations"][0]["suggestion"]

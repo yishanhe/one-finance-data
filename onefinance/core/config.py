@@ -54,7 +54,7 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
         "fresh": ["fmp", "finnhub", "yfinance", "twelve_data"],
     },
     # Alternative Data
-    "news": ["yfinance", "fmp", "massive", "alpha_vantage", "twelve_data"],
+    "news": ["yfinance", "finnhub", "fmp", "massive", "alpha_vantage", "twelve_data"],
     "corporate_actions": ["fmp", "finnhub", "massive", "yfinance", "alpha_vantage"],
     "institutional_holders": ["fmp", "yfinance"],
     "analyst_data": ["fmp", "finnhub", "yfinance"],

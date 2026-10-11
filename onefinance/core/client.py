@@ -41,6 +41,7 @@ from onefinance.core.errors import (
     FinanceError,
     InvalidArgumentError,
     NotSupportedError,
+    ProviderError,
 )
 from onefinance.core.models import (
     AnalystData,
@@ -874,13 +875,25 @@ class OneFinanceClient:
         ttl: int | None = None,
     ) -> list[NewsArticle]:
         """Fetch recent news articles for *symbol*."""
+
+        def fetch_news(current_provider: BaseProvider, sym: str) -> list[NewsArticle]:
+            result = current_provider.get_news(sym, limit=_NEWS_FETCH_MAX)
+            if provider is None and not result:
+                raise ProviderError(
+                    code="DATA_NOT_FOUND",
+                    message=f"No news articles for {sym} via {current_provider.name}",
+                    provider=current_provider.name,
+                    retry_safe=True,
+                )
+            return result
+
         articles: list[NewsArticle] = self._cached_symbol_fetch(
             symbol,
             endpoint="news",
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,
-            fetch_fn=lambda p, sym: p.get_news(sym, limit=_NEWS_FETCH_MAX),
+            fetch_fn=fetch_news,
         )
         return articles if len(articles) <= limit else articles[:limit]
 

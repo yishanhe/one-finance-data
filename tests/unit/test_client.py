@@ -1198,6 +1198,67 @@ class TestGetNews:
         assert len(articles) == 1
         assert isinstance(articles[0], NewsArticle)
 
+    def test_empty_news_falls_through_to_next_provider(self, tmp_path: Path) -> None:
+        class EmptyNewsProvider(BaseProvider):
+            name = "empty"
+
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
+                self.calls += 1
+                return []
+
+            def is_rate_limited(self, response: Any) -> bool:
+                return False
+
+            def cooldown_for(self, response: Any) -> float:
+                return 0.0
+
+        empty = EmptyNewsProvider()
+        good = _FakeProvider()
+        c = OneFinanceClient(
+            providers=[empty, good],
+            config=OneFinanceConfig(tiers={"news": ["empty", "fake"]}, fallback_order=[]),
+            cache_dir=tmp_path / "cache",
+            audit=False,
+        )
+        try:
+            articles = c.get_news("AAPL", no_cache=True)
+        finally:
+            c.close()
+
+        assert empty.calls == 1
+        assert good.call_count["news"] == 1
+        assert len(articles) == 1
+        assert articles[0].source == "fake"
+
+    def test_forced_empty_news_provider_returns_empty(self, tmp_path: Path) -> None:
+        class EmptyNewsProvider(BaseProvider):
+            name = "empty"
+
+            def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
+                return []
+
+            def is_rate_limited(self, response: Any) -> bool:
+                return False
+
+            def cooldown_for(self, response: Any) -> float:
+                return 0.0
+
+        c = OneFinanceClient(
+            providers=[EmptyNewsProvider()],
+            config=OneFinanceConfig(tiers={"news": ["empty"]}, fallback_order=[]),
+            cache_dir=tmp_path / "cache",
+            audit=False,
+        )
+        try:
+            articles = c.get_news("AAPL", no_cache=True, provider="empty")
+        finally:
+            c.close()
+
+        assert articles == []
+
 
 class TestGetCorporateActions:
     def test_returns_actions(self, client: OneFinanceClient) -> None:

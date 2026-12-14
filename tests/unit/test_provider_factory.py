@@ -71,6 +71,20 @@ class TestBuild:
         assert p is not None
         assert p.name == "cboe"
 
+    def test_nasdaq_no_key_required(self) -> None:
+        cfg = ProviderConfig(name="nasdaq", timeout_s=10)
+        with patch.dict("os.environ", {}, clear=True):
+            p = build("nasdaq", cfg)
+        assert p is not None
+        assert p.name == "nasdaq"
+
+    def test_treasury_no_key_required(self) -> None:
+        cfg = ProviderConfig(name="treasury", timeout_s=15)
+        with patch.dict("os.environ", {}, clear=True):
+            p = build("treasury", cfg)
+        assert p is not None
+        assert p.name == "treasury"
+
     def test_alpha_vantage_with_key(self) -> None:
         cfg = ProviderConfig(name="alpha_vantage", api_key_env="ALPHAVANTAGE_API_KEY", timeout_s=10)
         with patch.dict("os.environ", {"ALPHAVANTAGE_API_KEY": "test_key"}):
@@ -112,6 +126,8 @@ class TestRegistry:
             "alpha_vantage",
             "massive",
             "cboe",
+            "nasdaq",
+            "treasury",
         }.issubset(names)
         assert "tradier" not in names
 

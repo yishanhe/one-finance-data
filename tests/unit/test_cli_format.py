@@ -16,6 +16,7 @@ from onefinance.cli.format import (
     print_csv,
     print_json,
     print_table,
+    records,
 )
 from onefinance.core.errors import RateLimitError
 
@@ -105,10 +106,44 @@ class TestPrintTable:
         captured = capsys.readouterr()
         assert "AAPL" in captured.out
 
+    def test_single_record_prints_field_value_rows(self, capsys: CaptureFixture[str]) -> None:
+        print_table([{"symbol": "AAPL", "price": 185.64}], "quote")
+        lines = capsys.readouterr().out.splitlines()
+        assert any("field" in line and "value" in line for line in lines)
+        assert any("symbol" in line and "AAPL" in line for line in lines)
+        assert any("price" in line and "185.64" in line for line in lines)
+
     def test_empty_data_prints_no_data_message(self, capsys: CaptureFixture[str]) -> None:
         print_table([], "price")
         captured = capsys.readouterr()
         assert "No data" in captured.out or captured.out == ""
+
+
+class TestProvenance:
+    def test_envelope_reports_oldest_fetch(self) -> None:
+        rows = [
+            {"fetched_at": "2026-01-02T00:00:00Z"},
+            {"fetched_at": "2026-01-01T00:00:00Z"},
+        ]
+        meta = make_envelope("price", rows, {"source": "fmp"})["metadata"]
+        assert meta["fetched_at"] == "2026-01-01T00:00:00+00:00"
+        assert meta["age_seconds"] > 0
+        assert meta["source"] == "fmp"
+
+    def test_composite_row_uses_nested_parts(self) -> None:
+        snapshot = {
+            "symbol": "AAPL",
+            "quote": {"source": "yfinance", "fetched_at": "2026-01-02T00:00:00Z"},
+            "company": {"source": "fmp", "fetched_at": "2026-01-01T00:00:00Z"},
+            "errors": {},
+        }
+        assert {row["source"] for row in records(snapshot)} == {"yfinance", "fmp"}
+        meta = make_envelope("snapshot", snapshot, {})["metadata"]
+        assert meta["fetched_at"] == "2026-01-01T00:00:00+00:00"
+
+    def test_no_fetched_at_adds_nothing(self) -> None:
+        meta = make_envelope("version", {"version": "1"}, {})["metadata"]
+        assert meta == {}
 
 
 class TestJsonDefault:

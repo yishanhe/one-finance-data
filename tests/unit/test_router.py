@@ -983,6 +983,13 @@ class _SignalingFiller(MockQuoteProvider):
         return super().get_quote(symbol)
 
 
+class _FixedSymbolProvider(MockQuoteProvider):
+    """Provider that statically serves one symbol only."""
+
+    def supports_symbol(self, endpoint: str, symbol: str) -> bool:
+        return symbol == "VIX"
+
+
 class _AugmentCache(RouterStateCache):
     """Router cache double with a pre-populated augment entry."""
 
@@ -1073,6 +1080,29 @@ class TestRouterAugmentPrefetch:
         assert result.volume == 5_000_000
         assert result.source == "prov_a+prov_b"
         assert prov_b.call_count == 1  # prefetched — never called a second time
+
+    def test_prefetch_skips_provider_that_cannot_serve_symbol(self) -> None:
+        # A fixed-symbol provider (Cboe) sits before the real filler in the
+        # quote tier. It must not take the prefetch slot for other symbols.
+        filler_started = threading.Event()
+        prov_a = _WaitingPrimary("prov_a", filler_started=filler_started)
+        narrow = _FixedSymbolProvider("narrow", volume=1)
+        prov_c = _SignalingFiller("prov_c", started=filler_started, volume=5_000_000)
+        config = _make_config_with_augment(
+            tiers={"quote": ["prov_a", "narrow", "prov_c"]},
+            augment_fields={"quote": ["volume"]},
+        )
+        sink = _CollectingSink()
+        router = ProviderRouter(
+            {p.name: p for p in (prov_a, narrow, prov_c)}, config, audit_log=sink
+        )
+
+        result: Quote = router.dispatch("quote", lambda p: p.get_quote("AAPL"), symbol="AAPL")
+
+        assert prov_a.saw_filler_started
+        assert result.source == "prov_a+prov_c"
+        assert narrow.call_count == 0
+        assert all(entry.provider != "narrow" for entry in sink.entries)
 
     def test_prefetch_records_augment_audit_row(self) -> None:
         prov_a = KnownMissingQuoteProvider("prov_a", volume=0)

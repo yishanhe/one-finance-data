@@ -18,19 +18,21 @@ from typing import Any
 
 import httpx
 
-from onefinance.core.errors import ConfigError, ProviderError
+from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError
 from onefinance.core.models import (
     CompanyInfo,
     EarningsRecord,
-    NewsArticle,
     PriceBar,
     Quote,
 )
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
+    _safe_float,
+    format_period,
     normalize_symbol,
     parse_iso_date,
     parse_iso_datetime_utc,
+    quarter_from_date,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider
@@ -101,11 +103,16 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
         req_params["apikey"] = self._api_key
 
         resp = self._request("GET", url, params=req_params)
-
+        # 403 = endpoint or symbol outside the plan (the free plan serves
+        # /profile and /earnings only for a few demo symbols).
+        if resp.status_code == 403:
+            raise NotSupportedError(self.name, path, http_status=403)
         self._raise_for_status(resp)
 
         data = resp.json()
         if isinstance(data, dict) and data.get("status") == "error":
+            if data.get("code") in (402, 403):
+                raise NotSupportedError(self.name, path, http_status=int(data["code"]))
             raise ProviderError(
                 code="PROVIDER_ERROR",
                 message=f"Twelve Data error: {data.get('message', '')}",
@@ -337,81 +344,36 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
         )
 
     # -------------------------------------------------------------------
-    # get_news — Type A
-    # -------------------------------------------------------------------
-
-    def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
-        """Fetch recent news via ``/news``."""
-        now = utc_now()
-        sym = normalize_symbol(symbol)
-
-        data = self._get("news", params={"symbol": sym, "outputsize": min(limit, 50)})
-
-        items = data if isinstance(data, list) else data.get("data", [])
-        results: list[NewsArticle] = []
-        for item in items[:limit]:
-            try:
-                pub_raw = item.get("published_at") or item.get("datetime") or ""
-                pub_dt = parse_iso_datetime_utc(pub_raw) if pub_raw else now
-                source_raw = item.get("source") or {}
-                publisher = (
-                    source_raw.get("name") if isinstance(source_raw, dict) else str(source_raw)
-                ) or "Unknown"
-                results.append(
-                    NewsArticle(
-                        symbol=sym,
-                        title=item.get("title", ""),
-                        publisher=publisher,
-                        link=item.get("url") or item.get("link") or "",
-                        published_at=pub_dt,
-                        summary=item.get("description") or item.get("summary"),
-                        source=_SOURCE,
-                        fetched_at=now,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("Skipping Twelve Data news item for %s: %s", sym, exc)
-                continue
-        return results
-
-    # -------------------------------------------------------------------
     # get_earnings — Type C
     # -------------------------------------------------------------------
 
-    def get_earnings(self, symbol: str, period: str = "annual") -> list[EarningsRecord]:
-        """Fetch earnings history via ``/earnings``."""
+    def get_earnings(self, symbol: str) -> list[EarningsRecord]:
+        """Fetch quarterly EPS actuals vs estimates via ``/earnings``.
+
+        Rows without a reported EPS (the next, unreported quarter) are skipped.
+        """
         now = utc_now()
         sym = normalize_symbol(symbol)
 
-        data = self._get(
-            "earnings",
-            params={"symbol": sym, "period": "quarterly" if period == "quarterly" else "annual"},
-        )
+        data = self._get("earnings", params={"symbol": sym})
 
         items = data.get("earnings", []) if isinstance(data, dict) else []
         results: list[EarningsRecord] = []
         for item in items:
             try:
                 date_str = item.get("date")
-                if not date_str:
+                eps_actual = _safe_float(item.get("eps_actual"))
+                if not date_str or eps_actual is None:
                     continue
-                fiscal_d = parse_iso_date(date_str)
-                period_str = item.get("period", period)
-                eps_actual = item.get("actual_eps")
-                eps_est = item.get("consensus_eps")
-                surprise = item.get("surprise_eps")
-                rev_actual = item.get("revenue_actual")
-                rev_est = item.get("revenue_estimate")
+                report_d = parse_iso_date(date_str)
                 results.append(
                     EarningsRecord(
                         symbol=sym,
-                        period=period_str,
-                        fiscal_date=fiscal_d,
-                        eps_actual=float(eps_actual) if eps_actual is not None else None,
-                        eps_estimate=float(eps_est) if eps_est is not None else None,
-                        eps_surprise=float(surprise) if surprise is not None else None,
-                        revenue_actual=float(rev_actual) if rev_actual is not None else None,
-                        revenue_estimate=float(rev_est) if rev_est is not None else None,
+                        period=format_period(report_d.year, quarter_from_date(report_d)),
+                        fiscal_date=report_d,
+                        eps_actual=eps_actual,
+                        eps_estimate=_safe_float(item.get("eps_estimate")),
+                        eps_surprise=_safe_float(item.get("difference")),
                         source=_SOURCE,
                         fetched_at=now,
                     )

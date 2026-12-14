@@ -55,6 +55,7 @@ from onefinance.providers.base import BaseProvider
 logger = logging.getLogger(__name__)
 
 _SOURCE = "massive"
+_SCREEN_PARAMS = frozenset({"exchange", "limit", "search"})
 _BASE_URL = "https://api.massive.com"
 
 # Cap on options pagination (next_url follows) — runaway guard. 20 pages at
@@ -564,41 +565,42 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
     # -------------------------------------------------------------------
 
     def screen_stocks(self, query: str) -> list[ScreenerResult]:
-        """Screen stocks via Massive ``/v2/reference/tickers``.
+        """Screen stocks via Massive ``/v3/reference/tickers``.
 
         Parses the same URL-encoded query string format as the FMP screener
-        (e.g. ``'sector=Technology&exchange=NASDAQ'``).  Massive's ticker
-        reference endpoint supports ``search`` (name/ticker keyword),
-        ``exchange``, ``type`` (asset class), and ``market`` — financial
-        metric filters (marketCap, price, volume) are not available on the
-        free tier and are silently ignored.
+        (e.g. ``'exchange=XNAS&search=bank'``).  Massive's ticker reference
+        endpoint has no sector or financial-metric filters.
 
         Param mapping:
-          ``sector``  → search keyword (Massive has no sector filter)
           ``exchange`` → exchange (e.g. ``XNAS``, ``XNYS``)
-          ``search``  → search
+          ``search``  → search (name/ticker keyword)
+          ``limit``   → limit (default 50, max 1000)
+          ``country`` → only ``US`` (or ``all``); Massive lists US tickers
+        Any other param raises ``NotSupportedError``.
         """
         from urllib.parse import parse_qsl
 
         now = utc_now()
         raw_params = dict(parse_qsl(query))
+        # Massive's reference endpoint lists US tickers and has no numeric
+        # filters. A filter it cannot apply must not be dropped silently.
+        country = raw_params.pop("country", "us").strip().lower()
+        if country not in ("us", "all") or set(raw_params) - _SCREEN_PARAMS:
+            raise NotSupportedError(self.name, "screen_stocks")
 
         massive_params: dict[str, Any] = {
             "market": "stocks",
             "type": "CS",  # common stocks
             "active": "true",
-            "limit": 50,
+            "limit": min(max(_safe_int(raw_params.get("limit")) or 50, 1), 1000),
         }
 
         if raw_params.get("exchange"):
             massive_params["exchange"] = raw_params["exchange"]
         if raw_params.get("search"):
             massive_params["search"] = raw_params["search"]
-        elif raw_params.get("sector"):
-            # sector as keyword is imperfect but best we can do on free tier
-            massive_params["search"] = raw_params["sector"]
 
-        data = self._get("/v2/reference/tickers", massive_params)
+        data = self._get("/v3/reference/tickers", massive_params)
         items = (data or {}).get("results", [])
 
         results: list[ScreenerResult] = []

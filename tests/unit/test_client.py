@@ -17,6 +17,7 @@ from onefinance.core.config import AugmentConfig, OneFinanceConfig, StaleConfig
 from onefinance.core.errors import (
     AllProvidersFailedError,
     FinanceError,
+    InsufficientDataError,
     InvalidArgumentError,
     ProviderError,
 )
@@ -31,17 +32,25 @@ from onefinance.core.models import (
     EarningsRecord,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
+    IpoCalendarEntry,
     MarketSentiment,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
+    SecFiling,
+    SecFilingDocument,
     SectorInfo,
     ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 from onefinance.providers.base import BaseProvider
@@ -1456,7 +1465,9 @@ class _RangeProvider(BaseProvider):
                     adj_close=100.5,
                     volume=1_000_000,
                     source=self.name,
-                    fetched_at=NOW,
+                    # Real fetch time: indicators drop bars fetched before their
+                    # session closed, so a fixed past timestamp empties the window.
+                    fetched_at=datetime.now(UTC),
                 )
             )
             d = d.fromordinal(d.toordinal() + 1)
@@ -1544,6 +1555,23 @@ class TestPriceHistoryRangeSubsumption:
 
         assert len(extended) == 10
         assert range_provider.calls == 2
+        assert range_provider.requests == [
+            (date(2024, 1, 1), date(2024, 1, 5), "1d"),
+            (date(2024, 1, 6), date(2024, 1, 10), "1d"),
+        ]
+
+    def test_wider_request_after_extension_makes_no_provider_call(
+        self, range_client: OneFinanceClient, range_provider: _RangeProvider
+    ) -> None:
+        # Audit-log pattern: a long cached base, then a short and a long window
+        # that both end on a new date. The second window must reuse the tail
+        # that the first one fetched.
+        range_client.get_price_history("AAPL", date(2024, 1, 1), date(2024, 1, 5))
+        narrow = range_client.get_price_history("AAPL", date(2024, 1, 4), date(2024, 1, 10))
+        wide = range_client.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 10))
+
+        assert [bar.date for bar in narrow] == [date(2024, 1, day) for day in range(4, 11)]
+        assert [bar.date for bar in wide] == [date(2024, 1, day) for day in range(2, 11)]
         assert range_provider.requests == [
             (date(2024, 1, 1), date(2024, 1, 5), "1d"),
             (date(2024, 1, 6), date(2024, 1, 10), "1d"),
@@ -1919,3 +1947,488 @@ def test_failed_batch_has_error_completion(tmp_path: Path) -> None:
         result = client.get_quotes(["AAPL"])
         assert isinstance(result[0], FinanceError)
         assert client.audit_log.query(status="request_complete")[0].outcome == "error"
+
+
+# -----------------------------------------------------------------------
+# Symbol search, fund holdings, rating changes, analyst augmentation
+# -----------------------------------------------------------------------
+
+
+class _DiscoveryProvider(BaseProvider):
+    """Configurable provider for the discovery endpoints."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        matches: list[str] | None = None,
+        changes: list[date] | None = None,
+        ratings: bool = True,
+    ) -> None:
+        self.name = name
+        self._matches = matches or []
+        self._changes = changes or []
+        self._ratings = ratings
+        self.calls: dict[str, int] = {}
+
+    def _track(self, endpoint: str) -> None:
+        self.calls[endpoint] = self.calls.get(endpoint, 0) + 1
+
+    def search_symbols(self, query: str, limit: int = 10) -> list[SymbolMatch]:
+        self._track("symbol_search")
+        return [SymbolMatch(symbol=s, source=self.name, fetched_at=NOW) for s in self._matches]
+
+    def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
+        self._track("fund_holdings")
+        return [
+            FundHolding(
+                fund_symbol=symbol, symbol="AAPL", weight_pct=8.1, source=self.name, fetched_at=NOW
+            )
+        ]
+
+    def get_rating_changes(self, symbol: str) -> list[RatingChange]:
+        self._track("rating_changes")
+        return [
+            RatingChange(symbol=symbol, date=d, firm="Firm", source=self.name, fetched_at=NOW)
+            for d in self._changes
+        ]
+
+    def get_analyst_data(self, symbol: str) -> AnalystData:
+        self._track("analyst_data")
+        counts: dict[str, Any] = (
+            {"rating_buy": 20, "rating_hold": 12, "rating_sell": 3, "rating_strong_buy": 6}
+            if self._ratings
+            else {}
+        )
+        return AnalystData(
+            symbol=symbol, target_mean=300.0, source=self.name, fetched_at=NOW, **counts
+        )
+
+    def is_rate_limited(self, response: Any) -> bool:
+        return False
+
+    def cooldown_for(self, response: Any) -> float:
+        return 0.0
+
+
+def _discovery_client(
+    tmp_path: Path, providers: list[_DiscoveryProvider], endpoint: str
+) -> OneFinanceClient:
+    return OneFinanceClient(
+        providers=list[BaseProvider](providers),
+        config=OneFinanceConfig(tiers={endpoint: [p.name for p in providers]}, fallback_order=[]),
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    )
+
+
+class TestSearchSymbols:
+    def test_empty_provider_falls_through(self, tmp_path: Path) -> None:
+        empty = _DiscoveryProvider("empty")
+        good = _DiscoveryProvider("good", matches=["AAPL", "APLE"])
+        c = _discovery_client(tmp_path, [empty, good], "symbol_search")
+        try:
+            results = c.search_symbols("apple")
+        finally:
+            c.close()
+        assert empty.calls["symbol_search"] == 1
+        assert [r.symbol for r in results] == ["AAPL", "APLE"]
+        assert results[0].source == "good"
+
+    def test_limit_and_query_normalisation_share_cache(self, tmp_path: Path) -> None:
+        good = _DiscoveryProvider("good", matches=["AAPL", "APLE", "APC.DE"])
+        c = _discovery_client(tmp_path, [good], "symbol_search")
+        try:
+            assert [r.symbol for r in c.search_symbols("Apple ", limit=1)] == ["AAPL"]
+            assert len(c.search_symbols("apple", limit=10)) == 3
+        finally:
+            c.close()
+        assert good.calls["symbol_search"] == 1
+
+    def test_blank_query_rejected(self, tmp_path: Path) -> None:
+        c = _discovery_client(tmp_path, [_DiscoveryProvider("good")], "symbol_search")
+        try:
+            with pytest.raises(InvalidArgumentError):
+                c.search_symbols("   ")
+        finally:
+            c.close()
+
+
+class TestFundHoldings:
+    def test_returns_holdings(self, tmp_path: Path) -> None:
+        c = _discovery_client(tmp_path, [_DiscoveryProvider("good")], "fund_holdings")
+        try:
+            holdings = c.get_fund_holdings("spy")
+        finally:
+            c.close()
+        assert holdings[0].fund_symbol == "SPY"
+        assert holdings[0].weight_pct == 8.1
+
+
+class TestRatingChanges:
+    def test_newest_first_and_empty_falls_through(self, tmp_path: Path) -> None:
+        empty = _DiscoveryProvider("empty")
+        good = _DiscoveryProvider("good", changes=[date(2026, 1, 5), date(2026, 3, 1)])
+        c = _discovery_client(tmp_path, [empty, good], "rating_changes")
+        try:
+            changes = c.get_rating_changes("AAPL")
+        finally:
+            c.close()
+        assert [ch.date for ch in changes] == [date(2026, 3, 1), date(2026, 1, 5)]
+        assert changes[0].source == "good"
+
+    def test_forced_empty_provider_returns_empty(self, tmp_path: Path) -> None:
+        c = _discovery_client(tmp_path, [_DiscoveryProvider("empty")], "rating_changes")
+        try:
+            assert c.get_rating_changes("AAPL", provider="empty") == []
+        finally:
+            c.close()
+
+
+class TestAnalystRatingAugment:
+    def test_missing_rating_counts_filled_from_next_provider(self, tmp_path: Path) -> None:
+        targets_only = _DiscoveryProvider("targets", ratings=False)
+        with_ratings = _DiscoveryProvider("ratings")
+        c = _discovery_client(tmp_path, [targets_only, with_ratings], "analyst_data")
+        try:
+            data = c.get_analyst_data("AAPL", no_cache=True)
+        finally:
+            c.close()
+        assert data.target_mean == 300.0
+        assert (data.rating_buy, data.rating_hold, data.rating_strong_buy) == (20, 12, 6)
+        assert data.source == "targets+ratings"
+
+
+class _ReferenceProvider(BaseProvider):
+    """Provider for filings, IPO/split calendars, market status, and industries."""
+
+    def __init__(self, name: str = "ref", *, filings: bool = True) -> None:
+        self.name = name
+        self._filings = filings
+        self.calls: dict[str, list[Any]] = {}
+
+    def _track(self, endpoint: str, arg: Any) -> None:
+        self.calls.setdefault(endpoint, []).append(arg)
+
+    def get_sec_filings(self, symbol: str) -> list[SecFiling]:
+        self._track("sec_filings", symbol)
+        if not self._filings:
+            return []
+        rows = [("10-Q", date(2026, 8, 1)), ("10-K", date(2026, 11, 3)), ("4", date(2026, 12, 3))]
+        return [
+            SecFiling(symbol=symbol, filing_date=d, form_type=f, source=self.name, fetched_at=NOW)
+            for f, d in rows
+        ]
+
+    def get_ipo_calendar(self, start: date, end: date) -> list[IpoCalendarEntry]:
+        self._track("ipo_calendar", (start, end))
+        return [IpoCalendarEntry(company="NewCo", ipo_date=start, source=self.name, fetched_at=NOW)]
+
+    def get_splits_calendar(self, start: date, end: date) -> list[SplitCalendarEntry]:
+        self._track("splits_calendar", (start, end))
+        return [
+            SplitCalendarEntry(
+                symbol=s, split_date=start, split_ratio=r, source=self.name, fetched_at=NOW
+            )
+            for s, r in (("AAA", 2.0), ("BBB", 0.5))
+        ]
+
+    def get_market_status(self, market: str) -> MarketStatus:
+        self._track("market_status", market)
+        return MarketStatus(market=market, is_open=True, source=self.name, fetched_at=NOW)
+
+    def get_industry_overview(self, industry: str) -> SectorInfo:
+        self._track("industry_overview", industry)
+        return SectorInfo(name=industry, source=self.name, fetched_at=NOW)
+
+    def is_rate_limited(self, response: Any) -> bool:
+        return False
+
+    def cooldown_for(self, response: Any) -> float:
+        return 0.0
+
+
+def _reference_client(
+    tmp_path: Path, providers: list[_ReferenceProvider], endpoint: str
+) -> OneFinanceClient:
+    return OneFinanceClient(
+        providers=list[BaseProvider](providers),
+        config=OneFinanceConfig(tiers={endpoint: [p.name for p in providers]}, fallback_order=[]),
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    )
+
+
+class TestSecFilings:
+    def test_sorted_filtered_and_limited_from_one_fetch(self, tmp_path: Path) -> None:
+        ref = _ReferenceProvider()
+        c = _reference_client(tmp_path, [ref], "sec_filings")
+        try:
+            newest = c.get_sec_filings("aapl")
+            annual = c.get_sec_filings("AAPL", form="10-k")
+            latest = c.get_sec_filings("AAPL", limit=1)
+        finally:
+            c.close()
+        assert [f.form_type for f in newest] == ["4", "10-K", "10-Q"]
+        assert [f.form_type for f in annual] == ["10-K"]
+        assert [f.form_type for f in latest] == ["4"]
+        assert ref.calls["sec_filings"] == ["AAPL"]
+
+    def test_empty_provider_falls_through(self, tmp_path: Path) -> None:
+        empty = _ReferenceProvider("empty", filings=False)
+        good = _ReferenceProvider("good")
+        c = _reference_client(tmp_path, [empty, good], "sec_filings")
+        try:
+            filings = c.get_sec_filings("AAPL")
+        finally:
+            c.close()
+        assert filings[0].source == "good"
+
+
+class TestIpoAndSplitCalendars:
+    def test_ipo_subrange_reuses_cached_range(self, tmp_path: Path) -> None:
+        ref = _ReferenceProvider()
+        c = _reference_client(tmp_path, [ref], "ipo_calendar")
+        try:
+            c.get_ipo_calendar("2026-12-01", "2026-12-31")
+            sub = c.get_ipo_calendar("2026-12-01", "2026-12-10")
+        finally:
+            c.close()
+        assert len(ref.calls["ipo_calendar"]) == 1
+        assert sub[0].ipo_date == date(2026, 12, 1)
+
+    def test_splits_symbol_filter(self, tmp_path: Path) -> None:
+        c = _reference_client(tmp_path, [_ReferenceProvider()], "splits_calendar")
+        try:
+            splits = c.get_splits_calendar("2026-12-01", "2026-12-07", symbol="bbb")
+        finally:
+            c.close()
+        assert [(s.symbol, s.split_ratio) for s in splits] == [("BBB", 0.5)]
+
+
+class TestMarketStatusAndIndustry:
+    def test_market_key_normalised(self, tmp_path: Path) -> None:
+        ref = _ReferenceProvider()
+        c = _reference_client(tmp_path, [ref], "market_status")
+        try:
+            assert c.get_market_status(" us ").is_open is True
+            c.get_market_status("US")
+            with pytest.raises(InvalidArgumentError):
+                c.get_market_status("  ")
+        finally:
+            c.close()
+        assert ref.calls["market_status"] == ["US"]
+
+    def test_industry_key_normalised(self, tmp_path: Path) -> None:
+        ref = _ReferenceProvider()
+        c = _reference_client(tmp_path, [ref], "industry_overview")
+        try:
+            c.get_industry_overview("Consumer Electronics")
+            c.get_industry_overview("consumer-electronics")
+        finally:
+            c.close()
+        assert ref.calls["industry_overview"] == ["consumer-electronics"]
+
+
+_ARCHIVE = "https://www.sec.gov/Archives/edgar/data/320193/{acc}/doc.htm"
+_TEN_K_TEXT = (
+    "Item 1A. Risk Factors\n0\n1\n2\n" + "line\n" * 30 + "Item 1B. Unresolved\nnone\n"
+    "Item 7. Management's Discussion\nGrowth."
+)
+
+
+class _FilingTextProvider(BaseProvider):
+    name = "edgar"
+
+    def __init__(self) -> None:
+        self.text_calls = 0
+
+    def get_sec_filings(self, symbol: str) -> list[SecFiling]:
+        rows = [
+            ("000032019325000010", date(2025, 11, 1)),
+            ("000032019326000026", date(2026, 11, 3)),
+        ]
+        return [
+            SecFiling(
+                symbol=symbol,
+                filing_date=d,
+                form_type="10-K",
+                url=_ARCHIVE.format(acc=acc),
+                source=self.name,
+                fetched_at=NOW,
+            )
+            for acc, d in rows
+        ]
+
+    def get_sec_filing_text(self, filing: SecFiling) -> SecFilingDocument:
+        self.text_calls += 1
+        return SecFilingDocument(
+            symbol=filing.symbol,
+            form_type=filing.form_type,
+            filing_date=filing.filing_date,
+            url=filing.url or "",
+            text=_TEN_K_TEXT,
+            source=self.name,
+            fetched_at=NOW,
+        )
+
+    def is_rate_limited(self, response: Any) -> bool:
+        return False
+
+    def cooldown_for(self, response: Any) -> float:
+        return 0.0
+
+
+class TestSecFilingSection:
+    @pytest.fixture
+    def setup(self, tmp_path: Path) -> Generator[tuple[OneFinanceClient, _FilingTextProvider]]:
+        provider = _FilingTextProvider()
+        client = OneFinanceClient(
+            providers=[provider],
+            config=OneFinanceConfig(
+                tiers={"sec_filings": ["edgar"], "sec_filing_text": ["edgar"]}, fallback_order=[]
+            ),
+            cache_dir=tmp_path / "cache",
+            audit=False,
+        )
+        yield client, provider
+        client.close()
+
+    def test_newest_filing_section_and_document_cache(
+        self, setup: tuple[OneFinanceClient, _FilingTextProvider]
+    ) -> None:
+        client, provider = setup
+        risk = client.get_sec_filing_section("aapl", "risk_factors")
+        mda = client.get_sec_filing_section("AAPL", "mda")
+        assert risk.accession == "0000320193-26-000026"
+        assert risk.filing_date == date(2026, 11, 3)
+        assert risk.title == "Item 1A. Risk Factors"
+        assert "Unresolved" not in risk.text and risk.next_offset is None
+        assert mda.text.endswith("Growth.")
+        assert provider.text_calls == 1  # one download serves every section
+
+    def test_older_filing_by_accession(
+        self, setup: tuple[OneFinanceClient, _FilingTextProvider]
+    ) -> None:
+        client, _ = setup
+        result = client.get_sec_filing_section("AAPL", "mda", accession="000032019325000010")
+        assert result.accession == "0000320193-25-000010"
+        assert result.filing_date == date(2025, 11, 1)
+
+    def test_pages_cover_the_section_exactly(
+        self, setup: tuple[OneFinanceClient, _FilingTextProvider]
+    ) -> None:
+        client, _ = setup
+        full = client.get_sec_filing_section("AAPL", "risk_factors")
+        pages: list[tuple[int, int | None]] = []
+        offset: int | None = 0
+        while offset is not None:
+            page = client.get_sec_filing_section(
+                "AAPL", "risk_factors", offset=offset, max_chars=40
+            )
+            assert page.total_chars == full.total_chars
+            pages.append((offset, page.next_offset))
+            offset = page.next_offset
+        assert len(pages) > 1
+        assert all(nxt is None or nxt - start <= 40 for start, nxt in pages)
+
+    def test_unknown_section_and_missing_heading(
+        self, setup: tuple[OneFinanceClient, _FilingTextProvider]
+    ) -> None:
+        client, _ = setup
+        with pytest.raises(InvalidArgumentError, match="Allowed"):
+            client.get_sec_filing_section("AAPL", "bogus")
+        with pytest.raises(InsufficientDataError, match="section='full'"):
+            client.get_sec_filing_section("AAPL", "business")
+
+
+class _FlakyCalendarProvider(BaseProvider):
+    """Answers the first calendar call with no rows, later calls with one row."""
+
+    name = "cal"
+
+    def __init__(self) -> None:
+        self.calendar_calls = 0
+
+    def get_earnings_calendar(
+        self, start: date | None = None, end: date | None = None
+    ) -> list[EarningsCalendarEntry]:
+        self.calendar_calls += 1
+        if self.calendar_calls == 1:
+            return []
+        return [
+            EarningsCalendarEntry(
+                symbol="AAPL", report_date=date(2027, 1, 28), source=self.name, fetched_at=NOW
+            )
+        ]
+
+    def get_next_earnings(self, symbol: str) -> EarningsCalendarEntry:
+        return EarningsCalendarEntry(
+            symbol=symbol, report_date=date(2027, 1, 28), source=self.name, fetched_at=NOW
+        )
+
+    def is_rate_limited(self, response: Any) -> bool:
+        return False
+
+    def cooldown_for(self, response: Any) -> float:
+        return 0.0
+
+
+class TestEarningsCalendarCoverage:
+    @pytest.fixture
+    def setup(self, tmp_path: Path) -> Generator[tuple[OneFinanceClient, _FlakyCalendarProvider]]:
+        provider = _FlakyCalendarProvider()
+        client = OneFinanceClient(
+            providers=[provider],
+            config=OneFinanceConfig(
+                tiers={"earnings_calendar": ["cal"], "next_earnings": ["cal"]}, fallback_order=[]
+            ),
+            cache_dir=tmp_path / "cache",
+            audit=False,
+        )
+        yield client, provider
+        client.close()
+
+    def test_empty_wide_range_does_not_answer_narrower_range(
+        self, setup: tuple[OneFinanceClient, _FlakyCalendarProvider]
+    ) -> None:
+        client, provider = setup
+        assert client.get_earnings_calendar(date(2027, 1, 1), date(2027, 12, 31)) == []
+        narrow = client.get_earnings_calendar(date(2027, 1, 1), date(2027, 3, 31))
+        assert [e.symbol for e in narrow] == ["AAPL"]
+        assert provider.calendar_calls == 2
+
+    def test_non_empty_wide_range_still_covers_narrower_range(
+        self, setup: tuple[OneFinanceClient, _FlakyCalendarProvider]
+    ) -> None:
+        client, provider = setup
+        client.get_earnings_calendar(date(2027, 1, 1), date(2027, 1, 2))  # the empty answer
+        wide = client.get_earnings_calendar(date(2027, 1, 1), date(2027, 12, 31))
+        narrow = client.get_earnings_calendar(date(2027, 1, 15), date(2027, 2, 15))
+        assert [e.report_date for e in wide] == [e.report_date for e in narrow]
+        assert provider.calendar_calls == 2
+
+    def test_next_earnings_per_symbol(
+        self, setup: tuple[OneFinanceClient, _FlakyCalendarProvider]
+    ) -> None:
+        client, provider = setup
+        entry = client.get_next_earnings("aapl")
+        assert (entry.symbol, entry.report_date) == ("AAPL", date(2027, 1, 28))
+        assert provider.calendar_calls == 0  # no market-wide calendar scan
+
+
+def test_batch_workers_report_cache_activity(tmp_path: Path) -> None:
+    from onefinance.audit._capture import capture_cache_activity, observe_cache_activity
+
+    client = OneFinanceClient(providers=[], cache_dir=tmp_path / "cache", audit=False)
+
+    def fetch(symbol: str) -> str:
+        observe_cache_activity(f"req-{symbol}", "quote", "cache_hit", None)
+        return symbol
+
+    try:
+        with capture_cache_activity() as activity:
+            client.batch(fetch, ["AAPL", "MSFT", "NVDA"])
+    finally:
+        client.close()
+    assert len(activity.metadata["cache_requests"]) == 3

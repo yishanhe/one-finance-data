@@ -5,20 +5,65 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from onefinance.core.errors import FinanceError
 
 
+def records(data: Any) -> list[dict[str, Any]]:
+    """Serialized model rows in *data* that can carry ``source``/``fetched_at``.
+
+    A composite row without its own ``source`` (e.g. a ticker snapshot) yields
+    its nested model parts instead.
+    """
+    rows = data if isinstance(data, list) else [data]
+    found: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if _is_record(row):
+            found.append(row)
+        else:
+            found.extend(v for v in row.values() if isinstance(v, dict) and _is_record(v))
+    return found
+
+
+def _is_record(row: dict[str, Any]) -> bool:
+    return "source" in row or "fetched_at" in row
+
+
+def provenance(data: Any) -> dict[str, Any]:
+    """Freshness of serialized model rows: the oldest ``fetched_at`` and its age.
+
+    Empty when no row carries ``fetched_at`` (derived or admin output).
+    """
+    fetched = [
+        datetime.fromisoformat(row["fetched_at"])
+        for row in records(data)
+        if isinstance(row.get("fetched_at"), str)
+    ]
+    if not fetched:
+        return {}
+    oldest = min(fetched)
+    return {
+        "fetched_at": oldest.isoformat(),
+        "age_seconds": round((datetime.now(UTC) - oldest).total_seconds(), 1),
+    }
+
+
 def make_envelope(command: str, data: Any, metadata: dict[str, Any]) -> dict[str, Any]:
-    """Build a standard success response envelope."""
+    """Build a standard success response envelope.
+
+    ``metadata`` gains ``fetched_at``/``age_seconds`` (see :func:`provenance`)
+    unless the caller already set them.
+    """
     return {
         "schema_version": "1.0",
         "status": "success",
         "command": command,
         "data": data,
-        "metadata": metadata,
+        "metadata": {**provenance(data), **metadata},
     }
 
 
@@ -60,6 +105,16 @@ def print_table(data: list[dict[str, Any]], command: str) -> None:
         return
 
     console = Console()
+    if len(data) == 1:
+        # One record: a field/value table stays readable at any terminal width.
+        table = Table(show_header=True, header_style="bold cyan")
+        table.add_column("field")
+        table.add_column("value")
+        for key, value in data[0].items():
+            table.add_row(key, str(value))
+        console.print(table)
+        return
+
     table = Table(show_header=True, header_style="bold cyan")
     columns = list(data[0].keys())
     for col in columns:

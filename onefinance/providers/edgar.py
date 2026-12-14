@@ -42,7 +42,10 @@ from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
     IncomeStatement,
+    SecFiling,
+    SecFilingDocument,
 )
+from onefinance.providers._filing_text import filing_text
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers.base import BaseProvider
@@ -52,6 +55,9 @@ logger = logging.getLogger(__name__)
 _SOURCE = "edgar"
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+_ARCHIVE_PREFIX = "https://www.sec.gov/Archives/edgar/data/"
+_ARCHIVE_URL = _ARCHIVE_PREFIX + "{cik}/{accession}/{document}"
 _DEFAULT_UA = "onefinance (https://pypi.org/project/onefinance; contact via project page)"
 
 # XBRL us-gaap tag fallbacks per normalised field. First tag with data for a
@@ -151,7 +157,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         self._raise_for_status(resp)
         return resp.json()
 
-    def _cik_for(self, symbol: str) -> int:
+    def _cik_for(self, symbol: str, endpoint: str = "financials") -> int:
         """Resolve a ticker to its zero-paddable CIK integer."""
         if self._cik_cache is None:
             data = self._get_json(_TICKERS_URL)
@@ -170,8 +176,82 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             # NotSupportedError so the router falls through + negative-caches,
             # rather than ProviderError which would put EDGAR in cooldown and
             # bench it for *other* symbols it can serve.
-            raise NotSupportedError(self.name, "financials")
+            raise NotSupportedError(self.name, endpoint)
         return cik
+
+    # -------------------------------------------------------------------
+    # get_sec_filings
+    # -------------------------------------------------------------------
+
+    def get_sec_filings(self, symbol: str) -> list[SecFiling]:
+        """Fetch recent filings (up to ~1,000) from the EDGAR submissions API."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        cik = self._cik_for(sym, "sec_filings")
+        recent = (self._get_json(_SUBMISSIONS_URL.format(cik=cik)).get("filings") or {}).get(
+            "recent"
+        ) or {}
+
+        # "recent" is column-oriented: parallel arrays, one entry per filing.
+        columns = ("accessionNumber", "filingDate", "form", "primaryDocument")
+        descriptions = recent.get("primaryDocDescription") or []
+        results: list[SecFiling] = []
+        for i, (accession, filed, form, document) in enumerate(
+            zip(*(recent.get(c) or [] for c in columns), strict=False)
+        ):
+            try:
+                url = (
+                    _ARCHIVE_URL.format(
+                        cik=cik, accession=accession.replace("-", ""), document=document
+                    )
+                    if document
+                    else None
+                )
+                results.append(
+                    SecFiling(
+                        symbol=sym,
+                        filing_date=parse_iso_date(filed),
+                        form_type=form,
+                        description=(descriptions[i] if i < len(descriptions) else None) or None,
+                        url=url,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping EDGAR filing %s for %s: %s", accession, sym, exc)
+        return results
+
+    def get_sec_filing_text(self, filing: SecFiling) -> SecFilingDocument:
+        """Download *filing*'s primary document from the SEC archive as plain text.
+
+        Only SEC archive URLs are fetched (the SEC needs the compliant
+        User-Agent that generic web fetchers lack). Other URLs, such as a
+        filing listed by another provider, raise ``NotSupportedError``.
+        """
+        url = filing.url or ""
+        if not url.startswith(_ARCHIVE_PREFIX):
+            raise NotSupportedError(self.name, "sec_filing_text")
+        resp = self._request("GET", url, headers={"User-Agent": self._user_agent})
+        self._raise_for_status(resp)
+        try:
+            text = filing_text(resp.content)
+        except Exception as exc:  # lxml raises several types for broken documents
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message=f"SEC EDGAR: could not parse filing document ({url}): {exc}",
+                provider=self.name,
+                retry_safe=False,
+            ) from exc
+        return SecFilingDocument(
+            symbol=filing.symbol,
+            form_type=filing.form_type,
+            filing_date=filing.filing_date,
+            url=url,
+            text=text,
+            source=_SOURCE,
+            fetched_at=utc_now(),
+        )
 
     # -------------------------------------------------------------------
     # get_financials

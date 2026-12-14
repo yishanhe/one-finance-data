@@ -1,15 +1,15 @@
 """Cboe provider for volatility-index quotes and daily options sentiment.
 
 Quotes are intentionally narrow: ordinary equities raise ``NotSupportedError``
-immediately. Market sentiment comes from Cboe's public daily statistics.
+immediately. Market sentiment comes from Cboe's daily market-statistics JSON
+on its CDN (one file per trading day; a day not yet published returns 403).
 """
 
 from __future__ import annotations
 
-import html
-import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -21,7 +21,11 @@ from onefinance.providers.base import BaseProvider
 
 _SOURCE = "cboe"
 _BASE_URL = "https://cdn.cboe.com/api/global/delayed_quotes"
-_STATS_URL = "https://www.cboe.com/data/mktstat.aspx"
+_STATS_URL = "https://cdn.cboe.com/data/us/options/market_statistics/daily/{date}_daily_options"
+# Days to look back for the latest published file: covers a weekend plus a
+# holiday, and today's file before Cboe publishes it.
+_STATS_LOOKBACK_DAYS = 7
+_ET = ZoneInfo("America/New_York")
 
 _SUPPORTED_SYMBOLS = {
     "VIX": "_VIX",
@@ -30,6 +34,11 @@ _SUPPORTED_SYMBOLS = {
     "VXN": "_VXN",
     "RVX": "_RVX",
 }
+
+
+def _cboe_symbol(symbol: str) -> str | None:
+    """Map a bare or Yahoo-style caret symbol (VIX, ^VIX) to Cboe's form."""
+    return _SUPPORTED_SYMBOLS.get(symbol.strip().upper().lstrip("^"))
 
 
 class CboeProvider(HttpProviderMixin, BaseProvider):
@@ -50,12 +59,15 @@ class CboeProvider(HttpProviderMixin, BaseProvider):
         self._base_url = base_url.rstrip("/")
         self._stats_url = stats_url
 
+    def supports_symbol(self, endpoint: str, symbol: str) -> bool:
+        """Quotes exist only for the supported volatility-index symbols."""
+        return endpoint != "quote" or _cboe_symbol(symbol) is not None
+
     def get_quote(self, symbol: str) -> Quote:
         """Fetch a delayed quote for a supported volatility-index symbol."""
         now = utc_now()
         sym = symbol.strip().upper()
-        # Accept both bare and Yahoo-style caret forms (VIX and ^VIX).
-        cboe_symbol = _SUPPORTED_SYMBOLS.get(sym.lstrip("^"))
+        cboe_symbol = _cboe_symbol(sym)
         if cboe_symbol is None:
             raise NotSupportedError(self.name, "quote")
 
@@ -135,19 +147,45 @@ class CboeProvider(HttpProviderMixin, BaseProvider):
             ) from exc
 
     def get_market_sentiment(self) -> MarketSentiment:
-        """Fetch Cboe's latest total, index, and equity put/call ratios."""
+        """Fetch the latest published total, index, and equity put/call ratios."""
         now = utc_now()
-        response = self._request("GET", self._stats_url)
-        self._raise_for_status(response)
-        page = html.unescape(response.text).replace('\\"', '"')
+        today = now.astimezone(_ET).date()
+        for back in range(_STATS_LOOKBACK_DAYS + 1):
+            day = today - timedelta(days=back)
+            response = self._request("GET", self._stats_url.format(date=day.isoformat()))
+            # Cboe's CDN answers 403/404 for a day with no file (weekend,
+            # holiday, or not published yet).
+            if response.status_code in (403, 404):
+                continue
+            self._raise_for_status(response)
+            return self._sentiment(response, day, now)
+        raise ProviderError(
+            code="DATA_NOT_FOUND",
+            message=f"No Cboe daily statistics in the last {_STATS_LOOKBACK_DAYS} days",
+            provider=self.name,
+            retry_safe=True,
+        )
 
-        def ratio(name: str) -> float | None:
-            match = re.search(rf'"name":"{re.escape(name)}","value":"([^"\\]+)"', page)
-            return _safe_float(match.group(1)) if match else None
-
-        total = ratio("TOTAL PUT/CALL RATIO")
-        index = ratio("INDEX PUT/CALL RATIO")
-        equity = ratio("EQUITY PUT/CALL RATIO")
+    def _sentiment(self, response: httpx.Response, day: date, now: datetime) -> MarketSentiment:
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message=f"Cboe returned non-JSON statistics: {response.text[:120]}",
+                provider=self.name,
+                retry_safe=True,
+                http_status=response.status_code,
+            ) from exc
+        rows = data.get("ratios") if isinstance(data, dict) else None
+        ratios = {
+            str(row.get("name", "")).upper(): _safe_float(row.get("value"))
+            for row in rows or []
+            if isinstance(row, dict)
+        }
+        total = ratios.get("TOTAL PUT/CALL RATIO")
+        index = ratios.get("INDEX PUT/CALL RATIO")
+        equity = ratios.get("EQUITY PUT/CALL RATIO")
         if total is None and index is None and equity is None:
             raise ProviderError(
                 code="DATA_NOT_FOUND",
@@ -159,6 +197,7 @@ class CboeProvider(HttpProviderMixin, BaseProvider):
             pcr_equity=equity,
             pcr_index=index,
             pcr_total=total,
+            as_of_date=day,
             source=self.name,
             fetched_at=now,
         )

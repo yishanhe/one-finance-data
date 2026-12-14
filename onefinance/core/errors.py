@@ -187,6 +187,26 @@ class InvalidArgumentError(FinanceError):
         )
 
 
+class InsufficientDataError(FinanceError, ValueError):
+    """Provider data was returned but lacks what a derived metric needs.
+
+    Example: an option chain with no open interest (max pain) or no gamma and
+    no IV (GEX). Also a ``ValueError`` so existing ``except ValueError`` callers
+    keep working.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            code="INSUFFICIENT_DATA",
+            message=message,
+            suggested_action=(
+                "Try another expiration or symbol, or configure a provider that supplies "
+                "this data (e.g. options greeks or open interest)."
+            ),
+            retry_safe=False,
+        )
+
+
 class ConfigError(FinanceError):
     """Required API key not set, config file missing, etc."""
 

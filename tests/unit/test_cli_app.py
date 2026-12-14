@@ -12,7 +12,12 @@ from typer.testing import CliRunner, Result
 
 from onefinance.cli._capabilities import build_capabilities, registered_command_names
 from onefinance.cli.app import app
-from onefinance.core.errors import ConfigError, ProviderError, RateLimitError
+from onefinance.core.errors import (
+    ConfigError,
+    InsufficientDataError,
+    ProviderError,
+    RateLimitError,
+)
 from onefinance.core.models import (
     CompanyInfo,
     EarningsRecord,
@@ -48,6 +53,32 @@ def _make_bars(n: int = 2) -> list[PriceBar]:
         )
         for i in range(n)
     ]
+
+
+class TestDcfCommand:
+    def test_returns_json_envelope(self) -> None:
+        from onefinance.core.models import DCFValuation
+
+        valuation = DCFValuation(
+            symbol="AAPL",
+            dcf=210.0,
+            stock_price=190.0,
+            dcf_date=date(2026, 12, 11),
+            source="fmp",
+            fetched_at=datetime(2026, 12, 11, tzinfo=UTC),
+        )
+        with patch("onefinance.cli.app._make_client") as mock_client_fn:
+            client = MagicMock()
+            client.get_dcf.return_value = valuation
+            mock_client_fn.return_value = client
+            result = runner.invoke(app, ["dcf", "AAPL"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert (data["command"], data["data"]["dcf"], data["metadata"]["source"]) == (
+            "dcf",
+            210.0,
+            "fmp",
+        )
 
 
 class TestPriceCommand:
@@ -984,3 +1015,14 @@ def test_capabilities_can_include_offline_availability() -> None:
             == "plan_gated"
         )
         client.check_providers.assert_called_once_with()
+
+
+class TestDerivedAnalyticsErrors:
+    def test_insufficient_data_keeps_its_code(self) -> None:
+        with patch("onefinance.cli.app._make_client") as mock_client_fn:
+            client = MagicMock()
+            client.get_max_pain.side_effect = InsufficientDataError("No open-interest data")
+            mock_client_fn.return_value = client
+            result = runner.invoke(app, ["maxpain", "AAPL", "--expiration", "2026-07-18"])
+        assert result.exit_code == 2
+        assert json.loads(result.output)["error"]["code"] == "INSUFFICIENT_DATA"

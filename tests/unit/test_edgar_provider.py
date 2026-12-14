@@ -6,10 +6,18 @@ from datetime import date
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from onefinance.core.errors import NotSupportedError, ProviderError
-from onefinance.core.models import BalanceSheet, CashFlow, IncomeStatement
+from onefinance.core.models import (
+    BalanceSheet,
+    CashFlow,
+    IncomeStatement,
+    SecFiling,
+    SecFilingDocument,
+)
+from onefinance.providers._utils import utc_now
 from onefinance.providers.edgar import SecEdgarProvider
 
 _TICKERS = {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}}
@@ -306,3 +314,79 @@ class TestBadStatement:
         with pytest.raises(ProviderError) as exc:
             provider.get_financials("AAPL", "bogus", "annual")
         assert exc.value.code == "INVALID_ARGUMENT"
+
+
+class TestGetSecFilings:
+    _SUBMISSIONS = {
+        "filings": {
+            "recent": {
+                "accessionNumber": ["0000320193-26-000026", "0001140361-26-046868"],
+                "filingDate": ["2026-11-03", "2026-12-03"],
+                "form": ["10-K", "4"],
+                "primaryDocument": ["aapl-20260926.htm", ""],
+                "primaryDocDescription": ["10-K", "FORM 4"],
+            }
+        }
+    }
+
+    def _fake(self, url: str) -> Any:
+        if "company_tickers" in url:
+            return _TICKERS
+        assert url.endswith("/submissions/CIK0000320193.json")
+        return self._SUBMISSIONS
+
+    def test_maps_column_arrays(self, provider: SecEdgarProvider) -> None:
+        with patch.object(provider, "_get_json", side_effect=self._fake):
+            filings = provider.get_sec_filings("aapl")
+        assert all(isinstance(f, SecFiling) for f in filings)
+        ten_k, form4 = filings
+        assert (ten_k.symbol, ten_k.form_type, ten_k.filing_date) == (
+            "AAPL",
+            "10-K",
+            date(2026, 11, 3),
+        )
+        assert ten_k.url == (
+            "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
+        )
+        # No primary document -> no fabricated link.
+        assert form4.url is None
+        assert form4.description == "FORM 4"
+
+    def test_symbol_without_cik_not_supported(self, provider: SecEdgarProvider) -> None:
+        with patch.object(provider, "_get_json", side_effect=self._fake):
+            with pytest.raises(NotSupportedError) as exc_info:
+                provider.get_sec_filings("SPY")
+        assert exc_info.value.endpoint == "sec_filings"
+
+
+class TestGetSecFilingText:
+    _URL = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
+
+    def _filing(self, url: str | None) -> SecFiling:
+        return SecFiling(
+            symbol="AAPL",
+            filing_date=date(2026, 11, 3),
+            form_type="10-K",
+            url=url,
+            source="edgar",
+            fetched_at=utc_now(),
+        )
+
+    def test_downloads_with_user_agent_and_converts(self, provider: SecEdgarProvider) -> None:
+        response = httpx.Response(
+            200,
+            content=b"<html><body><p>Item 1A. Risk Factors</p><p>Risky.</p></body></html>",
+            request=httpx.Request("GET", self._URL),
+        )
+        with patch.object(provider, "_request", return_value=response) as request:
+            document = provider.get_sec_filing_text(self._filing(self._URL))
+        assert isinstance(document, SecFilingDocument)
+        assert document.text == "Item 1A. Risk Factors\nRisky."
+        assert (document.form_type, document.url, document.source) == ("10-K", self._URL, "edgar")
+        assert "User-Agent" in request.call_args.kwargs["headers"]
+
+    def test_non_archive_url_not_fetched(self, provider: SecEdgarProvider) -> None:
+        with patch.object(provider, "_request") as request:
+            with pytest.raises(NotSupportedError):
+                provider.get_sec_filing_text(self._filing("https://example.com/filing.htm"))
+        request.assert_not_called()

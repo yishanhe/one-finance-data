@@ -350,6 +350,17 @@ _DEFAULT_TTLS: dict[str, int] = {
     "short_interest": 86400,
     "market_sentiment": 14400,
     "peers": 7 * 24 * 3600,
+    "symbol_search": 7 * 24 * 3600,  # listings change rarely
+    "fund_holdings": 86400,  # Yahoo refreshes fund holdings at most daily
+    "rating_changes": 14400,  # same cadence as analyst_data
+    "mutual_fund_holders": 604800,  # same cadence as institutional_holders
+    "sec_filings": 14400,  # new filings appear during the day
+    "sec_filing_text": 365 * 24 * 3600,  # a filed document never changes
+    "next_earnings": 12 * 3600,  # dates move rarely; confirmed a few weeks ahead
+    "ipo_calendar": 14400,
+    "splits_calendar": 14400,
+    "market_status": 60,  # open/closed flips at session boundaries
+    "industry_overview": 86400,  # same as sector_overview
 }
 
 _FRESH_TTLS: dict[str, int] = {
@@ -779,13 +790,15 @@ class CacheManager:
 
     def find_extendable_price_range(
         self, symbol: str, interval: str, start: date, end: date
-    ) -> tuple[list[Any], date, str] | None:
+    ) -> tuple[list[Any], date, str, date] | None:
         """Find the newest cached prefix that overlaps ``[start, end]``.
 
         The cached range may start before the requested range, which allows
         rolling windows (for example yesterday's 1-year window followed by
-        today's) to reuse their overlap. Returns bars sliced to the requested
-        start, the cached end, and the source cache key.
+        today's) to reuse their overlap. Returns the settled cached bars, the
+        covered end, the source cache key, and the cached start. The bars are
+        not sliced to the requested start: the caller stores the full range,
+        so a later, wider request reuses it and does not fetch the tail again.
 
         Returns ``None`` when no suitable partial overlap exists (fall through to a full fetch).
         """
@@ -813,16 +826,16 @@ class CacheManager:
             bars = cached if isinstance(cached, list) else [cached]
             sliced = [
                 bar
-                for bar in _slice_range_items(bars, start, entry.end)
+                for bar in _slice_range_items(bars, entry.start, entry.end)
                 if price_bar_is_settled(bar)
             ]
-            if not sliced:
+            if not any(bar.date >= start for bar in sliced):
                 continue
             # Requested coverage can exceed actual coverage (delayed close,
             # holiday, or an unfinished boundary bar). Fetch after the last
             # settled bar, never after a merely requested end date.
             covered_end = max(bar.date for bar in sliced)
-            return sliced, covered_end, entry.key
+            return sliced, covered_end, entry.key, entry.start
         return None
 
     def extend_price_range(

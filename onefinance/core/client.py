@@ -8,7 +8,10 @@ See design doc §5 (architecture) and §11 (public API).
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import re
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -16,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
 
@@ -39,6 +43,7 @@ from onefinance.core.config import OneFinanceConfig, load_config
 from onefinance.core.errors import (
     AllProvidersFailedError,
     FinanceError,
+    InsufficientDataError,
     InvalidArgumentError,
     NotSupportedError,
     ProviderError,
@@ -55,19 +60,28 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
+    IpoCalendarEntry,
     MarketSentiment,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     OptionsAnalytics,
     PeerCompany,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
+    SecFiling,
+    SecFilingDocument,
+    SecFilingSection,
     SectorInfo,
     ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 from onefinance.core.router import ProviderRouter
@@ -83,6 +97,26 @@ B = TypeVar("B")
 # Always fetch this many news articles and cache the full set; callers slice to their limit.
 # Prevents limit=10 and limit=20 from producing separate cache keys for identical data.
 _NEWS_FETCH_MAX = 50
+# Same idea for symbol search.
+_SEARCH_FETCH_MAX = 25
+
+
+def _require_rows[Row](
+    result: list[Row], *, forced: bool, provider: BaseProvider, what: str
+) -> list[Row]:
+    """Raise on an empty list so the router tries the next provider.
+
+    Coverage differs by provider, so one provider's empty answer must not be
+    cached over another's data. A forced provider returns its answer as is.
+    """
+    if not forced and not result:
+        raise ProviderError(
+            code="DATA_NOT_FOUND",
+            message=f"No {what} via {provider.name}",
+            provider=provider.name,
+            retry_safe=True,
+        )
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,7 +283,25 @@ class OneFinanceClient:
             endpoint: self._router.endpoint_availability(endpoint)
             for endpoint in sorted(self._config.tiers)
         }
+        report["budget"] = self.provider_budget()
         return report
+
+    def provider_budget(self) -> dict[str, Any]:
+        """Calls used today (UTC) and in the last minute per configured provider,
+        against the configured free-tier limits. See :mod:`onefinance.core.budget`.
+        """
+        from onefinance.core.budget import provider_budget
+
+        now = datetime.now(UTC)
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        entries = self._audit.query(since=day_start, limit=sys.maxsize)
+        return provider_budget(
+            self._config,
+            self._provider_map,
+            entries,
+            now=now,
+            audit_enabled=self._audit.enabled,
+        )
 
     def doctor(self, *, config_path: str | None = None) -> dict[str, Any]:
         """Run the config doctor — checks for common setup issues and suggests fixes.
@@ -327,7 +379,9 @@ class OneFinanceClient:
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=min(max_workers, len(symbols))
         ) as executor:
-            futures = {executor.submit(func, sym, *args, **kwargs): sym for sym in symbols}
+            futures = {
+                executor.submit(_in_context(func), sym, *args, **kwargs): sym for sym in symbols
+            }
             for future in concurrent.futures.as_completed(futures):
                 sym = futures[future]
                 results[sym] = future.result()
@@ -446,7 +500,9 @@ class OneFinanceClient:
         if delta is None:
             return None
 
-        cached_bars, cached_end, cached_key = delta
+        # The assembled range keeps the cached start, which can be earlier than
+        # the requested start. A later, wider request then reuses this entry.
+        cached_bars, cached_end, cached_key, cached_start = delta
         tail_start = cached_end + timedelta(days=1)
         try:
             new_bars: list[PriceBar] = self._router.dispatch(
@@ -466,7 +522,7 @@ class OneFinanceClient:
             self._cache.extend_price_range(
                 symbol,
                 interval,
-                original_start=start,
+                original_start=cached_start,
                 original_end=cached_end,
                 new_end=end,
                 original_key=cached_key,
@@ -877,15 +933,12 @@ class OneFinanceClient:
         """Fetch recent news articles for *symbol*."""
 
         def fetch_news(current_provider: BaseProvider, sym: str) -> list[NewsArticle]:
-            result = current_provider.get_news(sym, limit=_NEWS_FETCH_MAX)
-            if provider is None and not result:
-                raise ProviderError(
-                    code="DATA_NOT_FOUND",
-                    message=f"No news articles for {sym} via {current_provider.name}",
-                    provider=current_provider.name,
-                    retry_safe=True,
-                )
-            return result
+            return _require_rows(
+                current_provider.get_news(sym, limit=_NEWS_FETCH_MAX),
+                forced=provider is not None,
+                provider=current_provider,
+                what=f"news articles for {sym}",
+            )
 
         articles: list[NewsArticle] = self._cached_symbol_fetch(
             symbol,
@@ -971,6 +1024,229 @@ class OneFinanceClient:
             fetch_fn=lambda p, sym: p.get_peers(sym),
         )
 
+    def get_mutual_fund_holders(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[InstitutionalHolder]:
+        """Fetch the mutual funds that hold the most shares of *symbol*."""
+        return self._cached_symbol_fetch(
+            symbol,
+            endpoint="mutual_fund_holders",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: p.get_mutual_fund_holders(sym),
+        )
+
+    def get_sec_filings(
+        self,
+        symbol: str,
+        *,
+        form: str | None = None,
+        limit: int | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SecFiling]:
+        """Fetch SEC filings by *symbol*, newest first.
+
+        *form* keeps one form type (``"10-K"``, ``"8-K"``, ``"4"``; case ignored).
+        The full list is cached, so filters do not cost another provider call.
+        """
+        filings: list[SecFiling] = self._cached_symbol_fetch(
+            symbol,
+            endpoint="sec_filings",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: _require_rows(
+                p.get_sec_filings(sym),
+                forced=provider is not None,
+                provider=p,
+                what=f"SEC filings for {sym}",
+            ),
+        )
+        result = sorted(filings, key=lambda f: f.filing_date, reverse=True)
+        if form is not None:
+            wanted = form.strip().upper()
+            result = [f for f in result if f.form_type.upper() == wanted]
+        return result if limit is None else result[:limit]
+
+    def get_snapshot(self, symbol: str, *, include_options: bool = True) -> TickerSnapshot:
+        """One-call overview of *symbol*: quote, company, indicators, ratios, analyst
+        consensus, short interest, next earnings, and an options summary (GEX and
+        max pain). Parts run concurrently through the normal cached endpoints; a
+        failed part is ``None`` with its error in ``errors``.
+        """
+        from onefinance.core.snapshot import build_snapshot
+
+        return build_snapshot(self, normalize_symbol(symbol), include_options=include_options)
+
+    def get_sec_filing_section(
+        self,
+        symbol: str,
+        section: str = "risk_factors",
+        *,
+        form: str = "10-K",
+        accession: str | None = None,
+        offset: int = 0,
+        max_chars: int | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> SecFilingSection:
+        """Return one section of an SEC filing as plain text, optionally one page of it.
+
+        Uses the newest *form* filing, or the one whose accession number is
+        *accession* (dashes optional). Sections: 10-K ``business``,
+        ``risk_factors``, ``legal_proceedings``, ``mda``, ``market_risk``;
+        10-Q ``mda``, ``market_risk``, ``risk_factors``, ``legal_proceedings``;
+        any form ``full`` (the whole document). The document text is cached
+        for a year, because a filed document never changes.
+
+        Pass *max_chars* to page through a long section: the result holds
+        ``text[offset:offset + max_chars]`` (cut at a line break when one is
+        near) and ``next_offset`` for the next call.
+
+        Raises ``InvalidArgumentError`` for an unknown section, form, or
+        accession, and ``InsufficientDataError`` when the document has no
+        standard heading for the section (use ``section="full"``).
+        """
+        from onefinance.providers._filing_text import FULL, SECTIONS, extract_section
+
+        wanted_form = form.strip().upper()
+        if section != FULL and section not in SECTIONS.get(wanted_form, {}):
+            allowed = sorted(SECTIONS.get(wanted_form, {})) + [FULL]
+            raise InvalidArgumentError(
+                f"Unknown section '{section}' for form {wanted_form}. Allowed: {', '.join(allowed)}"
+            )
+        if offset < 0 or (max_chars is not None and max_chars < 1):
+            raise InvalidArgumentError("offset must be >= 0 and max_chars must be >= 1")
+
+        sym = normalize_symbol(symbol)
+        filings = self.get_sec_filings(sym, form=wanted_form, no_cache=no_cache)
+        filing, accession_no = _pick_filing(filings, accession)
+        if filing is None or filing.url is None:
+            target = f"accession {accession}" if accession else f"{wanted_form} filing"
+            raise InvalidArgumentError(f"No {target} with a document found for {sym}")
+
+        url = filing.url
+        document: SecFilingDocument = self._cached_fetch(
+            cache_key=make_key("sec_filing_text", url=url),
+            endpoint="sec_filing_text",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider_name=provider,
+            symbol=sym,
+            fetch_fn=lambda p: p.get_sec_filing_text(filing),
+        )
+
+        if section == FULL:
+            title, body = f"{wanted_form} full text", document.text
+        else:
+            item, phrase = SECTIONS[wanted_form][section]
+            found = extract_section(document.text, item, phrase)
+            if found is None:
+                raise InsufficientDataError(
+                    f"No standard '{section}' heading found in {sym}'s {wanted_form} "
+                    f"filed {filing.filing_date}. Use section='full' to read the whole document."
+                )
+            title, body = found.title, found.text
+
+        text, next_offset = _text_page(body, offset, max_chars)
+        return SecFilingSection(
+            symbol=sym,
+            form_type=filing.form_type,
+            filing_date=filing.filing_date,
+            accession=accession_no,
+            section=section,
+            title=title,
+            text=text,
+            offset=offset,
+            total_chars=len(body),
+            next_offset=next_offset,
+            url=url,
+            source=document.source,
+            fetched_at=document.fetched_at,
+        )
+
+    def get_rating_changes(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[RatingChange]:
+        """Fetch analyst upgrades, downgrades, and initiations for *symbol*, newest first."""
+        changes: list[RatingChange] = self._cached_symbol_fetch(
+            symbol,
+            endpoint="rating_changes",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: _require_rows(
+                p.get_rating_changes(sym),
+                forced=provider is not None,
+                provider=p,
+                what=f"rating changes for {sym}",
+            ),
+        )
+        return sorted(changes, key=lambda c: c.date, reverse=True)
+
+    def get_fund_holdings(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[FundHolding]:
+        """Fetch the top portfolio positions of the ETF or fund *symbol*."""
+        return self._cached_symbol_fetch(
+            symbol,
+            endpoint="fund_holdings",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: p.get_fund_holdings(sym),
+        )
+
+    def search_symbols(
+        self,
+        query: str,
+        limit: int = 10,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SymbolMatch]:
+        """Find securities whose ticker or name matches *query*, best match first."""
+        normalized = query.strip().lower()
+        if not normalized:
+            raise InvalidArgumentError("search query must not be empty")
+
+        matches: list[SymbolMatch] = self._cached_fetch(
+            cache_key=make_key("symbol_search", query=normalized),
+            endpoint="symbol_search",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider_name=provider,
+            fetch_fn=lambda p: _require_rows(
+                p.search_symbols(normalized, limit=_SEARCH_FETCH_MAX),
+                forced=provider is not None,
+                provider=p,
+                what=f"symbols matching {normalized!r}",
+            ),
+            # Scope negative caching to this query, as for screen_stocks.
+            symbol=normalized,
+        )
+        return matches[:limit]
+
     def get_options_expirations(
         self,
         symbol: str,
@@ -1042,7 +1318,11 @@ class OneFinanceClient:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), 6)) as executor:
             futures = {
                 executor.submit(
-                    self.get_option_chain, sym, exp, no_cache=no_cache, provider=provider
+                    _in_context(self.get_option_chain),
+                    sym,
+                    exp,
+                    no_cache=no_cache,
+                    provider=provider,
                 ): exp
                 for exp in selected
             }
@@ -1147,7 +1427,11 @@ class OneFinanceClient:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), 6)) as executor:
             futures = {
                 executor.submit(
-                    self.get_option_chain, sym, exp, no_cache=no_cache, provider=provider
+                    _in_context(self.get_option_chain),
+                    sym,
+                    exp,
+                    no_cache=no_cache,
+                    provider=provider,
                 ): exp
                 for exp in selected
             }
@@ -1232,7 +1516,7 @@ class OneFinanceClient:
         if expiration is None:
             expirations = self.get_options_expirations(sym, no_cache=no_cache, provider=provider)
             if not expirations:
-                raise ValueError(
+                raise InsufficientDataError(
                     f"No option expirations available for {sym} — cannot compute IV rank."
                 )
             expiration = min(expirations)
@@ -1242,7 +1526,7 @@ class OneFinanceClient:
 
         atm_iv = compute_atm_iv(chain, quote.price)
         if atm_iv is None:
-            raise ValueError(
+            raise InsufficientDataError(
                 f"No implied-volatility data in the {expiration} chain for {sym} — "
                 "cannot compute IV rank."
             )
@@ -1344,6 +1628,99 @@ class OneFinanceClient:
             fetch_fn=lambda p: p.get_sector_overview(sector),
         )
 
+    def get_ipo_calendar(
+        self,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[IpoCalendarEntry]:
+        """Fetch IPOs dated in ``[start, end]`` (default: the next 7 days)."""
+        start_d = _parse_date(start) if start else date.today()
+        end_d = _parse_date(end) if end else date.today() + timedelta(days=7)
+        return self._cached_calendar_fetch(
+            start=start_d,
+            end=end_d,
+            endpoint="ipo_calendar",
+            date_field="ipo_date",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p: p.get_ipo_calendar(start_d, end_d),
+        )
+
+    def get_splits_calendar(
+        self,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        symbol: str | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SplitCalendarEntry]:
+        """Fetch stock splits dated in ``[start, end]`` (default: the next 7 days)."""
+        start_d = _parse_date(start) if start else date.today()
+        end_d = _parse_date(end) if end else date.today() + timedelta(days=7)
+        results: list[SplitCalendarEntry] = self._cached_calendar_fetch(
+            start=start_d,
+            end=end_d,
+            endpoint="splits_calendar",
+            date_field="split_date",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p: p.get_splits_calendar(start_d, end_d),
+        )
+        if symbol is not None:
+            sym = normalize_symbol(symbol)
+            results = [r for r in results if r.symbol == sym]
+        return results
+
+    def get_market_status(
+        self,
+        market: str = "US",
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> MarketStatus:
+        """Fetch whether *market* (default ``"US"``) is open now. Cached 60 seconds."""
+        key = market.strip().upper()
+        if not key:
+            raise InvalidArgumentError("market must not be empty")
+        return self._cached_fetch(
+            cache_key=make_key("market_status", market=key),
+            endpoint="market_status",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider_name=provider,
+            fetch_fn=lambda p: p.get_market_status(key),
+            symbol=key,
+        )
+
+    def get_industry_overview(
+        self,
+        industry: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> SectorInfo:
+        """Fetch an overview of *industry* (e.g. ``"semiconductors"``)."""
+        key = industry.strip().lower().replace(" ", "-")
+        return self._cached_fetch(
+            cache_key=make_key("industry_overview", industry=key),
+            endpoint="industry_overview",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider_name=provider,
+            fetch_fn=lambda p: p.get_industry_overview(key),
+            symbol=key,
+        )
+
     def get_earnings_calendar(
         self,
         start: date | str | None = None,
@@ -1386,6 +1763,29 @@ class OneFinanceClient:
             results = [e for e in results if e.symbol == sym_upper]
 
         return results
+
+    def get_next_earnings(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> EarningsCalendarEntry:
+        """Fetch *symbol*'s next scheduled earnings report (today or later).
+
+        One per-symbol request (yfinance ``Ticker.calendar``, then Finnhub),
+        not a scan of the market-wide calendar. Cached 12 hours. Symbols with
+        no upcoming report (ETFs, funds) raise ``AllProvidersFailedError``.
+        """
+        return self._cached_symbol_fetch(
+            symbol,
+            endpoint="next_earnings",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: p.get_next_earnings(sym),
+        )
 
     def get_economic_calendar(
         self,
@@ -1559,7 +1959,17 @@ class OneFinanceClient:
                 R | None,
                 self._cache.find_covering_calendar_range(endpoint, start, end, date_field),
             ),
-            on_store=lambda _: self._cache.record_calendar_range(endpoint, start, end, cache_key),
+            # An empty answer can be a provider glitch (Yahoo has returned no rows
+            # for long ranges). Keep it briefly, and never let it stand in for the
+            # narrower ranges it would otherwise "cover".
+            on_store=lambda result: (
+                self._cache.record_calendar_range(endpoint, start, end, cache_key)
+                if _has_rows(result)
+                else None
+            ),
+            result_ttl=lambda result, ttl: (
+                ttl if _has_rows(result) else min(ttl, _EMPTY_CALENDAR_TTL_S)
+            ),
         )
 
     def _default_ttl(self, endpoint: str, *, fresh: bool = False) -> int:
@@ -1739,3 +2149,56 @@ def _providers_from_config(config: OneFinanceConfig) -> list[BaseProvider]:
     from onefinance.providers._factory import build_all
 
     return build_all(config)
+
+
+def _accession_from_url(url: str | None) -> str | None:
+    """Accession number (``0000320193-26-000026``) from an SEC archive URL."""
+    if not url:
+        return None
+    match = re.search(r"/Archives/edgar/data/\d+/(\d{10})(\d{2})(\d{6})/", url)
+    return "-".join(match.groups()) if match else None
+
+
+def _pick_filing(
+    filings: list[SecFiling], accession: str | None
+) -> tuple[SecFiling | None, str | None]:
+    """Newest filing, or the one with *accession* (dashes optional)."""
+    if accession is None:
+        newest = filings[0] if filings else None
+        return newest, _accession_from_url(newest.url if newest else None)
+    wanted = accession.replace("-", "").strip()
+    for filing in filings:
+        found = _accession_from_url(filing.url)
+        if found is not None and found.replace("-", "") == wanted:
+            return filing, found
+    return None, None
+
+
+def _text_page(text: str, offset: int, max_chars: int | None) -> tuple[str, int | None]:
+    """Slice ``text[offset:]`` to at most *max_chars*, ending at a line break when close."""
+    if max_chars is None or offset + max_chars >= len(text):
+        return text[offset:], None
+    end = offset + max_chars
+    newline = text.rfind("\n", offset, end)
+    if newline > offset + max_chars * 0.8:
+        end = newline + 1
+    return text[offset:end], end
+
+
+_EMPTY_CALENDAR_TTL_S = 15 * 60
+
+
+def _has_rows(result: object) -> bool:
+    return not isinstance(result, list) or bool(result)
+
+
+def _in_context[T](func: Callable[..., T]) -> Callable[..., T]:
+    """Bind *func* to a copy of the caller's context for one worker-thread task.
+
+    Call it once per submitted task: one context cannot run in two threads.
+
+    Request-scoped observers (cache-activity capture for envelope metadata)
+    live in context variables, which thread pools do not carry over.
+    """
+    context = contextvars.copy_context()
+    return lambda *args, **kwargs: context.run(func, *args, **kwargs)

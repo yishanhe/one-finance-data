@@ -564,7 +564,8 @@ class TestDeltaFetch:
             "AAPL", "1d", date(2024, 1, 1), date(2024, 1, 15)
         )
         assert result is not None
-        bars, e_end, e_key = result
+        bars, e_end, e_key, e_start = result
+        assert e_start == date(2024, 1, 1)
         assert e_end == date(2024, 1, 10)
         assert len(bars) == 10
 
@@ -589,17 +590,20 @@ class TestDeltaFetch:
         )
         assert result is None  # cached data cannot reconstruct requested Jan 1-4 prefix
 
-    def test_rolling_window_reuses_and_slices_overlap(self, cache: CacheManager) -> None:
+    def test_rolling_window_returns_full_cached_range(self, cache: CacheManager) -> None:
         self._store_range(cache, date(2024, 1, 1), date(2024, 1, 10))
 
         result = cache.find_extendable_price_range(
             "AAPL", "1d", date(2024, 1, 3), date(2024, 1, 15)
         )
 
+        # Bars before the requested start are kept, so the assembled range
+        # can serve a later request that starts earlier.
         assert result is not None
-        bars, cached_end, _ = result
+        bars, cached_end, _, cached_start = result
         assert cached_end == date(2024, 1, 10)
-        assert [bar.date for bar in bars] == [date(2024, 1, day) for day in range(3, 11)]
+        assert cached_start == date(2024, 1, 1)
+        assert [bar.date for bar in bars] == [date(2024, 1, day) for day in range(1, 11)]
 
     def test_extend_price_range_merges_bars(self, cache: CacheManager) -> None:
         # Store [Jan 1–5], then extend with [Jan 8–10]

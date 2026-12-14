@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from onefinance.core.errors import ConfigError, ProviderError, RateLimitError
+from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError, RateLimitError
 from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
@@ -611,6 +611,26 @@ class TestGetMethod:
     def test_non_200_raises_provider_error(self, provider: AlphaVantageProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response({}, 404)):
             with pytest.raises(ProviderError):
+                provider._get("GLOBAL_QUOTE")
+
+    def test_premium_message_is_not_supported(self, provider: AlphaVantageProvider) -> None:
+        body = {"Information": "This is a premium endpoint. Subscribe to a premium plan."}
+        with patch.object(provider._client, "get", return_value=_mock_response(body)):
+            with pytest.raises(NotSupportedError):
+                provider._get("REALTIME_OPTIONS")
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"Error Message": "Invalid API call."},
+            {"Information": "The demo API key is for demo purposes only."},
+        ],
+    )
+    def test_message_only_body_raises_provider_error(
+        self, provider: AlphaVantageProvider, body: dict[str, str]
+    ) -> None:
+        with patch.object(provider._client, "get", return_value=_mock_response(body)):
+            with pytest.raises(ProviderError, match="Alpha Vantage GLOBAL_QUOTE"):
                 provider._get("GLOBAL_QUOTE")
 
     def test_benign_note_does_not_raise(self, provider: AlphaVantageProvider) -> None:

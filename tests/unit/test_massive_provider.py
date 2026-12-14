@@ -877,7 +877,7 @@ class TestScreenStocks:
         from onefinance.core.models import ScreenerResult
 
         with patch.object(provider._client, "get", return_value=_mock_response(_TICKERS_PAYLOAD)):
-            results = provider.screen_stocks("sector=Technology")
+            results = provider.screen_stocks("search=apple")
         assert len(results) == 2
         assert all(isinstance(r, ScreenerResult) for r in results)
         assert results[0].symbol == "AAPL"
@@ -887,7 +887,7 @@ class TestScreenStocks:
     def test_empty_results_returns_empty(self, provider: MassiveProvider) -> None:
         payload = {"results": [], "status": "OK"}
         with patch.object(provider._client, "get", return_value=_mock_response(payload)):
-            results = provider.screen_stocks("sector=Energy")
+            results = provider.screen_stocks("search=energy")
         assert results == []
 
     def test_exchange_param_forwarded(self, provider: MassiveProvider) -> None:
@@ -896,7 +896,23 @@ class TestScreenStocks:
         ) as mock_get:
             provider.screen_stocks("exchange=XNAS")
         call_args = mock_get.call_args
+        assert call_args.args[0].endswith("/v3/reference/tickers")
         assert "XNAS" in str(call_args)
+
+    @pytest.mark.parametrize(
+        "query", ["sector=Technology", "marketCapMoreThan=1000000000", "country=JP"]
+    )
+    def test_rejects_filters_it_cannot_apply(self, provider: MassiveProvider, query: str) -> None:
+        with patch.object(provider._client, "get") as mock_get, pytest.raises(NotSupportedError):
+            provider.screen_stocks(query)
+        mock_get.assert_not_called()
+
+    def test_us_country_and_limit_accepted(self, provider: MassiveProvider) -> None:
+        with patch.object(
+            provider._client, "get", return_value=_mock_response(_TICKERS_PAYLOAD)
+        ) as mock_get:
+            provider.screen_stocks("country=US&exchange=XNYS&limit=5")
+        assert mock_get.call_args.kwargs["params"]["limit"] == 5
 
     def test_supports_screen_stocks(self, provider: MassiveProvider) -> None:
         assert provider.supports("screen_stocks") is True

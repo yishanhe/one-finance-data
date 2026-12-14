@@ -54,22 +54,39 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
         "fresh": ["fmp", "finnhub", "yfinance", "twelve_data"],
     },
     # Alternative Data
-    "news": ["yfinance", "finnhub", "fmp", "massive", "alpha_vantage", "twelve_data"],
-    "corporate_actions": ["fmp", "finnhub", "massive", "yfinance", "alpha_vantage"],
-    "institutional_holders": ["fmp", "yfinance"],
+    "news": ["yfinance", "finnhub", "massive", "alpha_vantage", "nasdaq"],
+    # yfinance returns the full dividend/split history; FMP's free plan returns
+    # only the last 5 dividends, so it must not lead.
+    "corporate_actions": ["yfinance", "fmp", "finnhub", "massive", "alpha_vantage"],
+    "institutional_holders": ["yfinance"],
     "analyst_data": ["fmp", "finnhub", "yfinance"],
     "forward_estimates": ["yfinance", "fmp", "finnhub"],
     # yfinance is keyless; Massive needs a paid options subscription.
     "options_expirations": ["yfinance", "massive"],
     "option_chain": ["yfinance", "massive"],
     "screen_stocks": ["fmp", "yfinance", "massive"],
-    "sector_overview": ["yfinance", "fmp"],
+    "sector_overview": ["yfinance"],
     "earnings_calendar": ["fmp", "finnhub", "alpha_vantage", "yfinance"],
-    "economic_calendar": ["finnhub", "fmp"],
-    "treasury_rates": ["fmp"],
-    "short_interest": ["fmp", "yfinance"],
+    "economic_calendar": ["finnhub", "fmp", "yfinance"],
+    "treasury_rates": ["treasury", "fmp"],
+    "short_interest": ["yfinance"],
     "market_sentiment": ["cboe"],
     "peers": ["fmp", "finnhub"],
+    # yfinance ranks by relevance; FMP's name search lists foreign listings first.
+    "symbol_search": ["yfinance", "finnhub", "fmp"],
+    "fund_holdings": ["yfinance", "fmp", "finnhub"],
+    "rating_changes": ["yfinance", "fmp", "finnhub"],
+    "mutual_fund_holders": ["yfinance"],
+    # EDGAR is keyless and authoritative; yfinance covers symbols without a CIK.
+    "sec_filings": ["edgar", "yfinance"],
+    "sec_filing_text": ["edgar"],
+    # Per-symbol lookups: one request each, no market-wide calendar scan.
+    "next_earnings": ["yfinance", "finnhub"],
+    "ipo_calendar": ["yfinance", "finnhub", "fmp"],
+    "splits_calendar": ["yfinance", "fmp"],
+    # yfinance adds session open/close times; Finnhub adds pre/post-market sessions.
+    "market_status": ["yfinance", "finnhub"],
+    "industry_overview": ["yfinance"],
 }
 
 
@@ -80,6 +97,10 @@ class ProviderConfig:
     name: str
     api_key_env: str | None = None
     timeout_s: int = 10
+    # Call budgets for `providers budget`. Built-in values are free-tier limits;
+    # set them to null in a config file for paid plans. Only reported, not enforced.
+    daily_limit: int | None = None
+    minute_limit: int | None = None
 
     @property
     def api_key(self) -> str | None:
@@ -121,6 +142,8 @@ class AugmentConfig:
     fields: dict[str, list[str]] = field(
         default_factory=lambda: {
             "quote": ["volume"],
+            # FMP's analyst-ratings call fails for some plans, leaving only targets.
+            "analyst_data": ["rating_buy"],
         }
     )
     # endpoint → fields merged opportunistically from a filler response we
@@ -136,6 +159,12 @@ class AugmentConfig:
     extra_fields: dict[str, list[str]] = field(
         default_factory=lambda: {
             "quote": ["bid", "ask", "market_cap", "nav"],
+            "analyst_data": [
+                "rating_strong_buy",
+                "rating_hold",
+                "rating_sell",
+                "rating_strong_sell",
+            ],
         }
     )
 
@@ -177,6 +206,11 @@ class StaleConfig:
             "sector_overview": 7 * 24 * 3600,
             "news": 3 * 24 * 3600,
             "peers": 30 * 24 * 3600,
+            "fund_holdings": 30 * 24 * 3600,
+            "rating_changes": 7 * 24 * 3600,
+            "mutual_fund_holders": 30 * 24 * 3600,
+            "sec_filings": 7 * 24 * 3600,
+            "industry_overview": 7 * 24 * 3600,
             "treasury_rates": 7 * 24 * 3600,
         }
     )
@@ -304,18 +338,31 @@ def _default_config() -> OneFinanceConfig:
     """Build the default config with standard provider settings."""
     return OneFinanceConfig(
         providers={
-            "fmp": ProviderConfig(name="fmp", api_key_env="FMP_API_KEY", timeout_s=10),
-            "finnhub": ProviderConfig(name="finnhub", api_key_env="FINNHUB_API_KEY", timeout_s=10),
+            "fmp": ProviderConfig(
+                name="fmp", api_key_env="FMP_API_KEY", timeout_s=10, daily_limit=250
+            ),
+            "finnhub": ProviderConfig(
+                name="finnhub", api_key_env="FINNHUB_API_KEY", timeout_s=10, minute_limit=60
+            ),
             "twelve_data": ProviderConfig(
-                name="twelve_data", api_key_env="TWELVE_DATA_API_KEY", timeout_s=10
+                name="twelve_data",
+                api_key_env="TWELVE_DATA_API_KEY",
+                timeout_s=10,
+                daily_limit=800,
+                minute_limit=8,
             ),
             "yfinance": ProviderConfig(name="yfinance", timeout_s=15),
             "alpha_vantage": ProviderConfig(
-                name="alpha_vantage", api_key_env="ALPHAVANTAGE_API_KEY", timeout_s=10
+                name="alpha_vantage",
+                api_key_env="ALPHAVANTAGE_API_KEY",
+                timeout_s=10,
+                daily_limit=25,
             ),
             "massive": ProviderConfig(name="massive", api_key_env="MASSIVE_API_KEY", timeout_s=10),
             "edgar": ProviderConfig(name="edgar", timeout_s=15),
             "cboe": ProviderConfig(name="cboe", timeout_s=10),
+            "nasdaq": ProviderConfig(name="nasdaq", timeout_s=10),
+            "treasury": ProviderConfig(name="treasury", timeout_s=15),
         },
         tiers=dict(DEFAULT_TIERS),
         cache=CacheConfig(),
@@ -334,6 +381,8 @@ def default_config_template() -> str:
             name: {
                 **({"api_key_env": provider.api_key_env} if provider.api_key_env else {}),
                 "timeout_s": provider.timeout_s,
+                **({"daily_limit": provider.daily_limit} if provider.daily_limit else {}),
+                **({"minute_limit": provider.minute_limit} if provider.minute_limit else {}),
             }
             for name, provider in config.providers.items()
         },
@@ -365,19 +414,25 @@ def default_config_template() -> str:
 def _parse_config(raw: dict[str, Any]) -> OneFinanceConfig:
     """Parse a raw YAML dict into a OneFinanceConfig."""
     # Providers
+    defaults = _default_config()
     providers: dict[str, ProviderConfig] = {}
     for name, settings in raw.get("providers", {}).items():
+        builtin = defaults.providers.get(name, ProviderConfig(name=name))
         if isinstance(settings, dict):
             providers[name] = ProviderConfig(
                 name=name,
                 api_key_env=settings.get("api_key_env"),
                 timeout_s=settings.get("timeout_s", 10),
+                # An omitted key keeps the built-in limit; null removes it.
+                daily_limit=settings.get("daily_limit", builtin.daily_limit),
+                minute_limit=settings.get("minute_limit", builtin.minute_limit),
             )
         else:
-            providers[name] = ProviderConfig(name=name)
+            providers[name] = ProviderConfig(
+                name=name, daily_limit=builtin.daily_limit, minute_limit=builtin.minute_limit
+            )
 
     # Use defaults for any providers not specified
-    defaults = _default_config()
     for name, prov in defaults.providers.items():
         if name not in providers:
             providers[name] = prov

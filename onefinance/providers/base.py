@@ -26,18 +26,26 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
+    IpoCalendarEntry,
     MarketSentiment,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     PeerCompany,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
+    SecFiling,
+    SecFilingDocument,
     SectorInfo,
     ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 
@@ -68,6 +76,17 @@ _ENDPOINT_METHODS: dict[str, str] = {
     "short_interest": "get_short_interest",
     "market_sentiment": "get_market_sentiment",
     "peers": "get_peers",
+    "symbol_search": "search_symbols",
+    "fund_holdings": "get_fund_holdings",
+    "rating_changes": "get_rating_changes",
+    "mutual_fund_holders": "get_mutual_fund_holders",
+    "sec_filings": "get_sec_filings",
+    "sec_filing_text": "get_sec_filing_text",
+    "next_earnings": "get_next_earnings",
+    "ipo_calendar": "get_ipo_calendar",
+    "splits_calendar": "get_splits_calendar",
+    "market_status": "get_market_status",
+    "industry_overview": "get_industry_overview",
 }
 
 
@@ -272,6 +291,50 @@ class BaseProvider(ABC):
         """Fetch peer/comparable companies for *symbol*."""
         raise NotSupportedError(self.name, "peers")
 
+    def search_symbols(self, query: str, limit: int = 10) -> list[SymbolMatch]:
+        """Find securities whose symbol or name matches *query*."""
+        raise NotSupportedError(self.name, "symbol_search")
+
+    def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
+        """Fetch the top portfolio positions of the ETF or fund *symbol*."""
+        raise NotSupportedError(self.name, "fund_holdings")
+
+    def get_rating_changes(self, symbol: str) -> list[RatingChange]:
+        """Fetch analyst upgrades, downgrades, and initiations for *symbol*."""
+        raise NotSupportedError(self.name, "rating_changes")
+
+    def get_mutual_fund_holders(self, symbol: str) -> list[InstitutionalHolder]:
+        """Fetch the mutual funds that hold the most shares of *symbol*."""
+        raise NotSupportedError(self.name, "mutual_fund_holders")
+
+    def get_sec_filings(self, symbol: str) -> list[SecFiling]:
+        """Fetch recent SEC filings by *symbol*, newest first."""
+        raise NotSupportedError(self.name, "sec_filings")
+
+    def get_next_earnings(self, symbol: str) -> EarningsCalendarEntry:
+        """Fetch *symbol*'s next scheduled earnings report (today or later)."""
+        raise NotSupportedError(self.name, "next_earnings")
+
+    def get_sec_filing_text(self, filing: SecFiling) -> SecFilingDocument:
+        """Fetch *filing*'s primary document and convert it to plain text."""
+        raise NotSupportedError(self.name, "sec_filing_text")
+
+    def get_ipo_calendar(self, start: date, end: date) -> list[IpoCalendarEntry]:
+        """Fetch IPOs dated within ``[start, end]``."""
+        raise NotSupportedError(self.name, "ipo_calendar")
+
+    def get_splits_calendar(self, start: date, end: date) -> list[SplitCalendarEntry]:
+        """Fetch stock splits dated within ``[start, end]``."""
+        raise NotSupportedError(self.name, "splits_calendar")
+
+    def get_market_status(self, market: str) -> MarketStatus:
+        """Fetch whether *market* (e.g. ``"US"``) is open now."""
+        raise NotSupportedError(self.name, "market_status")
+
+    def get_industry_overview(self, industry: str) -> SectorInfo:
+        """Fetch an overview of *industry* (e.g. ``"semiconductors"``)."""
+        raise NotSupportedError(self.name, "industry_overview")
+
     # -------------------------------------------------------------------
     # Rate-limit handling — must be implemented by every provider
     # -------------------------------------------------------------------
@@ -307,6 +370,14 @@ class BaseProvider(ABC):
         own_method = getattr(type(self), method_name, None)
         base_method = getattr(BaseProvider, method_name, None)
         return own_method is not base_method
+
+    def supports_symbol(self, endpoint: str, symbol: str) -> bool:
+        """Return ``False`` if this provider can never serve *symbol*.
+
+        A static check (no API call). Override it in a provider that serves a
+        fixed symbol set, so the router does not select it for other symbols.
+        """
+        return True
 
     @property
     def supported_endpoints(self) -> list[str]:

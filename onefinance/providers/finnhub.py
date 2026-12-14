@@ -30,12 +30,17 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
+    IpoCalendarEntry,
+    MarketStatus,
     NewsArticle,
     PeerCompany,
     PriceBar,
     Quote,
+    RatingChange,
+    SymbolMatch,
 )
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._http import HttpProviderMixin
@@ -46,6 +51,7 @@ from onefinance.providers._utils import (
     format_period,
     normalize_symbol,
     parse_iso_date,
+    parse_price_range,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider
@@ -54,6 +60,7 @@ logger = logging.getLogger(__name__)
 
 _SOURCE = "finnhub"
 _BASE_URL = "https://finnhub.io/api/v1"
+_NEXT_EARNINGS_WINDOW_DAYS = 180  # two quarters: past any late or delayed report
 
 
 def _xbrl_float(vals: dict[str, Any], concepts: list[str]) -> float | None:
@@ -125,8 +132,16 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             # 403 = plan restriction for this symbol/endpoint — treat as not_supported
             raise NotSupportedError(self.name, path, http_status=403)
         self._raise_for_status(resp)
-
-        return resp.json()
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message=f"Finnhub returned non-JSON for {path}: {resp.text[:120]}",
+                provider=self.name,
+                retry_safe=False,
+                http_status=resp.status_code,
+            ) from exc
 
     # -------------------------------------------------------------------
     # get_price_history — Type A
@@ -299,7 +314,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         statement: str,
         period: str,
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
-        """Fetch as-reported XBRL financials via ``/financials-reported``."""
+        """Fetch as-reported XBRL financials via ``/stock/financials-reported``."""
         now = utc_now()
         sym = normalize_symbol(symbol)
 
@@ -318,7 +333,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
 
         freq = "quarterly" if period == "quarterly" else "annual"
         data = self._get(
-            "financials-reported",
+            "stock/financials-reported",
             params={
                 "symbol": sym,
                 "statement": stmt_code,
@@ -815,13 +830,30 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         Supports ``from``/``to`` date filtering.  Without date params,
         Finnhub returns up to 1500 entries centred around today.
         """
-        now = utc_now()
         params: dict[str, Any] = {}
         if start:
             params["from"] = start.isoformat()
         if end:
             params["to"] = end.isoformat()
 
+        return self._earnings_calendar(params)
+
+    def get_next_earnings(self, symbol: str) -> EarningsCalendarEntry:
+        """Next scheduled report via ``/calendar/earnings?symbol=`` (one request)."""
+        today = date.today()
+        sym = normalize_symbol(symbol)
+        params = {
+            "symbol": sym,
+            "from": today.isoformat(),
+            "to": (today + timedelta(days=_NEXT_EARNINGS_WINDOW_DAYS)).isoformat(),
+        }
+        upcoming = [e for e in self._earnings_calendar(params) if e.symbol == sym]
+        if not upcoming:
+            raise NotSupportedError(self.name, "next_earnings")
+        return min(upcoming, key=lambda entry: entry.report_date)
+
+    def _earnings_calendar(self, params: dict[str, Any]) -> list[EarningsCalendarEntry]:
+        now = utc_now()
         data = self._get("calendar/earnings", params=params)
         entries = data.get("earningsCalendar", []) if isinstance(data, dict) else []
 
@@ -941,6 +973,122 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                 continue
 
         return results
+
+    def search_symbols(self, query: str, limit: int = 10) -> list[SymbolMatch]:
+        """Search symbols via Finnhub ``/search`` (no exchange in the response)."""
+        now = utc_now()
+        data = self._get("search", params={"q": query})
+        items = data.get("result") if isinstance(data, dict) else None
+
+        results: list[SymbolMatch] = []
+        for item in (items or [])[:limit]:
+            try:
+                results.append(
+                    SymbolMatch(
+                        symbol=str(item.get("symbol") or "").upper(),
+                        name=item.get("description") or None,
+                        asset_type=item.get("type") or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping Finnhub search result %s: %s", item, exc)
+        return results
+
+    def get_ipo_calendar(self, start: date, end: date) -> list[IpoCalendarEntry]:
+        """Fetch IPOs via Finnhub ``/calendar/ipo``."""
+        now = utc_now()
+        data = self._get("calendar/ipo", params={"from": start.isoformat(), "to": end.isoformat()})
+        items = data.get("ipoCalendar") if isinstance(data, dict) else None
+
+        results: list[IpoCalendarEntry] = []
+        for item in items or []:
+            try:
+                low, high, price = parse_price_range(item.get("price"))
+                results.append(
+                    IpoCalendarEntry(
+                        company=str(item.get("name") or "").strip(),
+                        ipo_date=parse_iso_date(item["date"]),
+                        symbol=item.get("symbol") or None,
+                        exchange=item.get("exchange") or None,
+                        price_low=low,
+                        price_high=high,
+                        price=price,
+                        shares=_safe_int(item.get("numberOfShares")),
+                        status=item.get("status") or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping Finnhub IPO entry %s: %s", item, exc)
+        return results
+
+    def get_rating_changes(self, symbol: str) -> list[RatingChange]:
+        """Fetch analyst rating actions via Finnhub ``/stock/upgrade-downgrade`` (paid plan)."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        data = self._get("stock/upgrade-downgrade", params={"symbol": sym})
+
+        results: list[RatingChange] = []
+        for item in data if isinstance(data, list) else []:
+            try:
+                results.append(
+                    RatingChange(
+                        symbol=sym,
+                        date=datetime.fromtimestamp(int(item["gradeTime"]), tz=UTC).date(),
+                        firm=str(item.get("company") or "").strip(),
+                        to_grade=item.get("toGrade") or None,
+                        from_grade=item.get("fromGrade") or None,
+                        action=item.get("action") or None,  # up, down, main, init, reit
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping Finnhub rating change %s: %s", item, exc)
+        return results
+
+    def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
+        """Fetch ETF holdings via Finnhub ``/etf/holdings`` (paid plan)."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        data = self._get("etf/holdings", params={"symbol": sym})
+        holdings = data.get("holdings") if isinstance(data, dict) else None
+
+        results: list[FundHolding] = []
+        for item in holdings or []:
+            try:
+                results.append(
+                    FundHolding(
+                        fund_symbol=sym,
+                        symbol=item.get("symbol") or None,
+                        name=item.get("name") or None,
+                        weight_pct=_safe_float(item.get("percent")),  # already a percent
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping Finnhub ETF holding %s: %s", item, exc)
+        return results
+
+    def get_market_status(self, market: str) -> MarketStatus:
+        """Fetch exchange open state via Finnhub ``/stock/market-status``."""
+        now = utc_now()
+        data = self._get("stock/market-status", params={"exchange": market.upper()})
+        if not isinstance(data, dict) or data.get("isOpen") is None:
+            raise NotSupportedError(self.name, "market_status")
+        return MarketStatus(
+            market=market.upper(),
+            is_open=bool(data["isOpen"]),
+            session=data.get("session") or ("regular" if data["isOpen"] else "closed"),
+            holiday=data.get("holiday") or None,
+            timezone=data.get("timezone") or None,
+            source=_SOURCE,
+            fetched_at=now,
+        )
 
     # -------------------------------------------------------------------
     # Rate-limit detection

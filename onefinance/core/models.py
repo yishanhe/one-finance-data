@@ -346,6 +346,21 @@ class AnalystData(FinanceModel):
     fetched_at: datetime
 
 
+class RatingChange(FinanceModel):
+    """One analyst rating action (upgrade, downgrade, initiation, ...)."""
+
+    symbol: Symbol
+    date: date
+    firm: str
+    to_grade: str | None = None
+    from_grade: str | None = None
+    action: str | None = None  # provider wording: up, down, main, init, reit, ...
+    price_target: float | None = None
+    prior_price_target: float | None = None
+    source: str
+    fetched_at: datetime
+
+
 # ---------------------------------------------------------------------------
 # Options
 # ---------------------------------------------------------------------------
@@ -462,6 +477,120 @@ class PeerCompany(FinanceModel):
     name: str | None = None
     price: float | None = None
     market_cap: int | None = None
+    source: str
+    fetched_at: datetime
+
+
+class SymbolMatch(FinanceModel):
+    """A security that matches a free-text symbol search.
+
+    ``symbol`` is a plain string, not :data:`Symbol`: search results include
+    futures and currency pairs (``SAAPL=F``, ``EURUSD=X``) that the strict
+    equity pattern rejects.
+    """
+
+    symbol: str = Field(min_length=1, max_length=32)
+    name: str | None = None
+    exchange: str | None = None
+    asset_type: str | None = None
+    source: str
+    fetched_at: datetime
+
+
+class FundHolding(FinanceModel):
+    """One position in an ETF or mutual fund portfolio."""
+
+    fund_symbol: Symbol
+    symbol: str | None = None
+    name: str | None = None
+    weight_pct: float | None = None  # percent of net assets, e.g. 7.2 == 7.2%
+    source: str
+    fetched_at: datetime
+
+
+class SecFiling(FinanceModel):
+    """One SEC filing (10-K, 10-Q, 8-K, Form 4, ...) by a company."""
+
+    symbol: Symbol
+    filing_date: date
+    form_type: str
+    description: str | None = None
+    url: str | None = None
+    source: str
+    fetched_at: datetime
+
+
+class SecFilingDocument(FinanceModel):
+    """Plain text of one SEC filing's primary document."""
+
+    symbol: Symbol
+    form_type: str
+    filing_date: date
+    url: str
+    text: str
+    source: str
+    fetched_at: datetime
+
+
+class SecFilingSection(FinanceModel):
+    """One section (or a page of it) of an SEC filing, as plain text.
+
+    ``text`` holds ``[offset, offset + len(text))`` of the section;
+    ``next_offset`` is ``None`` when this page reaches the end.
+    """
+
+    symbol: Symbol
+    form_type: str
+    filing_date: date
+    accession: str | None = None
+    section: str
+    title: str
+    text: str
+    offset: int
+    total_chars: int
+    next_offset: int | None = None
+    url: str
+    source: str
+    fetched_at: datetime
+
+
+class IpoCalendarEntry(FinanceModel):
+    """A scheduled, priced, or withdrawn initial public offering."""
+
+    company: str
+    ipo_date: date
+    symbol: str | None = None  # often unassigned before pricing
+    exchange: str | None = None
+    price_low: float | None = None
+    price_high: float | None = None
+    price: float | None = None
+    shares: int | None = None
+    status: str | None = None  # provider wording: expected, priced, withdrawn, ...
+    source: str
+    fetched_at: datetime
+
+
+class SplitCalendarEntry(FinanceModel):
+    """A scheduled stock split."""
+
+    symbol: Symbol
+    split_date: date
+    split_ratio: float  # new shares per old share: 4.0 = 4-for-1, 0.5 = 1-for-2
+    company: str | None = None
+    source: str
+    fetched_at: datetime
+
+
+class MarketStatus(FinanceModel):
+    """Whether an exchange's regular session is open now."""
+
+    market: str
+    is_open: bool
+    session: str | None = None  # pre-market, regular, post-market, closed, ...
+    holiday: str | None = None
+    open_time: datetime | None = None
+    close_time: datetime | None = None
+    timezone: str | None = None
     source: str
     fetched_at: datetime
 

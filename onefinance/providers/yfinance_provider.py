@@ -10,15 +10,11 @@ M1 scope: price_history + info only.
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qsl
-
-import pandas as pd  # type: ignore[import-untyped]
-import yfinance as yf  # type: ignore[import-untyped]
-from yfinance.const import EQUITY_SCREENER_EQ_MAP  # type: ignore[import-untyped]
 
 from onefinance.cache.manager import _has_trading_days_in_gap
 from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
@@ -30,33 +26,48 @@ from onefinance.core.models import (
     CorporateAction,
     EarningsCalendarEntry,
     EarningsRecord,
+    EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
+    IpoCalendarEntry,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     OptionContract,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
+    SecFiling,
     SectorInfo,
     ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
 )
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._utils import (
+    LazyModule,
     _safe_float,
     _safe_int,
     change_pct_from_prev_close,
     format_period,
     normalize_symbol,
     quarter_from_date,
+    screen_params,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
+
+# yfinance and pandas cost ~250 ms to import. Load them on first use, so a
+# process that never calls Yahoo (cache hit, another provider) does not pay.
+pd: Any = LazyModule("pandas")
+yf: Any = LazyModule("yfinance")
 
 _SOURCE = "yfinance"
 
@@ -115,6 +126,98 @@ def _cell_float(val: Any) -> float | None:
     return None if val is None or pd.isna(val) else _safe_float(val)
 
 
+def _calendar_frames(fetch_page: Any, label: str, *, warn: bool = True) -> tuple[list[Any], bool]:
+    """Collect every page of a ``yf.Calendars`` query.
+
+    *fetch_page* takes ``(limit, offset)`` and returns one DataFrame page.
+    Returns the pages and whether they are complete (``False`` when the page
+    cap stopped the query; the newest rows are then missing).
+    """
+    frames: list[Any] = []
+    for page in range(_CALENDAR_MAX_PAGES):
+        df = fetch_page(_CALENDAR_PAGE_SIZE, page * _CALENDAR_PAGE_SIZE)
+        if df is None or df.empty:
+            return frames, True
+        frames.append(df)
+        if len(df) < _CALENDAR_PAGE_SIZE:
+            return frames, True
+    if warn:
+        logger.warning(
+            "yfinance %s truncated at %d rows", label, _CALENDAR_PAGE_SIZE * _CALENDAR_MAX_PAGES
+        )
+    return frames, False
+
+
+def _calendar_chunks(
+    fetch_page: Any, label: str, start: date, end: date, depth: int = 0
+) -> list[tuple[date, date, list[Any]]]:
+    """Fetch a ``yf.Calendars`` query for ``[start, end]`` as ``(start, end, pages)`` chunks.
+
+    *fetch_page* takes ``(calendars, limit, offset)`` and returns one page.
+    A busy range exceeds the page cap (about two months of earnings reports).
+    Then the range is split in half and each half is fetched, so no rows are
+    silently dropped. Each chunk's rows must be filtered to its own dates:
+    Yahoo's query runs one day past ``end``.
+    """
+    cal = yf.Calendars(start=start, end=end + timedelta(days=1))
+    at_limit = start >= end or depth >= _CALENDAR_MAX_SPLIT_DEPTH
+    frames, complete = _calendar_frames(
+        lambda limit, offset: fetch_page(cal, limit, offset),
+        f"{label} {start}..{end}",
+        warn=at_limit,
+    )
+    if complete or at_limit:
+        return [(start, end, frames)]
+    middle = start + (end - start) // 2
+    return _calendar_chunks(fetch_page, label, start, middle, depth + 1) + _calendar_chunks(
+        fetch_page, label, middle + timedelta(days=1), end, depth + 1
+    )
+
+
+def _cell_date(value: Any) -> date | None:
+    """Return the date of a pandas timestamp cell, or None for NaT/blank."""
+    if value is None or pd.isna(value):
+        return None
+    day: date = pd.Timestamp(value).date()
+    return day
+
+
+def _cell_str(value: Any) -> str | None:
+    """Return a stripped string, or None for NaN/blank cells."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _pct(fraction: Any) -> float | None:
+    """Convert a Yahoo fraction (0.0815) to a percent (8.15)."""
+    value = _safe_float(fraction)
+    return None if value is None else value * 100
+
+
+def _holders_from_df(df: Any, sym: str, now: datetime) -> list[InstitutionalHolder]:
+    """Map a Yahoo holders table (institutional or mutual fund) to models."""
+    holders: list[InstitutionalHolder] = []
+    for _, row in df.iterrows():
+        try:
+            holders.append(
+                InstitutionalHolder(
+                    symbol=sym,
+                    holder_name=str(row.get("Holder", "")),
+                    shares=int(row.get("Shares", 0)),
+                    value=float(row.get("Value", 0)),
+                    # Yahoo reports only the fractional change, not a share count.
+                    change_pct=_pct(row.get("pctChange")),
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Failed to parse holder for %s: %s", sym, exc)
+    return holders
+
+
 def _yf_period_label(fiscal_date: date, quarterly: bool) -> str:
     year = fiscal_date.year
     if not quarterly:
@@ -154,12 +257,30 @@ _SCREEN_RANGE_FIELDS = {
     "volume": "dayvolume",
     "beta": "beta",
 }
-_SCREEN_SECTORS = {s.lower(): s for s in EQUITY_SCREENER_EQ_MAP["sector"]}
-_SCREEN_INDUSTRIES = {
-    i.lower(): i for inds in EQUITY_SCREENER_EQ_MAP["industry"].values() for i in inds
-}
-_SCREEN_REGIONS = set(EQUITY_SCREENER_EQ_MAP["region"])
-_SCREEN_EXCHANGE_CODES = {c for codes in EQUITY_SCREENER_EQ_MAP["exchange"].values() for c in codes}
+
+
+@functools.cache
+def _screen_sectors() -> dict[str, str]:
+    return {s.lower(): s for s in yf.const.EQUITY_SCREENER_EQ_MAP["sector"]}
+
+
+@functools.cache
+def _screen_industries() -> dict[str, str]:
+    industries = yf.const.EQUITY_SCREENER_EQ_MAP["industry"]
+    return {i.lower(): i for inds in industries.values() for i in inds}
+
+
+@functools.cache
+def _screen_regions() -> frozenset[str]:
+    return frozenset(yf.const.EQUITY_SCREENER_EQ_MAP["region"])
+
+
+@functools.cache
+def _screen_exchange_codes() -> frozenset[str]:
+    exchanges = yf.const.EQUITY_SCREENER_EQ_MAP["exchange"]
+    return frozenset(c for codes in exchanges.values() for c in codes)
+
+
 # FMP exchange names → Yahoo exchange codes (NASDAQ spans three market tiers).
 _SCREEN_EXCHANGE_ALIASES = {
     "NASDAQ": ["NMS", "NGM", "NCM"],
@@ -171,6 +292,7 @@ _SCREEN_MAX_LIMIT = 250  # Yahoo caps a screener page at 250 rows
 
 _CALENDAR_PAGE_SIZE = 100  # Yahoo caps a calendar page at 100 rows
 _CALENDAR_MAX_PAGES = 20
+_CALENDAR_MAX_SPLIT_DEPTH = 5  # at most 32 chunks for one earnings-calendar range
 _CALENDAR_TIMING = {"BMO": "bmo", "AMC": "amc"}
 _FISCAL_PERIOD_RE = re.compile(r"\b(?:Q([1-4])|H[12])\s+(\d{4})\b")
 
@@ -186,21 +308,21 @@ def _screen_operands(params: dict[str, str]) -> tuple[list[Any], int] | None:
     for key, raw in params.items():
         value = raw.strip()
         if key == "sector":
-            if value.lower() not in _SCREEN_SECTORS:
+            if value.lower() not in _screen_sectors():
                 return None
-            operands.append(yf.EquityQuery("eq", ["sector", _SCREEN_SECTORS[value.lower()]]))
+            operands.append(yf.EquityQuery("eq", ["sector", _screen_sectors()[value.lower()]]))
         elif key == "industry":
-            if value.lower() not in _SCREEN_INDUSTRIES:
+            if value.lower() not in _screen_industries():
                 return None
-            operands.append(yf.EquityQuery("eq", ["industry", _SCREEN_INDUSTRIES[value.lower()]]))
+            operands.append(yf.EquityQuery("eq", ["industry", _screen_industries()[value.lower()]]))
         elif key == "country":
-            if value.lower() not in _SCREEN_REGIONS:
+            if value.lower() not in _screen_regions():
                 return None
             operands.append(yf.EquityQuery("eq", ["region", value.lower()]))
         elif key == "exchange":
             codes = _SCREEN_EXCHANGE_ALIASES.get(value.upper())
             if codes is None:
-                if value.upper() not in _SCREEN_EXCHANGE_CODES:
+                if value.upper() not in _screen_exchange_codes():
                     return None
                 codes = [value.upper()]
             operands.append(yf.EquityQuery("is-in", ["exchange", *codes]))
@@ -589,7 +711,6 @@ class YFinanceProvider(BaseProvider):
 
     def get_institutional_holders(self, symbol: str) -> list[InstitutionalHolder]:
         """Fetch institutional holders from yfinance."""
-        from onefinance.core.models import InstitutionalHolder
 
         now = utc_now()
         sym = normalize_symbol(symbol)
@@ -608,28 +729,56 @@ class YFinanceProvider(BaseProvider):
         if df is None or df.empty:
             return []
 
-        holders = []
-        for _, row in df.iterrows():
+        return _holders_from_df(df, sym, now)
+
+    def get_mutual_fund_holders(self, symbol: str) -> list[InstitutionalHolder]:
+        """Fetch the top mutual-fund holders via ``Ticker.mutualfund_holders``."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            df = yf.Ticker(_yf_symbol(sym)).mutualfund_holders
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance mutual fund holders failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+        if df is None or df.empty:
+            return []
+        return _holders_from_df(df, sym, now)
+
+    def get_sec_filings(self, symbol: str) -> list[SecFiling]:
+        """Fetch recent SEC filings via ``Ticker.sec_filings``."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            raw = yf.Ticker(_yf_symbol(sym)).sec_filings or []
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance SEC filings failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        results: list[SecFiling] = []
+        for item in raw:
             try:
-                holders.append(
-                    InstitutionalHolder(
+                results.append(
+                    SecFiling(
                         symbol=sym,
-                        holder_name=str(row.get("Holder", "")),
-                        shares=int(row.get("Shares", 0)),
-                        value=float(row.get("Value", 0)),
-                        change=int(row.get("Date Reported", 0))
-                        if "Date Reported" in row
-                        else None,  # yfinance often lacks exact changes here
-                        change_pct=float(row.get("% Out", 0)) if "% Out" in row else None,
+                        filing_date=item["date"],
+                        form_type=str(item["type"]),
+                        description=item.get("title") or None,
+                        url=item.get("edgarUrl") or None,
                         source=_SOURCE,
                         fetched_at=now,
                     )
                 )
             except Exception as exc:
-                logger.warning("Failed to parse holder for %s: %s", symbol, exc)
-                continue
-
-        return holders
+                logger.warning("Skipping yfinance SEC filing for %s: %s", symbol, exc)
+        return results
 
     def get_analyst_data(self, symbol: str) -> AnalystData:
         """Fetch analyst ratings from yfinance info."""
@@ -641,6 +790,7 @@ class YFinanceProvider(BaseProvider):
 
         try:
             info = ticker.info or {}
+            recs = ticker.recommendations
         except Exception as exc:
             raise ProviderError(
                 code="NETWORK_ERROR",
@@ -649,18 +799,66 @@ class YFinanceProvider(BaseProvider):
                 retry_safe=True,
             ) from exc
 
+        # The "0m" row is the current month's rating breakdown.
+        current: dict[str, Any] = {}
+        if recs is not None and not recs.empty and "period" in recs.columns:
+            rows = recs[recs["period"] == "0m"]
+            if not rows.empty:
+                current = rows.iloc[0].to_dict()
+
         return AnalystData(
             symbol=sym,
             target_high=_safe_float(info.get("targetHighPrice")),
             target_low=_safe_float(info.get("targetLowPrice")),
             target_mean=_safe_float(info.get("targetMeanPrice")),
             target_median=_safe_float(info.get("targetMedianPrice")),
-            rating_buy=_safe_int(
-                info.get("numberOfAnalystOpinions")
-            ),  # yfinance doesn't break out strong buy etc reliably in .info
+            rating_strong_buy=_safe_int(current.get("strongBuy")),
+            rating_buy=_safe_int(current.get("buy")),
+            rating_hold=_safe_int(current.get("hold")),
+            rating_sell=_safe_int(current.get("sell")),
+            rating_strong_sell=_safe_int(current.get("strongSell")),
             source=_SOURCE,
             fetched_at=now,
         )
+
+    def get_rating_changes(self, symbol: str) -> list[RatingChange]:
+        """Fetch analyst rating actions from ``Ticker.upgrades_downgrades``."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            df = yf.Ticker(_yf_symbol(sym)).upgrades_downgrades
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance rating changes failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        if df is None or df.empty:
+            return []
+
+        results: list[RatingChange] = []
+        for graded_at, row in df.iterrows():
+            try:
+                results.append(
+                    RatingChange(
+                        symbol=sym,
+                        date=pd.Timestamp(graded_at).date(),
+                        firm=str(row.get("Firm") or "").strip(),
+                        to_grade=row.get("ToGrade") or None,
+                        from_grade=row.get("FromGrade") or None,
+                        action=row.get("Action") or None,
+                        # Yahoo writes 0.0 when a firm publishes no target.
+                        price_target=_safe_float(row.get("currentPriceTarget")) or None,
+                        prior_price_target=_safe_float(row.get("priorPriceTarget")) or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping yfinance rating change for %s: %s", symbol, exc)
+        return results
 
     def get_options_expirations(self, symbol: str) -> list[date]:
         """Fetch available option expiration dates from yfinance."""
@@ -732,6 +930,283 @@ class YFinanceProvider(BaseProvider):
             expiration_date=expiration,
             calls=calls,
             puts=puts,
+            source=_SOURCE,
+            fetched_at=now,
+        )
+
+    def search_symbols(self, query: str, limit: int = 10) -> list[SymbolMatch]:
+        """Search Yahoo's symbol index via ``yf.Search`` (ranked by relevance)."""
+        now = utc_now()
+        try:
+            quotes = yf.Search(query, max_results=limit, news_count=0).quotes or []
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance search failed for {query!r}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        results: list[SymbolMatch] = []
+        for item in quotes[:limit]:
+            try:
+                results.append(
+                    SymbolMatch(
+                        symbol=str(item.get("symbol") or "").upper(),
+                        name=item.get("longname") or item.get("shortname"),
+                        exchange=item.get("exchDisp") or item.get("exchange"),
+                        asset_type=item.get("typeDisp") or item.get("quoteType"),
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping yfinance search result %s: %s", item, exc)
+        return results
+
+    def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
+        """Fetch an ETF's or fund's top positions via ``Ticker.funds_data``.
+
+        Yahoo publishes only the largest positions (usually the top 10).
+        A non-fund symbol has no fund data, so it raises ``NotSupportedError``.
+        """
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            df = yf.Ticker(_yf_symbol(sym)).funds_data.top_holdings
+        except Exception as exc:
+            if "no fund data" in str(exc).lower():
+                raise NotSupportedError(self.name, "fund_holdings") from exc
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance fund holdings failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        if df is None or df.empty:
+            return []
+
+        results: list[FundHolding] = []
+        for held_symbol, row in df.iterrows():
+            try:
+                results.append(
+                    FundHolding(
+                        fund_symbol=sym,
+                        symbol=str(held_symbol).strip() or None,
+                        name=row.get("Name") or None,
+                        weight_pct=_pct(row.get("Holding Percent")),
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping yfinance fund holding for %s: %s", symbol, exc)
+        return results
+
+    def get_economic_calendar(
+        self,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[EconomicEvent]:
+        """Fetch macro events via ``yf.Calendars.get_economic_events_calendar``.
+
+        ``event_date`` and ``event_time`` are UTC. ``previous`` is Yahoo's
+        revised prior value when it has one, else the prior value.
+        """
+        now = utc_now()
+        start_d = start or date.today()
+        end_d = end or start_d + timedelta(days=7)
+        try:
+            chunks = _calendar_chunks(
+                lambda cal, limit, offset: cal.get_economic_events_calendar(
+                    limit=limit, offset=offset, force=True
+                ),
+                "economic calendar",
+                start_d,
+                end_d,
+            )
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance economic calendar failed for {start_d}..{end_d}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        results: list[EconomicEvent] = []
+        for chunk_start, chunk_end, frames in chunks:
+            for df in frames:
+                for name, row in df.iterrows():
+                    try:
+                        ts = row.get("Event Time")
+                        event = _cell_str(name)
+                        if event is None or ts is None or pd.isna(ts):
+                            continue
+                        moment = pd.Timestamp(ts).tz_convert("UTC")
+                        if not chunk_start <= moment.date() <= chunk_end:
+                            continue
+                        revised = _cell_float(row.get("Revised"))
+                        results.append(
+                            EconomicEvent(
+                                event=event,
+                                event_date=moment.date(),
+                                event_time=moment.strftime("%H:%M"),
+                                country=_cell_str(row.get("Region")),
+                                actual=_cell_float(row.get("Actual")),
+                                estimate=_cell_float(row.get("Expected")),
+                                previous=(
+                                    revised if revised is not None else _cell_float(row.get("Last"))
+                                ),
+                                source=_SOURCE,
+                                fetched_at=now,
+                            )
+                        )
+                    except Exception as exc:
+                        logger.warning("Skipping yfinance economic event %s: %s", name, exc)
+        results.sort(key=lambda e: (e.event_date, e.event_time or ""))
+        return results
+
+    def get_ipo_calendar(self, start: date, end: date) -> list[IpoCalendarEntry]:
+        """Fetch IPOs via ``yf.Calendars.get_ipo_info_calendar``."""
+        now = utc_now()
+        try:
+            cal = yf.Calendars(start=start, end=end + timedelta(days=1))
+            frames, _ = _calendar_frames(
+                lambda limit, offset: cal.get_ipo_info_calendar(
+                    limit=limit, offset=offset, force=True
+                ),
+                f"IPO calendar {start}..{end}",
+            )
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance IPO calendar failed for {start}..{end}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        results: list[IpoCalendarEntry] = []
+        for df in frames:
+            for sym, row in df.iterrows():
+                try:
+                    ipo_d = _cell_date(row.get("Date"))
+                    if ipo_d is None or not start <= ipo_d <= end:
+                        continue
+                    results.append(
+                        IpoCalendarEntry(
+                            company=str(row.get("Company") or "").strip(),
+                            ipo_date=ipo_d,
+                            symbol=_cell_str(sym),
+                            exchange=_cell_str(row.get("Exchange")),
+                            price_low=_cell_float(row.get("Price From")),
+                            price_high=_cell_float(row.get("Price To")),
+                            price=_cell_float(row.get("Price")),
+                            shares=_safe_int(_cell_float(row.get("Shares"))),
+                            status=_cell_str(row.get("Action")),
+                            source=_SOURCE,
+                            fetched_at=now,
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning("Skipping yfinance IPO row %s: %s", sym, exc)
+        return results
+
+    def get_splits_calendar(self, start: date, end: date) -> list[SplitCalendarEntry]:
+        """Fetch stock splits via ``yf.Calendars.get_splits_calendar``."""
+        now = utc_now()
+        try:
+            cal = yf.Calendars(start=start, end=end + timedelta(days=1))
+            frames, _ = _calendar_frames(
+                lambda limit, offset: cal.get_splits_calendar(
+                    limit=limit, offset=offset, force=True
+                ),
+                f"splits calendar {start}..{end}",
+            )
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance splits calendar failed for {start}..{end}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        results: list[SplitCalendarEntry] = []
+        for df in frames:
+            for sym, row in df.iterrows():
+                try:
+                    split_d = _cell_date(row.get("Payable On"))
+                    new_shares = _cell_float(row.get("Share Worth"))
+                    old_shares = _cell_float(row.get("Old Share Worth"))
+                    if split_d is None or not start <= split_d <= end:
+                        continue
+                    if not new_shares or not old_shares:
+                        continue
+                    results.append(
+                        SplitCalendarEntry(
+                            symbol=str(sym).strip().upper(),
+                            split_date=split_d,
+                            split_ratio=new_shares / old_shares,
+                            company=_cell_str(row.get("Company")),
+                            source=_SOURCE,
+                            fetched_at=now,
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning("Skipping yfinance split row %s: %s", sym, exc)
+        return results
+
+    def get_market_status(self, market: str) -> MarketStatus:
+        """Fetch market hours and open state via ``yf.Market(...).status``."""
+        now = utc_now()
+        try:
+            status = yf.Market(market.upper()).status or {}
+        except ValueError as exc:  # yfinance rejects unknown market keys
+            raise NotSupportedError(self.name, "market_status") from exc
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance market status failed for {market}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+        state = str(status.get("status") or "").strip().lower()
+        if not state:
+            raise NotSupportedError(self.name, "market_status")
+        tz = status.get("timezone")
+        return MarketStatus(
+            market=market.upper(),
+            is_open=state == "open",
+            session=state,
+            open_time=status.get("open"),
+            close_time=status.get("close"),
+            timezone=tz.get("$text") if isinstance(tz, dict) else None,
+            source=_SOURCE,
+            fetched_at=now,
+        )
+
+    def get_industry_overview(self, industry: str) -> SectorInfo:
+        """Fetch an industry overview via ``yf.Industry`` (key like ``semiconductors``)."""
+        now = utc_now()
+        key = industry.strip().lower().replace(" ", "-")
+        try:
+            ind = yf.Industry(key)
+            overview = ind.overview or {}
+            top_df = ind.top_companies
+            name = ind.name
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance industry failed for {industry}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+        if not overview and (top_df is None or top_df.empty):
+            raise NotSupportedError(self.name, "industry_overview")
+        return SectorInfo(
+            name=name or industry.title(),
+            market_weight=_safe_float(overview.get("market_weight")),
+            top_companies=[] if top_df is None else top_df.index.tolist()[:20],
             source=_SOURCE,
             fetched_at=now,
         )
@@ -1135,6 +1610,41 @@ class YFinanceProvider(BaseProvider):
 
         return results
 
+    def get_next_earnings(self, symbol: str) -> EarningsCalendarEntry:
+        """Next earnings date and estimates from ``Ticker.calendar`` (one request).
+
+        Yahoo gives one date, or two when the date is an estimated window; the
+        earliest date from today on is used. No upcoming date (ETFs, funds)
+        raises ``NotSupportedError``.
+        """
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            calendar: dict[str, Any] = yf.Ticker(sym).calendar or {}
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance calendar failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        today = now.date()
+        raw_dates = calendar.get("Earnings Date") or []
+        upcoming = sorted(
+            d for d in (_cell_date(v) for v in raw_dates) if d is not None and d >= today
+        )
+        if not upcoming:
+            raise NotSupportedError(self.name, "next_earnings")
+        return EarningsCalendarEntry(
+            symbol=sym,
+            report_date=upcoming[0],
+            eps_estimate=_safe_float(calendar.get("Earnings Average")),
+            revenue_estimate=_safe_float(calendar.get("Revenue Average")),
+            source=_SOURCE,
+            fetched_at=now,
+        )
+
     def get_short_interest(self, symbol: str) -> ShortInterest:
         """Fetch short interest data from yfinance ticker.info."""
         now = utc_now()
@@ -1182,7 +1692,8 @@ class YFinanceProvider(BaseProvider):
         so the result never claims a filter it didn't apply.
         """
         now = utc_now()
-        translated = _screen_operands(dict(parse_qsl(query)))
+        params = screen_params(query)
+        translated = _screen_operands(params)
         if translated is None or not translated[0]:
             logger.debug("yfinance screener cannot express query %r", query)
             raise NotSupportedError(self.name, "screen_stocks")
@@ -1199,9 +1710,8 @@ class YFinanceProvider(BaseProvider):
                 retry_safe=True,
             ) from exc
 
-        params = dict(parse_qsl(query))
-        sector = _SCREEN_SECTORS.get(params.get("sector", "").strip().lower())
-        industry = _SCREEN_INDUSTRIES.get(params.get("industry", "").strip().lower())
+        sector = _screen_sectors().get(params.get("sector", "").strip().lower())
+        industry = _screen_industries().get(params.get("industry", "").strip().lower())
 
         results: list[ScreenerResult] = []
         for item in (data or {}).get("quotes") or []:
@@ -1243,27 +1753,14 @@ class YFinanceProvider(BaseProvider):
         end_d = end or start_d + timedelta(days=7)
 
         try:
-            cal = yf.Calendars(start=start_d, end=end_d + timedelta(days=1))
-            frames: list[pd.DataFrame] = []
-            for page in range(_CALENDAR_MAX_PAGES):
-                df = cal.get_earnings_calendar(
-                    limit=_CALENDAR_PAGE_SIZE,
-                    offset=page * _CALENDAR_PAGE_SIZE,
-                    filter_most_active=False,
-                    force=True,
-                )
-                if df is None or df.empty:
-                    break
-                frames.append(df)
-                if len(df) < _CALENDAR_PAGE_SIZE:
-                    break
-            else:
-                logger.warning(
-                    "yfinance earnings calendar truncated at %d rows for %s..%s",
-                    _CALENDAR_PAGE_SIZE * _CALENDAR_MAX_PAGES,
-                    start_d,
-                    end_d,
-                )
+            chunks = _calendar_chunks(
+                lambda cal, limit, offset: cal.get_earnings_calendar(
+                    limit=limit, offset=offset, filter_most_active=False, force=True
+                ),
+                "earnings calendar",
+                start_d,
+                end_d,
+            )
         except Exception as exc:
             raise ProviderError(
                 code="NETWORK_ERROR",
@@ -1273,32 +1770,34 @@ class YFinanceProvider(BaseProvider):
             ) from exc
 
         results: list[EarningsCalendarEntry] = []
-        for df in frames:
-            for sym, row in df.iterrows():
-                try:
-                    ts = row.get("Event Start Date")
-                    if ts is None or pd.isna(ts):
-                        continue
-                    report_d = ts.date()
-                    if not start_d <= report_d <= end_d:
-                        continue
-                    period = _FISCAL_PERIOD_RE.search(str(row.get("Event Name") or ""))
-                    results.append(
-                        EarningsCalendarEntry(
-                            symbol=str(sym).strip().upper(),
-                            report_date=report_d,
-                            year=int(period.group(2)) if period else report_d.year,
-                            quarter=int(period.group(1)) if period and period.group(1) else None,
-                            eps_estimate=_cell_float(row.get("EPS Estimate")),
-                            eps_actual=_cell_float(row.get("Reported EPS")),
-                            time_of_day=_CALENDAR_TIMING.get(str(row.get("Timing") or "")),
-                            source=_SOURCE,
-                            fetched_at=now,
-                        )
-                    )
-                except Exception as exc:
-                    logger.warning("Skipping yfinance earnings calendar row %s: %s", sym, exc)
+        rows = (
+            (chunk, sym, row) for chunk in chunks for df in chunk[2] for sym, row in df.iterrows()
+        )
+        for (chunk_start, chunk_end, _), sym, row in rows:
+            try:
+                ts = row.get("Event Start Date")
+                if ts is None or pd.isna(ts):
                     continue
+                report_d = ts.date()
+                if not chunk_start <= report_d <= chunk_end:
+                    continue
+                period = _FISCAL_PERIOD_RE.search(str(row.get("Event Name") or ""))
+                results.append(
+                    EarningsCalendarEntry(
+                        symbol=str(sym).strip().upper(),
+                        report_date=report_d,
+                        year=int(period.group(2)) if period else report_d.year,
+                        quarter=int(period.group(1)) if period and period.group(1) else None,
+                        eps_estimate=_cell_float(row.get("EPS Estimate")),
+                        eps_actual=_cell_float(row.get("Reported EPS")),
+                        time_of_day=_CALENDAR_TIMING.get(str(row.get("Timing") or "")),
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping yfinance earnings calendar row %s: %s", sym, exc)
+                continue
 
         return results
 

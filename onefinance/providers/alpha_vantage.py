@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from onefinance.core.errors import ConfigError, ProviderError
+from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError
 from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 
 _SOURCE = "alpha_vantage"
 _BASE_URL = "https://www.alphavantage.co/query"
+_MESSAGE_KEYS = frozenset({"Note", "Information", "Error Message"})
 
 
 def _parse_av_datetime(value: str) -> datetime:
@@ -180,10 +181,19 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         self._raise_for_status(resp)
 
         data = resp.json()
-        if isinstance(data, dict) and ("Note" in data or "Information" in data):
-            # _check_rate_limit already ran; if we're here the signals weren't
-            # rate-limit signals, but AV sometimes puts non-limit notices here too.
-            pass
+        if isinstance(data, dict) and data and set(data) <= _MESSAGE_KEYS:
+            # A body with only a message has no data. Rate-limit notices were
+            # already raised by _request; say what the other messages mean
+            # instead of letting the caller report "no data for symbol".
+            message = " ".join(str(v) for v in data.values())
+            if "premium" in message.lower():
+                raise NotSupportedError(self.name, function)
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message=f"Alpha Vantage {function}: {message[:200]}",
+                provider=self.name,
+                retry_safe=False,
+            )
         return data
 
     # -------------------------------------------------------------------

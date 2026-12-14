@@ -384,6 +384,8 @@ class ResultAugmenter:
     ) -> bool:
         if not provider.supports(context.endpoint):
             return False
+        if context.symbol and not provider.supports_symbol(context.endpoint, context.symbol):
+            return False
         known_missing = provider.KNOWN_MISSING_FIELDS.get(context.endpoint, frozenset())
         if all(field in known_missing for field in missing):
             return False

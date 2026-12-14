@@ -22,13 +22,16 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
-    InstitutionalHolder,
+    IpoCalendarEntry,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
-    ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 from onefinance.providers.fmp import FMPProvider
@@ -407,9 +410,10 @@ class TestGetInsiderTrades:
         ]
         resp = _mock_response(mock_data)
 
-        with patch.object(provider._client, "get", return_value=resp):
+        with patch.object(provider._client, "get", return_value=resp) as mock_get:
             trades = provider.get_insider_trades("AAPL")
 
+        assert mock_get.call_args.args[0].endswith("/insider-trading/search")
         assert len(trades) == 1
         assert isinstance(trades[0], InsiderTrade)
         assert trades[0].insider_name == "Tim Cook"
@@ -512,7 +516,7 @@ class TestFMPCapabilities:
         assert "quotes" in endpoints
         assert "info" in endpoints
         assert "infos" in endpoints
-        assert "institutional_holders" in endpoints
+        assert "corporate_actions" in endpoints
         assert "treasury_rates" in endpoints
 
 
@@ -602,10 +606,14 @@ class TestGetDcf:
 # -----------------------------------------------------------------------
 
 
-class TestGetNews:
-    def test_raises_not_supported(self, provider: FMPProvider) -> None:
-        with pytest.raises(NotSupportedError):
-            provider.get_news("AAPL")
+class TestRemovedEndpoints:
+    """Endpoints with no /stable equivalent on FMP are not claimed at all."""
+
+    @pytest.mark.parametrize(
+        "endpoint", ["news", "institutional_holders", "short_interest", "sector_overview"]
+    )
+    def test_not_supported(self, provider: FMPProvider, endpoint: str) -> None:
+        assert provider.supports(endpoint) is False
 
 
 # -----------------------------------------------------------------------
@@ -614,26 +622,28 @@ class TestGetNews:
 
 
 class TestGetCorporateActions:
-    _div_data = {
-        "historical": [
-            {"date": "2024-02-09", "adjDividend": 0.24, "dividend": 0.24},
-            {"date": "2023-11-10", "adjDividend": 0.24, "dividend": 0.24},
-        ]
-    }
-    _split_data = {
-        "historical": [
-            {"date": "2020-08-31", "numerator": 4.0, "denominator": 1.0},
-        ]
-    }
+    # Shapes of /stable/dividends and /stable/splits.
+    _div_data = [
+        {"symbol": "AAPL", "date": "2024-02-09", "adjDividend": 0.24, "dividend": 0.24},
+        {"symbol": "AAPL", "date": "2023-11-10", "adjDividend": 0.24, "dividend": 0.24},
+    ]
+    _split_data = [
+        {"symbol": "AAPL", "date": "2020-08-31", "numerator": 4, "denominator": 1},
+    ]
 
     def test_returns_dividends_and_splits(self, provider: FMPProvider) -> None:
         responses = [_mock_response(self._div_data), _mock_response(self._split_data)]
-        with patch.object(provider._client, "get", side_effect=responses):
+        with patch.object(provider._client, "get", side_effect=responses) as mock_get:
             actions = provider.get_corporate_actions("AAPL")
-        assert len(actions) == 3
-        types = {a.action_type for a in actions}
-        assert "dividend" in types
-        assert "split" in types
+        assert [c.args[0].rsplit("/", 1)[-1] for c in mock_get.call_args_list] == [
+            "dividends",
+            "splits",
+        ]
+        assert [(a.action_type, a.amount, a.split_ratio) for a in actions] == [
+            ("dividend", 0.24, None),
+            ("dividend", 0.24, None),
+            ("split", None, 4.0),
+        ]
 
     def test_empty_returns_empty(self, provider: FMPProvider) -> None:
         responses = [_mock_response({}), _mock_response({})]
@@ -646,66 +656,6 @@ class TestGetCorporateActions:
         with patch.object(provider._client, "get", side_effect=responses):
             actions = provider.get_corporate_actions("AAPL")
         assert actions[0].date >= actions[1].date
-
-
-# -----------------------------------------------------------------------
-# get_institutional_holders
-# -----------------------------------------------------------------------
-
-
-class TestGetInstitutionalHolders:
-    _holders_data = [
-        {
-            "holder": "Vanguard Group",
-            "shares": 1_200_000_000,
-            "marketValue": 222_000_000_000,
-            "change": 5_000_000,
-            "changePercentage": 0.42,
-        },
-        {
-            "holder": "BlackRock",
-            "shares": 1_100_000_000,
-            "marketValue": 203_000_000_000,
-            "change": -2_000_000,
-            "changePercentage": -0.18,
-        },
-    ]
-
-    def test_returns_holders(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(self._holders_data)):
-            holders = provider.get_institutional_holders("AAPL")
-        assert len(holders) == 2
-        assert all(isinstance(h, InstitutionalHolder) for h in holders)
-        assert holders[0].holder_name == "Vanguard Group"
-        assert holders[0].source == "fmp"
-
-    def test_empty_returns_empty(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response([])):
-            holders = provider.get_institutional_holders("AAPL")
-        assert holders == []
-
-    def test_empty_data_envelope_returns_empty(self, provider: FMPProvider) -> None:
-        with patch.object(
-            provider._client,
-            "get",
-            return_value=_mock_response({"data": [], "rows": 0}),
-        ):
-            holders = provider.get_institutional_holders("AAPL")
-        assert holders == []
-
-    def test_error_dict_raises_provider_error(self, provider: FMPProvider) -> None:
-        with patch.object(
-            provider._client,
-            "get",
-            return_value=_mock_response({"Error Message": "not in subscription"}),
-        ):
-            with pytest.raises(ProviderError, match="not in subscription"):
-                provider.get_institutional_holders("AAPL")
-
-    def test_malformed_dict_raises_provider_error(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response({})):
-            with pytest.raises(ProviderError, match="Unexpected FMP institutional holders"):
-                provider.get_institutional_holders("AAPL")
 
 
 # -----------------------------------------------------------------------
@@ -722,23 +672,20 @@ class TestGetAnalystData:
             "targetMedian": 197.0,
         }
     ]
+    # Shape of /stable/grades-consensus.
     _rating_data = [
-        {
-            "analystRatingsBuy": 25,
-            "analystRatingsHold": 10,
-            "analystRatingsSell": 3,
-            "analystRatingsStrongBuy": 15,
-            "analystRatingsStrongSell": 1,
-        }
+        {"symbol": "AAPL", "strongBuy": 15, "buy": 25, "hold": 10, "sell": 3, "strongSell": 1}
     ]
 
     def test_returns_analyst_data(self, provider: FMPProvider) -> None:
         responses = [_mock_response(self._pt_data), _mock_response(self._rating_data)]
-        with patch.object(provider._client, "get", side_effect=responses):
+        with patch.object(provider._client, "get", side_effect=responses) as mock_get:
             data = provider.get_analyst_data("AAPL")
+        assert mock_get.call_args.args[0].endswith("/grades-consensus")
         assert isinstance(data, AnalystData)
         assert data.target_high == 220.0
-        assert data.rating_buy == 25
+        assert (data.rating_strong_buy, data.rating_buy, data.rating_hold) == (15, 25, 10)
+        assert (data.rating_sell, data.rating_strong_sell) == (3, 1)
         assert data.source == "fmp"
 
     def test_empty_both_raises(self, provider: FMPProvider) -> None:
@@ -779,8 +726,9 @@ class TestScreenStocks:
     def test_returns_screener_results(self, provider: FMPProvider) -> None:
         with patch.object(
             provider._client, "get", return_value=_mock_response(self._screener_data)
-        ):
+        ) as mock_get:
             results = provider.screen_stocks("sector=Technology&marketCapMoreThan=1000000000")
+        assert mock_get.call_args.args[0].endswith("/company-screener")
         assert len(results) == 2
         assert all(isinstance(r, ScreenerResult) for r in results)
         assert results[0].symbol == "AAPL"
@@ -1084,45 +1032,6 @@ class TestGetEarningsCalendar:
         assert provider.supports("earnings_calendar") is True
 
 
-class TestGetShortInterest:
-    def test_returns_short_interest(self, provider: FMPProvider) -> None:
-        mock_data = [
-            {
-                "symbol": "AAPL",
-                "date": "2026-05-31",
-                "shortFloat": "2.50%",
-                "shortRatio": "1.20",
-                "sharesShort": 50_000_000,
-            }
-        ]
-        resp = _mock_response(mock_data)
-        with patch.object(provider._client, "get", return_value=resp):
-            result = provider.get_short_interest("AAPL")
-
-        assert isinstance(result, ShortInterest)
-        assert result.symbol == "AAPL"
-        assert result.short_interest == 50_000_000
-        assert result.short_float_pct is not None
-        assert abs(result.short_float_pct - 2.50) < 0.01
-        assert result.days_to_cover is not None
-        assert abs(result.days_to_cover - 1.20) < 0.01
-        assert result.settlement_date == date(2026, 5, 31)
-
-    def test_empty_response_raises(self, provider: FMPProvider) -> None:
-        resp = _mock_response([])
-        with patch.object(provider._client, "get", return_value=resp):
-            with pytest.raises(ProviderError):
-                provider.get_short_interest("AAPL")
-
-    def test_supports_short_interest_endpoint(self, provider: FMPProvider) -> None:
-        assert provider.supports("short_interest") is True
-
-
-# -----------------------------------------------------------------------
-# get_economic_calendar
-# -----------------------------------------------------------------------
-
-
 class TestGetEconomicCalendar:
     _event_data = [
         {
@@ -1200,53 +1109,155 @@ class TestGetEconomicCalendar:
         assert provider.supports("economic_calendar") is True
 
 
-# -----------------------------------------------------------------------
-# get_sector_overview
-# -----------------------------------------------------------------------
+class TestSearchSymbols:
+    def test_maps_search_name(self, provider: FMPProvider) -> None:
+        resp = _mock_response(
+            [
+                {
+                    "symbol": "AAPL",
+                    "name": "Apple Inc.",
+                    "currency": "USD",
+                    "exchangeFullName": "NASDAQ Global Select",
+                    "exchange": "NASDAQ",
+                }
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp) as get:
+            results = provider.search_symbols("apple", limit=5)
+        assert get.call_args.args[0].endswith("/search-name")
+        assert get.call_args.kwargs["params"]["query"] == "apple"
+        assert results == [
+            SymbolMatch(
+                symbol="AAPL",
+                name="Apple Inc.",
+                exchange="NASDAQ",
+                source="fmp",
+                fetched_at=results[0].fetched_at,
+            )
+        ]
 
-_SECTORS_PAYLOAD = [
-    {"sector": "Technology", "changesPercentage": "12.50%", "marketWeight": 0.29},
-    {"sector": "Healthcare", "changesPercentage": "3.20%", "marketWeight": 0.13},
-    {"sector": "Financial Services", "changesPercentage": "-1.10%", "marketWeight": 0.14},
-]
+
+class TestGetRatingChanges:
+    def test_maps_grades(self, provider: FMPProvider) -> None:
+        resp = _mock_response(
+            [
+                {
+                    "symbol": "AAPL",
+                    "date": "2026-11-11",
+                    "gradingCompany": "China Renaissance",
+                    "previousGrade": "Hold",
+                    "newGrade": "Buy",
+                    "action": "upgrade",
+                },
+                {"symbol": "AAPL", "gradingCompany": "No Date"},
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            changes = provider.get_rating_changes("AAPL")
+        # The row without a date is skipped, not fabricated.
+        assert len(changes) == 1
+        assert isinstance(changes[0], RatingChange)
+        assert changes[0].date == date(2026, 11, 11)
+        assert (changes[0].from_grade, changes[0].to_grade) == ("Hold", "Buy")
+        assert changes[0].action == "upgrade"
+        assert changes[0].price_target is None
+
+    def test_plan_gated_raises_not_supported(self, provider: FMPProvider) -> None:
+        resp = _mock_response("Restricted Endpoint", status_code=402)
+        with patch.object(provider._client, "get", return_value=resp):
+            with pytest.raises(NotSupportedError):
+                provider.get_rating_changes("AAPL")
 
 
-class TestGetSectorOverview:
-    def test_returns_sector_info(self, provider: FMPProvider) -> None:
-        from onefinance.core.models import SectorInfo
+# Payloads below are FMP's documented sample responses.
 
-        with patch.object(provider._client, "get", return_value=_mock_response(_SECTORS_PAYLOAD)):
-            info = provider.get_sector_overview("Technology")
-        assert isinstance(info, SectorInfo)
-        assert info.name == "Technology"
-        assert info.market_weight == pytest.approx(0.29)
-        assert info.source == "fmp"
 
-    def test_ytd_percent_string_parsed(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_SECTORS_PAYLOAD)):
-            info = provider.get_sector_overview("Technology")
-        # "12.50%" -> 0.1250 (> 1 so divided by 100)
-        assert info.ytd_return == pytest.approx(0.125)
+class TestGetFundHoldings:
+    def test_maps_documented_sample(self, provider: FMPProvider) -> None:
+        resp = _mock_response(
+            [
+                {
+                    "symbol": "SPY",
+                    "asset": "AAPL",
+                    "name": "APPLE INC",
+                    "isin": "US0378331005",
+                    "securityCusip": "037833100",
+                    "sharesNumber": 188106081,
+                    "weightPercentage": 7.137,
+                    "marketValue": 44744793487.47,
+                    "updatedAt": "2025-01-16 05:01:09",
+                    "updated": "2025-02-04 19:02:31",
+                }
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp) as get:
+            holdings = provider.get_fund_holdings("spy")
+        assert get.call_args.args[0].endswith("/etf/holdings")
+        assert holdings == [
+            FundHolding(
+                fund_symbol="SPY",
+                symbol="AAPL",
+                name="APPLE INC",
+                weight_pct=7.137,
+                source="fmp",
+                fetched_at=holdings[0].fetched_at,
+            )
+        ]
 
-    def test_negative_ytd_parsed(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_SECTORS_PAYLOAD)):
-            info = provider.get_sector_overview("Financial Services")
-        assert info.ytd_return == pytest.approx(-0.011)
+    def test_plan_gated_raises_not_supported(self, provider: FMPProvider) -> None:
+        with patch.object(
+            provider._client, "get", return_value=_mock_response("Restricted", status_code=402)
+        ):
+            with pytest.raises(NotSupportedError):
+                provider.get_fund_holdings("SPY")
 
-    def test_case_insensitive_match(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_SECTORS_PAYLOAD)):
-            info = provider.get_sector_overview("technology")
-        assert info.name == "Technology"
 
-    def test_unknown_sector_raises(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_SECTORS_PAYLOAD)):
-            with pytest.raises(ProviderError, match="not found"):
-                provider.get_sector_overview("Unicorn")
+class TestCalendars:
+    def test_ipo_calendar_maps_documented_sample(self, provider: FMPProvider) -> None:
+        resp = _mock_response(
+            [
+                {
+                    "symbol": "PEVC",
+                    "date": "2025-02-03",
+                    "daa": "2025-02-03T05:00:00.000Z",
+                    "company": "Pacer Funds Trust",
+                    "exchange": "NYSE",
+                    "actions": "Expected",
+                    "shares": None,
+                    "priceRange": None,
+                    "marketCap": None,
+                },
+                {"symbol": "RNG", "date": "2025-02-04", "company": "Range", "priceRange": "9-11"},
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            ipos = provider.get_ipo_calendar(date(2025, 2, 1), date(2025, 2, 7))
+        assert all(isinstance(i, IpoCalendarEntry) for i in ipos)
+        assert (ipos[0].symbol, ipos[0].ipo_date, ipos[0].status) == (
+            "PEVC",
+            date(2025, 2, 3),
+            "Expected",
+        )
+        assert (ipos[0].price, ipos[0].shares) == (None, None)
+        assert (ipos[1].price_low, ipos[1].price_high) == (9.0, 11.0)
 
-    def test_empty_response_raises(self, provider: FMPProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response([])):
-            with pytest.raises(ProviderError, match="no data"):
-                provider.get_sector_overview("Technology")
-
-    def test_supports_sector_overview(self, provider: FMPProvider) -> None:
-        assert provider.supports("sector_overview") is True
+    def test_splits_calendar_ratio_is_numerator_over_denominator(
+        self, provider: FMPProvider
+    ) -> None:
+        resp = _mock_response(
+            [
+                {"symbol": "EYEN", "date": "2025-02-03", "numerator": 1, "denominator": 80},
+                {"symbol": "BAD", "date": "2025-02-03", "numerator": 1, "denominator": 0},
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            splits = provider.get_splits_calendar(date(2025, 2, 1), date(2025, 2, 7))
+        assert splits == [
+            SplitCalendarEntry(
+                symbol="EYEN",
+                split_date=date(2025, 2, 3),
+                split_ratio=1 / 80,
+                source="fmp",
+                fetched_at=splits[0].fetched_at,
+            )
+        ]

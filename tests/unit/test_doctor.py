@@ -324,12 +324,12 @@ class TestEnvVarChecks:
         assert "fallback_order_env" not in info_checks
 
 
-def test_doctor_does_not_claim_yfinance_covers_macro() -> None:
+def test_doctor_does_not_claim_yfinance_covers_treasury_rates() -> None:
     config = _config_only_yfinance()
-    config.tiers["economic_calendar"] = ["finnhub", "fmp"]
+    config.tiers["treasury_rates"] = ["treasury", "fmp"]
     report = run_doctor(config, _yfinance_map())
     finding = next(
-        row for row in report["findings"] if row["check"] == "no_provider_economic_calendar"
+        row for row in report["findings"] if row["check"] == "no_provider_treasury_rates"
     )
     assert finding["level"] == "error"
     assert "add yfinance" not in finding["suggestion"]

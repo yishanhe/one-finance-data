@@ -20,7 +20,17 @@ _FRESHNESS: dict[str, str] = {
     "actions": "A",
     "holders": "A",
     "analyst": "A",
+    "dcf": "A",
     "peers": "A",
+    "search": "A",
+    "fund-holdings": "A",
+    "ratings": "A",
+    "filings": "A",
+    "filing-section": "A",
+    "ipos": "A",
+    "splits": "A",
+    "industry": "A",
+    "market-status": "B",
     "calendar": "A",
     "macro": "A",
     "treasury": "A",
@@ -31,6 +41,7 @@ _FRESHNESS: dict[str, str] = {
     "options": "B",
     "options-analytics": "B",
     "gex": "B",
+    "snapshot": "B",
     "maxpain": "B",
     "ivrank": "B",
     "short-interest": "B",
@@ -176,6 +187,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.audit.models import AuditEntry, AuditStats
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
+    from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -196,6 +208,12 @@ def _output_contract(name: str) -> dict[str, Any]:
         "macro": m.EconomicEvent,
         "treasury": m.TreasuryRate,
         "estimates": m.ForwardEstimates,
+        "search": m.SymbolMatch,
+        "fund-holdings": m.FundHolding,
+        "ratings": m.RatingChange,
+        "filings": m.SecFiling,
+        "ipos": m.IpoCalendarEntry,
+        "splits": m.SplitCalendarEntry,
     }
     objects: dict[str, type[BaseModel]] = {
         "quote": m.Quote,
@@ -209,6 +227,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         "sentiment": m.MarketSentiment,
         "sector": m.SectorInfo,
         "analyst": m.AnalystData,
+        "dcf": m.DCFValuation,
+        "filing-section": m.SecFilingSection,
+        "market-status": m.MarketStatus,
+        "industry": m.SectorInfo,
+        "snapshot": TickerSnapshot,
     }
 
     def describe(model: type[BaseModel]) -> dict[str, Any]:
@@ -247,6 +270,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             "with_expiration": {"data_shape": "dict", **describe(m.OptionChain)},
         }
     audit_fields = [f.name for f in fields(AuditEntry)]
+    if name == "mcp":
+        return {"data_shape": "mcp-stdio", "envelope": False, "fields": []}
     if name == "audit recent":
         return {"data_shape": "list", "fields": audit_fields}
     if name == "audit follow":
@@ -274,11 +299,12 @@ def _output_contract(name: str) -> dict[str, Any]:
         "config init": "status path",
         "config show": "tiers cache cooldown",
         "providers status": "<provider>",
+        "providers budget": "day_start_utc audit_enabled providers",
     }
     return {
         "data_shape": "dict",
         "fields": custom[name].split(),
-        "envelope": name in {"warm", "providers check", "earnings-date"},
+        "envelope": name in {"warm", "providers check", "earnings-date", "providers budget"},
     }
 
 

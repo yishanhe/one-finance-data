@@ -1105,6 +1105,9 @@ def actions(
 @app.command()
 def holders(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    mutual_funds: bool = typer.Option(
+        False, "--mutual-funds", help="List top mutual-fund holders instead of institutions"
+    ),
     no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = typer.Option(
@@ -1115,18 +1118,20 @@ def holders(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch top institutional holders."""
+    """Fetch top institutional holders, or top mutual-fund holders with --mutual-funds."""
+    endpoint = "mutual_fund_holders" if mutual_funds else "institutional_holders"
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("institutional_holders", symbol=symbol.upper())
+        key = make_key(endpoint, symbol=symbol.upper())
         _dry_run_response("holders", key, client, no_cache=no_cache)
         return
 
     try:
         client = _make_client(config)
-        results = client.get_institutional_holders(symbol, no_cache=no_cache, provider=provider)
+        fetch = client.get_mutual_fund_holders if mutual_funds else client.get_institutional_holders
+        results = fetch(symbol, no_cache=no_cache, provider=provider)
         data = [r.model_dump(mode="json") for r in results]
         source = results[0].source if results else "none"
         _emit(make_envelope("holders", data, {"source": source, "rows": len(data)}), fmt)
@@ -1261,6 +1266,35 @@ def options_analytics(
 
 
 @app.command()
+def snapshot(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    options: bool = typer.Option(
+        True, "--options/--no-options", help="Include the GEX / max-pain summary."
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    One-call overview: quote, company, indicators, ratios, analyst consensus,
+    short interest, next earnings, and an options summary (GEX, gamma flip,
+    max pain). JSON only. A failed part is null and listed in data.errors.
+
+    EXAMPLES
+      ofclient snapshot AAPL
+      ofclient snapshot MSFT --no-options
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_snapshot(symbol, include_options=options)
+        meta = {**activity.metadata, "failed_parts": sorted(result.errors)}
+        print_json(make_envelope("snapshot", result.model_dump(mode="json"), meta))
+    except FinanceError as exc:
+        _error_exit("snapshot", exc)
+
+
+@app.command()
 def gex(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     max_expirations: int = typer.Option(
@@ -1318,10 +1352,10 @@ def gex(
             ),
             fmt,
         )
-    except ValueError as exc:
-        _error_exit("gex", InvalidArgumentError(str(exc)))
     except FinanceError as exc:
         _error_exit("gex", exc)
+    except ValueError as exc:
+        _error_exit("gex", InvalidArgumentError(str(exc)))
 
 
 @app.command()
@@ -1382,10 +1416,10 @@ def ivrank(
             ),
             fmt,
         )
-    except ValueError as exc:
-        _error_exit("ivrank", InvalidArgumentError(str(exc)))
     except FinanceError as exc:
         _error_exit("ivrank", exc)
+    except ValueError as exc:
+        _error_exit("ivrank", InvalidArgumentError(str(exc)))
 
 
 @app.command()
@@ -1427,10 +1461,10 @@ def maxpain(
             ),
             fmt,
         )
-    except ValueError as exc:
-        _error_exit("maxpain", InvalidArgumentError(str(exc)))
     except FinanceError as exc:
         _error_exit("maxpain", exc)
+    except ValueError as exc:
+        _error_exit("maxpain", InvalidArgumentError(str(exc)))
 
 
 @app.command()
@@ -1607,6 +1641,28 @@ def analyst(
 
 
 @app.command()
+def dcf(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Fetch a discounted-cash-flow (DCF) fair value. Needs an FMP key. Cached 7 days."""
+    try:
+        client = _make_client(config)
+        result = client.get_dcf(symbol, no_cache=no_cache, provider=provider)
+        data = result.model_dump(mode="json")
+        _emit(make_envelope("dcf", data, {"source": result.source}), fmt)
+    except FinanceError as exc:
+        _error_exit("dcf", exc)
+
+
+@app.command()
 def peers(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
@@ -1650,6 +1706,335 @@ def peers(
         _emit(envelope, fmt)
     except FinanceError as exc:
         _error_exit("peers", exc)
+
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Company name or ticker fragment, e.g. 'apple'"),
+    limit: int = typer.Option(10, "--limit", "-n", min=1, max=25, help="Max results (1-25)"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Find ticker symbols by company name or ticker fragment. Cached 7 days.
+
+    WHEN TO USE
+      You know the company name but not its ticker, or you need its other listings.
+
+    EXAMPLES
+      ofclient search apple
+      ofclient search "berkshire hathaway" --limit 5 --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.search_symbols(query, limit, no_cache=effective_no_cache, provider=provider)
+        data = [m.model_dump(mode="json") for m in result]
+        source = result[0].source if result else "none"
+        meta = {"source": source, "query": query, "count": len(data)}
+        _emit(make_envelope("search", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("search", exc)
+
+
+@app.command("fund-holdings")
+def fund_holdings(
+    symbol: str = typer.Argument(..., help="ETF or fund symbol, e.g. SPY"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Fetch an ETF's or fund's top holdings with portfolio weights. Cached 1 day.
+
+    WHEN NOT TO USE
+      For who owns a stock, use `ofclient holders`.
+
+    EXAMPLES
+      ofclient fund-holdings SPY
+      ofclient fund-holdings QQQ --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_fund_holdings(symbol, no_cache=effective_no_cache, provider=provider)
+        data = [h.model_dump(mode="json") for h in result]
+        source = result[0].source if result else "none"
+        meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
+        _emit(make_envelope("fund-holdings", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("fund-holdings", exc)
+
+
+@app.command()
+def ratings(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N actions"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Fetch analyst upgrades, downgrades, and initiations, newest first. Cached 4 hours.
+
+    WHEN NOT TO USE
+      For the current consensus and price targets, use `ofclient analyst`.
+
+    EXAMPLES
+      ofclient ratings AAPL
+      ofclient ratings NVDA --limit 5 --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_rating_changes(symbol, no_cache=effective_no_cache, provider=provider)[
+            :limit
+        ]
+        data = [c.model_dump(mode="json") for c in result]
+        source = result[0].source if result else "none"
+        meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
+        _emit(make_envelope("ratings", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("ratings", exc)
+
+
+@app.command()
+def filings(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    form: str | None = typer.Option(None, "--form", help="Only this form type, e.g. 10-K, 8-K, 4"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N filings"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    List a company's SEC filings, newest first, with document links. Cached 4 hours.
+
+    EXAMPLES
+      ofclient filings AAPL
+      ofclient filings AAPL --form 10-K --limit 5 --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_sec_filings(
+            symbol, form=form, limit=limit, no_cache=effective_no_cache, provider=provider
+        )
+        data = [f.model_dump(mode="json") for f in result]
+        source = result[0].source if result else "none"
+        meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
+        _emit(make_envelope("filings", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("filings", exc)
+
+
+@app.command("filing-section")
+def filing_section(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    section: str = typer.Option(
+        "risk_factors",
+        "--section",
+        "-s",
+        help=(
+            "10-K: business, risk_factors, legal_proceedings, mda, market_risk. "
+            "10-Q: mda, market_risk, risk_factors, legal_proceedings. Any form: full."
+        ),
+    ),
+    form: str = typer.Option("10-K", "--form", help="Form type: 10-K, 10-Q, 8-K, ..."),
+    accession: str | None = typer.Option(
+        None, "--accession", help="Accession number of a specific filing (default: newest)"
+    ),
+    offset: int = typer.Option(0, "--offset", min=0, help="Start character for paging"),
+    max_chars: int | None = typer.Option(
+        None, "--max-chars", min=1, help="Page size in characters (default: whole section)"
+    ),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Read one section of an SEC filing as plain text (no API key). The document
+    is cached for a year, because a filed document never changes.
+
+    WHEN TO USE
+      Read risk factors, MD&A, or the business description without loading
+      the multi-MB filing HTML. Page with --max-chars and next_offset.
+
+    EXAMPLES
+      ofclient filing-section AAPL --section risk_factors
+      ofclient filing-section NVDA --form 10-Q --section mda --max-chars 20000
+      ofclient filing-section AAPL --form 8-K --section full
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_sec_filing_section(
+                symbol,
+                section,
+                form=form,
+                accession=accession,
+                offset=offset,
+                max_chars=max_chars,
+                no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            )
+        meta = {"source": result.source, **activity.metadata, "rows": 1}
+        _emit(make_envelope("filing-section", result.model_dump(mode="json"), meta), fmt)
+    except FinanceError as exc:
+        _error_exit("filing-section", exc)
+
+
+@app.command()
+def ipos(
+    start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD (default today)"),
+    end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD (default +7 days)"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    List IPOs (expected, priced, withdrawn) in a date range. Cached 4 hours.
+
+    EXAMPLES
+      ofclient ipos
+      ofclient ipos --start 2026-12-01 --end 2026-12-31 --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_ipo_calendar(start, end, no_cache=effective_no_cache, provider=provider)
+        data = [r.model_dump(mode="json") for r in result]
+        source = result[0].source if result else "none"
+        _emit(make_envelope("ipos", data, {"source": source, "count": len(data)}), fmt)
+    except FinanceError as exc:
+        _error_exit("ipos", exc)
+
+
+@app.command()
+def splits(
+    start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD (default today)"),
+    end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD (default +7 days)"),
+    symbol: str | None = typer.Option(None, "--symbol", "-s", help="Filter by ticker"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    List scheduled stock splits in a date range. Cached 4 hours.
+
+    split_ratio is new shares per old share: 4.0 is 4-for-1, 0.5 is a 1-for-2 reverse split.
+
+    WHEN NOT TO USE
+      For one company's past splits, use `ofclient actions`.
+
+    EXAMPLES
+      ofclient splits
+      ofclient splits --start 2026-12-01 --end 2026-12-31 --format table
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_splits_calendar(
+            start, end, symbol=symbol, no_cache=effective_no_cache, provider=provider
+        )
+        data = [r.model_dump(mode="json") for r in result]
+        source = result[0].source if result else "none"
+        _emit(make_envelope("splits", data, {"source": source, "count": len(data)}), fmt)
+    except FinanceError as exc:
+        _error_exit("splits", exc)
+
+
+@app.command("market-status")
+def market_status(
+    market: str = typer.Option("US", "--market", "-m", help="Market, e.g. US, GB, EUROPE, ASIA"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Show whether a market is open now, with session times. Cached 60 seconds.
+
+    EXAMPLES
+      ofclient market-status
+      ofclient market-status --market GB
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_market_status(market, no_cache=effective_no_cache, provider=provider)
+        data = result.model_dump(mode="json")
+        _emit(make_envelope("market-status", data, {"source": result.source}), fmt)
+    except FinanceError as exc:
+        _error_exit("market-status", exc)
+
+
+@app.command()
+def industry(
+    name: str = typer.Argument(..., help="Industry key, e.g. 'semiconductors'"),
+    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = typer.Option(
+        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
+    ),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Fetch an industry overview: market weight and largest companies. Cached 1 day.
+
+    EXAMPLES
+      ofclient industry semiconductors
+      ofclient industry "consumer electronics"
+    """
+    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
+    try:
+        client = _make_client(config)
+        result = client.get_industry_overview(name, no_cache=effective_no_cache, provider=provider)
+        data = result.model_dump(mode="json")
+        meta = {"source": result.source, "companies": len(result.top_companies or [])}
+        _emit(make_envelope("industry", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("industry", exc)
 
 
 @app.command()
@@ -1875,9 +2260,8 @@ def earnings_date(
     ),
 ) -> None:
     """
-    Return the next scheduled earnings date for a symbol.
-    Scans the earnings calendar over the next 365 days and returns
-    the first matching entry.
+    Return the next scheduled earnings date for a symbol, with EPS and revenue
+    estimates when the provider has them. One per-symbol request; cached 12 hours.
 
     EXAMPLES
       ofclient earnings-date AAPL
@@ -1885,29 +2269,21 @@ def earnings_date(
     """
     try:
         client = _make_client(config)
-        today = date.today()
-        entries = client.get_earnings_calendar(
-            start=today,
-            end=today + timedelta(days=365),
-            symbol=symbol,
+        next_entry = client.get_next_earnings(
+            symbol,
             no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
             provider=provider,
         )
-        if not entries:
-            _error_exit(
-                "earnings-date",
-                NotSupportedError("earnings_calendar", symbol),
-            )
-            return
-        next_entry = entries[0]
         data = {
-            "symbol": symbol.upper(),
+            "symbol": next_entry.symbol,
             "report_date": next_entry.report_date.isoformat(),
             "year": next_entry.year,
             "quarter": next_entry.quarter,
             "time_of_day": next_entry.time_of_day,
             "eps_estimate": next_entry.eps_estimate,
             "revenue_estimate": next_entry.revenue_estimate,
+            "source": next_entry.source,
+            "fetched_at": next_entry.fetched_at.isoformat(),
         }
         _emit(make_envelope("earnings_date", data, {"source": next_entry.source}), fmt)
     except FinanceError as exc:
@@ -2096,6 +2472,36 @@ def version() -> None:
     except Exception:
         v = "0.1.0"
     print_json({"version": v, "schema_version": "1.0"})
+
+
+@app.command()
+def mcp(
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Run an MCP server over stdio that exposes onefinance as read-only tools.
+
+    Needs the optional extra: pip install 'onefinance[mcp]'.
+
+    EXAMPLES
+      uvx --from 'onefinance[mcp]' ofclient mcp
+      claude mcp add onefinance -- uvx --from 'onefinance[mcp]' ofclient mcp
+    """
+    try:
+        from onefinance.mcp_server import build_server
+    except ImportError:
+        error = ConfigError("The MCP server needs the optional 'mcp' extra.")
+        error.suggested_action = "pip install 'onefinance[mcp]'"
+        _error_exit("mcp", error)
+        return
+    try:
+        client = _make_client(config)
+    except FinanceError as exc:
+        _error_exit("mcp", exc)
+        return
+    build_server(client).run()
 
 
 register_admin_commands(

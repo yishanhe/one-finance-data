@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from onefinance.core.errors import ConfigError, ProviderError, RateLimitError
+from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError, RateLimitError
 from onefinance.core.models import (
     AnalystData,
     CompanyInfo,
@@ -20,11 +20,16 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
+    IpoCalendarEntry,
+    MarketStatus,
     NewsArticle,
     PriceBar,
     Quote,
+    RatingChange,
+    SymbolMatch,
 )
 from onefinance.providers.finnhub import FinnhubProvider, _xbrl_float
 
@@ -239,6 +244,25 @@ class TestGetInfo:
 # -----------------------------------------------------------------------
 # get_financials
 # -----------------------------------------------------------------------
+
+
+class TestFinancialsRequest:
+    def test_uses_stock_financials_reported_path(self, provider: FinnhubProvider) -> None:
+        with patch.object(
+            provider._client, "get", return_value=_mock_response({"data": []})
+        ) as mock_get:
+            provider.get_financials("AAPL", "income", "annual")
+        assert mock_get.call_args.args[0].endswith("/stock/financials-reported")
+
+    def test_non_json_body_raises_provider_error(self, provider: FinnhubProvider) -> None:
+        resp = MagicMock(spec=httpx.Response)
+        resp.status_code = 200
+        resp.text = "<a href='/'>Found</a>"
+        resp.headers = {}
+        resp.json.side_effect = ValueError("Expecting value")
+        with patch.object(provider._client, "get", return_value=resp):
+            with pytest.raises(ProviderError, match="non-JSON"):
+                provider.get_financials("AAPL", "income", "annual")
 
 
 class TestGetFinancials:
@@ -867,6 +891,30 @@ class TestGetForwardEstimatesEdgeCases:
 # -----------------------------------------------------------------------
 
 
+class TestGetNextEarnings:
+    def test_symbol_query_returns_earliest_report(self, provider: FinnhubProvider) -> None:
+        payload = {
+            "earningsCalendar": [
+                {"date": "2027-04-30", "symbol": "AAPL", "hour": "amc", "year": 2027, "quarter": 2},
+                {"date": "2027-01-28", "symbol": "AAPL", "hour": "amc", "year": 2027, "quarter": 1},
+            ]
+        }
+        with patch.object(provider._client, "get", return_value=_mock_response(payload)) as get:
+            entry = provider.get_next_earnings("aapl")
+        assert (entry.report_date, entry.quarter, entry.time_of_day) == (
+            date(2027, 1, 28),
+            1,
+            "amc",
+        )
+        assert get.call_args.kwargs["params"]["symbol"] == "AAPL"
+
+    def test_no_upcoming_report_not_supported(self, provider: FinnhubProvider) -> None:
+        empty = _mock_response({"earningsCalendar": []})
+        with patch.object(provider._client, "get", return_value=empty):
+            with pytest.raises(NotSupportedError):
+                provider.get_next_earnings("SPY")
+
+
 class TestGetEarningsCalendar:
     _calendar_payload = {
         "earningsCalendar": [
@@ -1101,3 +1149,146 @@ class TestGetEconomicCalendar:
 
     def test_supports_economic_calendar_endpoint(self, provider: FinnhubProvider) -> None:
         assert provider.supports("economic_calendar") is True
+
+
+class TestSearchSymbols:
+    def test_maps_results_and_applies_limit(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response(
+            {
+                "count": 3,
+                "result": [
+                    {
+                        "description": "Apple Inc.",
+                        "displaySymbol": "AAPL",
+                        "symbol": "AAPL",
+                        "type": "Common Stock",
+                    },
+                    {"description": "Apple Hospitality", "symbol": "APLE", "type": "REIT"},
+                    {"description": "Extra", "symbol": "XTRA", "type": "Common Stock"},
+                ],
+            }
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            results = provider.search_symbols("apple", limit=2)
+        assert all(isinstance(r, SymbolMatch) for r in results)
+        assert [r.symbol for r in results] == ["AAPL", "APLE"]
+        assert results[0].name == "Apple Inc."
+        assert results[0].asset_type == "Common Stock"
+        assert results[0].exchange is None
+
+    def test_no_result_key_returns_empty(self, provider: FinnhubProvider) -> None:
+        with patch.object(provider._client, "get", return_value=_mock_response({"count": 0})):
+            assert provider.search_symbols("zzzz") == []
+
+
+class TestGetIpoCalendar:
+    def test_maps_entries_and_price_range(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response(
+            {
+                "ipoCalendar": [
+                    {
+                        "date": "2026-12-04",
+                        "exchange": "NASDAQ Global",
+                        "name": "Football Manager SPAC Inc.",
+                        "numberOfShares": 8000000,
+                        "price": "10.00",
+                        "status": "priced",
+                        "symbol": "FBLLU",
+                    },
+                    {
+                        "date": "2026-12-10",
+                        "exchange": None,
+                        "name": "Range Co",
+                        "price": "9.00-11.00",
+                        "status": "expected",
+                        "symbol": None,
+                    },
+                ]
+            }
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            ipos = provider.get_ipo_calendar(date(2026, 12, 1), date(2026, 12, 20))
+        assert all(isinstance(i, IpoCalendarEntry) for i in ipos)
+        assert (ipos[0].symbol, ipos[0].price, ipos[0].shares) == ("FBLLU", 10.0, 8_000_000)
+        assert (ipos[1].symbol, ipos[1].price_low, ipos[1].price_high) == (None, 9.0, 11.0)
+
+
+class TestGetMarketStatus:
+    def test_maps_status(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response(
+            {
+                "exchange": "US",
+                "holiday": None,
+                "isOpen": True,
+                "session": "pre-market",
+                "timezone": "America/New_York",
+            }
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            status = provider.get_market_status("us")
+        assert isinstance(status, MarketStatus)
+        assert (status.market, status.is_open, status.session) == ("US", True, "pre-market")
+
+    def test_closed_without_session_reports_closed(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response({"exchange": "US", "isOpen": False, "session": None})
+        with patch.object(provider._client, "get", return_value=resp):
+            assert provider.get_market_status("US").session == "closed"
+
+
+# Payload fields below follow Finnhub's OpenAPI models (UpgradeDowngrade, ETFsHoldings).
+
+
+class TestGetRatingChanges:
+    def test_maps_upgrade_downgrade(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response(
+            [
+                {
+                    "symbol": "AAPL",
+                    "gradeTime": 1794182400,  # 2026-11-09 UTC
+                    "fromGrade": "Hold",
+                    "toGrade": "Buy",
+                    "company": "China Renaissance",
+                    "action": "up",
+                },
+                {"symbol": "AAPL", "company": "No Time"},
+            ]
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            changes = provider.get_rating_changes("AAPL")
+        assert len(changes) == 1
+        assert isinstance(changes[0], RatingChange)
+        assert changes[0].date == date(2026, 11, 9)
+        assert (changes[0].firm, changes[0].action) == ("China Renaissance", "up")
+
+    def test_plan_gated_raises_not_supported(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response({"error": "You don't have access to this resource."}, 403)
+        with patch.object(provider._client, "get", return_value=resp):
+            with pytest.raises(NotSupportedError):
+                provider.get_rating_changes("AAPL")
+
+
+class TestGetFundHoldings:
+    def test_maps_holdings(self, provider: FinnhubProvider) -> None:
+        resp = _mock_response(
+            {
+                "symbol": "SPY",
+                "atDate": "2026-12-05",
+                "numberOfHoldings": 503,
+                "holdings": [
+                    {
+                        "symbol": "AAPL",
+                        "name": "APPLE INC",
+                        "isin": "US0378331005",
+                        "cusip": "037833100",
+                        "share": 188106081.0,
+                        "percent": 7.137,
+                        "value": 44744793487.47,
+                        "assetType": "Equity",
+                    }
+                ],
+            }
+        )
+        with patch.object(provider._client, "get", return_value=resp):
+            holdings = provider.get_fund_holdings("SPY")
+        assert all(isinstance(h, FundHolding) for h in holdings)
+        assert (holdings[0].symbol, holdings[0].weight_pct) == ("AAPL", 7.137)

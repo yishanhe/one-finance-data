@@ -201,6 +201,43 @@ def register_admin_commands(
         except FinanceError as exc:
             error_exit("providers status", exc)
 
+    @providers_app.command("budget")
+    def providers_budget(
+        fmt: str = typer.Option(
+            os.environ.get("OFCLIENT_OUTPUT", "json"),
+            "--format",
+            help=_HELP_FORMAT,
+        ),
+        config: str | None = typer.Option(
+            os.environ.get("OFCLIENT_CONFIG"),
+            "--config",
+            help=_HELP_CONFIG,
+        ),
+    ) -> None:
+        """
+        Show calls used today (UTC) and in the last minute per provider, against
+        free-tier limits (FMP 250/day, Alpha Vantage 25/day, Twelve Data 800/day
+        and 8/min, Finnhub 60/min). Set daily_limit / minute_limit per provider
+        in a config file; null removes a limit (paid plans).
+
+          Counts come from the local audit log. Calls made with the same key
+          outside onefinance are not counted. Limits are reported, not enforced.
+
+        EXAMPLES
+          ofclient providers budget
+          ofclient providers budget --format table
+        """
+        try:
+            client = make_client(config)
+            budget = client.provider_budget()
+            if fmt in ("table", "csv"):
+                rows = [{"provider": name, **row} for name, row in budget["providers"].items()]
+                emit(make_envelope("providers budget", rows, {}), fmt)
+            else:
+                emit(make_envelope("providers budget", budget, {}), fmt)
+        except FinanceError as exc:
+            error_exit("providers budget", exc)
+
     @providers_app.command("check")
     def providers_check(
         ping: bool = typer.Option(

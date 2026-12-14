@@ -1,0 +1,433 @@
+"""MCP server — exposes OneFinanceClient endpoints as read-only MCP tools.
+
+Install with ``pip install 'onefinance[mcp]'`` and run ``ofclient mcp`` (stdio).
+
+Every tool returns the same envelope as the CLI (``schema_version``, ``command``,
+``data``, ``metadata``). ``metadata`` carries provenance: which providers
+answered, the oldest ``fetched_at`` in the result, its age, and the cache
+status (``stale`` means a last-known-good copy was served after every provider
+failed). Errors raise ``ToolError`` whose message is the JSON form of
+``FinanceError.to_dict()``, so an agent can branch on the stable ``code``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from typing import Any, Literal
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel
+
+from onefinance._version import __version__
+from onefinance.audit._capture import capture_cache_activity
+from onefinance.cli.format import make_envelope, records
+from onefinance.core.client import OneFinanceClient
+from onefinance.core.errors import FinanceError
+
+_INSTRUCTIONS = """\
+Financial market data (US equities, ETFs, options, filings, macro) from several
+providers behind one interface, with caching and automatic provider fallback.
+Works with no API keys (Yahoo Finance, SEC EDGAR, Cboe, Nasdaq, US Treasury);
+more providers turn on when their keys are set. Every result has
+metadata.sources, metadata.fetched_at and metadata.age_seconds: check them
+before you rely on a number. Use search_symbols when you only have a company
+name. On error, the message is JSON with a stable "code" and "retry_safe".
+"""
+
+_READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+
+Statement = Literal["income", "balance", "cashflow"]
+Period = Literal["annual", "quarterly"]
+
+
+def _dump(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, FinanceError):
+        return {"error": value.to_dict()}
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, list):
+        return [_dump(item) for item in value]
+    return value
+
+
+def _sources(data: Any) -> list[str]:
+    return sorted({str(row["source"]) for row in records(data) if row.get("source")})
+
+
+def _call(command: str, fetch: Callable[[], Any]) -> dict[str, Any]:
+    """Run one client call and wrap it in the CLI envelope with provenance."""
+    try:
+        with capture_cache_activity() as activity:
+            result = fetch()
+    except FinanceError as exc:
+        raise ToolError(json.dumps(exc.to_dict())) from exc
+    data = _dump(result)
+    cache = activity.metadata
+    rows = len(data) if isinstance(data, list) else 1
+    metadata = {
+        "sources": _sources(data),
+        "rows": rows,
+        "cache_hit": cache["cache_hit"],
+        "cache_status": cache["cache_status"],
+    }
+    return make_envelope(command, data, metadata)
+
+
+def _keep_nearest(
+    envelope: dict[str, Any], field: str, center: float | None, count: int
+) -> dict[str, Any]:
+    """Keep the ``count`` per-strike rows nearest ``center``, sorted by strike.
+
+    Full per-strike profiles can hold hundreds of rows; agents need the levels
+    near the price. ``metadata.<field>_omitted`` reports how many were dropped.
+    """
+    rows = envelope["data"].get(field) or []
+    if center is None or len(rows) <= count:
+        return envelope
+    nearest = sorted(rows, key=lambda row: abs(row["strike"] - center))[:count]
+    envelope["data"][field] = sorted(nearest, key=lambda row: row["strike"])
+    envelope["metadata"][f"{field}_omitted"] = len(rows) - count
+    return envelope
+
+
+def _with_price_age(envelope: dict[str, Any]) -> dict[str, Any]:
+    """Add price_age_seconds (age of each quote's own timestamp), as the CLI does."""
+    data = envelope["data"]
+    now = datetime.now(UTC)
+    for row in data if isinstance(data, list) else [data]:
+        if isinstance(row, dict) and row.get("timestamp"):
+            age = now - datetime.fromisoformat(row["timestamp"])
+            row["price_age_seconds"] = round(age.total_seconds(), 1)
+    return envelope
+
+
+def build_server(client: OneFinanceClient | None = None) -> MCPServer:
+    """Build the MCP server. A client is created lazily from env/config if not given."""
+    holder: dict[str, OneFinanceClient] = {}
+    if client is not None:
+        holder["client"] = client
+
+    def c() -> OneFinanceClient:
+        if "client" not in holder:
+            holder["client"] = OneFinanceClient()
+        return holder["client"]
+
+    server = MCPServer(name="onefinance", version=__version__, instructions=_INSTRUCTIONS)
+    tool = server.tool(annotations=_READ_ONLY)
+
+    @tool
+    def search_symbols(query: str, limit: int = 10) -> dict[str, Any]:
+        """Find ticker symbols by company name or ticker fragment."""
+        return _call("search", lambda: c().search_symbols(query, limit))
+
+    @tool
+    def get_quote(symbol: str) -> dict[str, Any]:
+        """Current quote for one symbol. Cached ~30 s in market hours.
+
+        price_age_seconds is the age of the provider's own quote time; a large
+        value means the provider served an old price.
+        """
+        return _with_price_age(_call("quote", lambda: c().get_quote(symbol)))
+
+    @tool
+    def get_quotes(symbols: list[str]) -> dict[str, Any]:
+        """Current quotes for several symbols. A failed symbol returns an error row."""
+        return _with_price_age(_call("quotes", lambda: c().get_quotes(symbols)))
+
+    @tool
+    def get_price_history(
+        symbol: str, start: date, end: date | None = None, interval: str = "1d"
+    ) -> dict[str, Any]:
+        """OHLCV bars between start and end (inclusive). Use get_quote for the live price."""
+        return _call("price", lambda: c().get_price_history(symbol, start, end, interval))
+
+    @tool
+    def get_company_info(symbol: str) -> dict[str, Any]:
+        """Company profile: name, sector, industry, market cap, description."""
+        return _call("info", lambda: c().get_info(symbol))
+
+    @tool
+    def get_financials(
+        symbol: str, statement: Statement = "income", period: Period = "annual"
+    ) -> dict[str, Any]:
+        """Income, balance-sheet, or cash-flow statements, newest first."""
+        return _call("financials", lambda: c().get_financials(symbol, statement, period))
+
+    @tool
+    def get_ratios(symbol: str, period: Period = "annual") -> dict[str, Any]:
+        """Valuation, margin, and return ratios (P/E, ROE, margins, ...)."""
+        return _call("ratios", lambda: c().get_ratios(symbol, period))
+
+    @tool
+    def get_earnings(symbol: str) -> dict[str, Any]:
+        """Historical EPS actuals against estimates."""
+        return _call("earnings", lambda: c().get_earnings(symbol))
+
+    @tool
+    def get_forward_estimates(symbol: str) -> dict[str, Any]:
+        """Analyst forward estimates for revenue and EPS."""
+        return _call("estimates", lambda: c().get_forward_estimates(symbol))
+
+    @tool
+    def get_indicators(symbol: str) -> dict[str, Any]:
+        """Technical snapshot (MAs, MACD, RSI, ATR, trend, support/resistance).
+
+        Values use the last completed daily bar; the *_current fields compare
+        levels with the live quote, and indicator_stale flags missing sessions.
+        """
+        return _call("indicators", lambda: c().get_indicators(symbol))
+
+    @tool
+    def get_news(symbol: str, limit: int = 20) -> dict[str, Any]:
+        """Recent news articles about a symbol."""
+        return _call("news", lambda: c().get_news(symbol, limit))
+
+    @tool
+    def get_analyst_data(symbol: str) -> dict[str, Any]:
+        """Analyst consensus price targets and rating counts."""
+        return _call("analyst", lambda: c().get_analyst_data(symbol))
+
+    @tool
+    def get_rating_changes(symbol: str) -> dict[str, Any]:
+        """Analyst upgrades and downgrades, newest first."""
+        return _call("ratings", lambda: c().get_rating_changes(symbol))
+
+    @tool
+    def get_insider_trades(symbol: str, since: date | None = None) -> dict[str, Any]:
+        """SEC Form 4 insider transactions."""
+        return _call("insiders", lambda: c().get_insider_trades(symbol, since))
+
+    @tool
+    def get_institutional_holders(symbol: str, mutual_funds: bool = False) -> dict[str, Any]:
+        """Largest institutional holders of a stock, or its largest mutual-fund
+        holders when mutual_funds is true."""
+        client = c()
+        fetch = client.get_mutual_fund_holders if mutual_funds else client.get_institutional_holders
+        return _call("holders", lambda: fetch(symbol))
+
+    @tool
+    def get_corporate_actions(symbol: str) -> dict[str, Any]:
+        """Dividend and split history of a stock. split_ratio is new shares per old share."""
+        return _call("actions", lambda: c().get_corporate_actions(symbol))
+
+    @tool
+    def get_dcf(symbol: str) -> dict[str, Any]:
+        """Discounted-cash-flow (DCF) fair value next to the stock price. Needs an FMP key."""
+        return _call("dcf", lambda: c().get_dcf(symbol))
+
+    @tool
+    def get_sec_filings(
+        symbol: str, form: str | None = None, limit: int | None = 20
+    ) -> dict[str, Any]:
+        """SEC filings with document links, newest first. form filters, e.g. "10-K"."""
+        return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
+
+    @tool
+    def get_ticker_snapshot(symbol: str, include_options: bool = True) -> dict[str, Any]:
+        """One-call overview of a stock. Use it first, then drill down with other tools.
+
+        Parts: quote, company (no description), technical indicators, latest
+        ratios, analyst consensus, short interest, next earnings, and an options summary
+        (total GEX, gamma flip, max pain for the nearest expiration). Every part
+        has its own source and fetched_at. A part that fails is null and its
+        error code is in errors.<part>.
+        """
+        return _call("snapshot", lambda: c().get_snapshot(symbol, include_options=include_options))
+
+    @tool
+    def get_sec_filing_section(
+        symbol: str,
+        section: str = "risk_factors",
+        form: str = "10-K",
+        accession: str | None = None,
+        offset: int = 0,
+        max_chars: int = 20000,
+    ) -> dict[str, Any]:
+        """Read one section of an SEC filing as clean plain text (no API key).
+
+        Use this instead of opening filing URLs: the SEC blocks generic fetchers,
+        and a full filing is several MB of HTML.
+        Sections: 10-K business, risk_factors, legal_proceedings, mda, market_risk;
+        10-Q mda, market_risk, risk_factors, legal_proceedings; any form "full"
+        (8-K and others). Default: the newest filing of the form; pass accession
+        for an older one (from get_sec_filings). Long sections come in pages: call
+        again with offset=next_offset until next_offset is null. Some filers put
+        only a cross-reference under an item; then read section "full".
+        """
+        return _call(
+            "filing-section",
+            lambda: c().get_sec_filing_section(
+                symbol,
+                section,
+                form=form,
+                accession=accession,
+                offset=offset,
+                max_chars=max_chars,
+            ),
+        )
+
+    @tool
+    def get_options_expirations(symbol: str) -> dict[str, Any]:
+        """Available option expiration dates for a symbol."""
+        return _call("options", lambda: c().get_options_expirations(symbol))
+
+    @tool
+    def get_option_chain(symbol: str, expiration: date) -> dict[str, Any]:
+        """Full option chain (calls and puts) for one expiration date."""
+        return _call("options", lambda: c().get_option_chain(symbol, expiration))
+
+    @tool
+    def get_options_analytics(symbol: str) -> dict[str, Any]:
+        """Put/call ratios and open-interest aggregates across near expirations."""
+        return _call("options-analytics", lambda: c().get_options_analytics(symbol))
+
+    @tool
+    def get_short_interest(symbol: str) -> dict[str, Any]:
+        """Short interest, short percent of float, and days to cover."""
+        return _call("short-interest", lambda: c().get_short_interest(symbol))
+
+    @tool
+    def get_earnings_calendar(
+        start: date | None = None, end: date | None = None, symbol: str | None = None
+    ) -> dict[str, Any]:
+        """Upcoming earnings releases. Default window: the next 7 days."""
+        return _call("calendar", lambda: c().get_earnings_calendar(start, end, symbol=symbol))
+
+    @tool
+    def get_next_earnings(symbol: str) -> dict[str, Any]:
+        """Next scheduled earnings report for one symbol, with EPS and revenue estimates.
+
+        Use this instead of scanning get_earnings_calendar for one company.
+        """
+        return _call("earnings-date", lambda: c().get_next_earnings(symbol))
+
+    @tool
+    def get_market_status(market: str = "US") -> dict[str, Any]:
+        """Whether the market is open now, and the next open/close."""
+        return _call("market-status", lambda: c().get_market_status(market))
+
+    @tool
+    def get_ipo_calendar(start: date | None = None, end: date | None = None) -> dict[str, Any]:
+        """Upcoming and recent IPOs with price range and status. Defaults to the
+        next 7 days. Works with no API key."""
+        return _call("ipos", lambda: c().get_ipo_calendar(start, end))
+
+    @tool
+    def get_splits_calendar(
+        start: date | None = None, end: date | None = None, symbol: str | None = None
+    ) -> dict[str, Any]:
+        """Stock splits dated in a range (default: the next 7 days), optionally for
+        one symbol. split_ratio is new shares per old share. Works with no API key."""
+        return _call("splits", lambda: c().get_splits_calendar(start, end, symbol=symbol))
+
+    @tool
+    def get_economic_calendar(
+        start: date | None = None, end: date | None = None, country: str | None = None
+    ) -> dict[str, Any]:
+        """Scheduled macro releases (CPI, PPI, GDP, jobs, central banks) with
+        estimate, actual, and previous values. Dates and times are UTC. Defaults to
+        the next 7 days; country is an ISO code such as "US". Works with no API key.
+        """
+        return _call("macro", lambda: c().get_economic_calendar(start, end, country=country))
+
+    @tool
+    def get_treasury_rates(start: date | None = None, end: date | None = None) -> dict[str, Any]:
+        """US Treasury daily par yield curve, newest first. Works with no API key."""
+        return _call("treasury", lambda: c().get_treasury_rates(start, end))
+
+    @tool
+    def get_gex(symbol: str, max_expirations: int = 6, strikes: int = 20) -> dict[str, Any]:
+        """Dealer gamma exposure (GEX) profile and gamma flip level. Works with no API key.
+
+        Aggregates the nearest max_expirations option chains. total_gamma_exposure
+        > 0 suggests dealers dampen moves; < 0 suggests they amplify them.
+        gamma_flip is the spot level where net GEX changes sign. gamma_source says
+        whether gamma came from the provider or a Black-Scholes estimate from IV.
+        Returns the `strikes` per-strike rows nearest spot.
+        """
+        envelope = _call("gex", lambda: c().get_gex(symbol, max_expirations))
+        return _keep_nearest(envelope, "strikes", envelope["data"].get("spot_price"), strikes)
+
+    @tool
+    def get_max_pain(symbol: str, expiration: date, strikes: int = 20) -> dict[str, Any]:
+        """Max-pain strike for one expiration: where option holders lose the most at expiry.
+
+        Returns the `strikes` per-strike pain rows nearest the max-pain strike.
+        """
+        envelope = _call("maxpain", lambda: c().get_max_pain(symbol, expiration))
+        center = envelope["data"].get("max_pain_strike")
+        return _keep_nearest(envelope, "pain_by_strike", center, strikes)
+
+    @tool
+    def get_iv_rank(symbol: str, expiration: date | None = None) -> dict[str, Any]:
+        """ATM implied volatility with its IV rank and percentile over the past year.
+
+        onefinance records one ATM IV reading per symbol per day when this tool
+        runs, and ranks against that history. iv_rank is null and
+        insufficient_history is true until enough days are recorded.
+        Default expiration: the nearest one.
+        """
+        return _call("ivrank", lambda: c().get_iv_rank(symbol, expiration=expiration))
+
+    @tool
+    def get_market_sentiment() -> dict[str, Any]:
+        """Market-wide put/call ratios (equity, index, total) from Cboe."""
+        return _call("sentiment", lambda: c().get_market_sentiment())
+
+    @tool
+    def get_fund_holdings(symbol: str) -> dict[str, Any]:
+        """Top holdings of an ETF or fund, with weight_pct (percent of net assets)."""
+        return _call("fund-holdings", lambda: c().get_fund_holdings(symbol))
+
+    @tool
+    def get_peers(symbol: str) -> dict[str, Any]:
+        """Comparable companies (peers) for a stock. Needs an FMP or Finnhub API key."""
+        return _call("peers", lambda: c().get_peers(symbol))
+
+    @tool
+    def screen_stocks(query: str) -> dict[str, Any]:
+        """Find stocks that match filters, largest market cap first.
+
+        query is URL-style params, e.g.
+        "sector=Technology&marketCapMoreThan=1000000000&limit=20".
+        Supported with no API key: sector, industry, exchange, country, limit, and
+        marketCap/price/volume/beta + MoreThan/LowerThan. Results are US listings
+        unless the query sets country (country=all for every market; foreign prices
+        are in local currency) or exchange.
+        """
+        return _call("screen", lambda: c().screen_stocks(query))
+
+    @tool
+    def get_sector_overview(sector: str) -> dict[str, Any]:
+        """Sector summary: market weight, YTD return, largest companies. E.g. "technology"."""
+        return _call("sector", lambda: c().get_sector_overview(sector))
+
+    @tool
+    def get_industry_overview(industry: str) -> dict[str, Any]:
+        """Industry summary: market weight and largest companies. E.g. "semiconductors"."""
+        return _call("industry", lambda: c().get_industry_overview(industry))
+
+    @tool
+    def check_providers() -> dict[str, Any]:
+        """Which providers are configured, plan-gated, or cooling down, and the call
+        budget: calls used today and in the last minute against free-tier limits.
+        No network calls. Check budget before many calls to a limited provider.
+        """
+        try:
+            report = c().check_providers()
+        except FinanceError as exc:
+            raise ToolError(json.dumps(exc.to_dict())) from exc
+        return make_envelope("providers check", report, {})
+
+    return server
+
+
+def main() -> None:
+    """Run the server over stdio."""
+    build_server().run()

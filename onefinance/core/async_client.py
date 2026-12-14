@@ -23,24 +23,33 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
+    IpoCalendarEntry,
     MarketSentiment,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     OptionsAnalytics,
     PeerCompany,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
+    SecFiling,
+    SecFilingSection,
     SectorInfo,
     ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -348,6 +357,193 @@ class AsyncOneFinanceClient:
             ttl=ttl,
         )
 
+    async def get_mutual_fund_holders(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[InstitutionalHolder]:
+        return await asyncio.to_thread(
+            self._client.get_mutual_fund_holders,
+            symbol,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_sec_filings(
+        self,
+        symbol: str,
+        *,
+        form: str | None = None,
+        limit: int | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SecFiling]:
+        return await asyncio.to_thread(
+            self._client.get_sec_filings,
+            symbol,
+            form=form,
+            limit=limit,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_snapshot(self, symbol: str, *, include_options: bool = True) -> TickerSnapshot:
+        return await asyncio.to_thread(
+            self._client.get_snapshot, symbol, include_options=include_options
+        )
+
+    async def get_sec_filing_section(
+        self,
+        symbol: str,
+        section: str = "risk_factors",
+        *,
+        form: str = "10-K",
+        accession: str | None = None,
+        offset: int = 0,
+        max_chars: int | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> SecFilingSection:
+        return await asyncio.to_thread(
+            self._client.get_sec_filing_section,
+            symbol,
+            section,
+            form=form,
+            accession=accession,
+            offset=offset,
+            max_chars=max_chars,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_ipo_calendar(
+        self,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[IpoCalendarEntry]:
+        return await asyncio.to_thread(
+            self._client.get_ipo_calendar,
+            start,
+            end,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_splits_calendar(
+        self,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        symbol: str | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SplitCalendarEntry]:
+        return await asyncio.to_thread(
+            self._client.get_splits_calendar,
+            start,
+            end,
+            symbol=symbol,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_market_status(
+        self,
+        market: str = "US",
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> MarketStatus:
+        return await asyncio.to_thread(
+            self._client.get_market_status,
+            market,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_industry_overview(
+        self,
+        industry: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> SectorInfo:
+        return await asyncio.to_thread(
+            self._client.get_industry_overview,
+            industry,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_rating_changes(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[RatingChange]:
+        return await asyncio.to_thread(
+            self._client.get_rating_changes,
+            symbol,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_fund_holdings(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[FundHolding]:
+        return await asyncio.to_thread(
+            self._client.get_fund_holdings,
+            symbol,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def search_symbols(
+        self,
+        query: str,
+        limit: int = 10,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[SymbolMatch]:
+        return await asyncio.to_thread(
+            self._client.search_symbols,
+            query,
+            limit,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
     async def get_peers(
         self,
         symbol: str,
@@ -499,6 +695,22 @@ class AsyncOneFinanceClient:
             symbol=symbol,
             start=start,
             end=end,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_next_earnings(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> EarningsCalendarEntry:
+        return await asyncio.to_thread(
+            self._client.get_next_earnings,
+            symbol,
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,

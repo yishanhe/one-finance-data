@@ -235,7 +235,7 @@ class TestDefaultConfig:
             "yfinance",
         ]
         assert config.get_tier_list("screen_stocks") == ["fmp", "yfinance", "massive"]
-        assert config.get_tier_list("short_interest") == ["fmp", "yfinance"]
+        assert config.get_tier_list("short_interest") == ["yfinance"]
         assert config.get_tier_list("market_sentiment") == ["cboe"]
 
     def test_default_cooldown_values(self) -> None:

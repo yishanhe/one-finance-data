@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
 
+from onefinance.audit._capture import CacheActivity, capture_cache_activity, merge_activity
 from onefinance.audit._recorder import AuditContext, AuditRecorder
 from onefinance.audit.log import AuditLog
 from onefinance.audit.models import AuditStats
@@ -70,9 +71,10 @@ from onefinance.core.models import (
     ShortInterest,
     TreasuryRate,
 )
+from onefinance.core.quality import usable_statement
 from onefinance.core.router import ProviderRouter
 from onefinance.options.core import IVRankResult
-from onefinance.providers.base import BaseProvider
+from onefinance.providers.base import BaseProvider, QuoteBatch
 
 logger = logging.getLogger(__name__)
 
@@ -359,13 +361,13 @@ class OneFinanceClient:
             raise InvalidArgumentError(f"start ({start_d}) must be <= end ({end_d})")
 
         sym = normalize_symbol(symbol)
-        cache_key = make_key(
-            "price_history",
-            symbol=sym,
-            start=start_d,
-            end=end_d,
-            interval=interval,
-        )
+        splits = self._cache.price_splits(sym) if interval == "1d" else {}
+        scope = self._cache.price_scope(interval, splits)
+
+        def key_for(scope: str) -> str:
+            return make_key("price_history", symbol=sym, start=start_d, end=end_d, interval=scope)
+
+        cache_key = key_for(scope)
         effective_ttl = ttl if ttl is not None else ttl_for_price_history(start_d, end_d)
 
         # Range subsumption (serve subranges from a cached superset) is only
@@ -375,15 +377,27 @@ class OneFinanceClient:
         # return an incomplete answer. Restrict to interval == "1d".
         subsumable = interval == "1d"
         secondary_get = (
-            (lambda: self._cache.find_covering_price_range(sym, interval, start_d, end_d))
+            (lambda: self._cache.find_covering_price_range(sym, scope, start_d, end_d))
             if subsumable
             else None
         )
-        on_store = (
-            (lambda _bars: self._cache.record_price_range(sym, interval, start_d, end_d, cache_key))
-            if subsumable
-            else None
-        )
+
+        def record_range(bars: list[PriceBar]) -> None:
+            nonlocal splits
+            # Register the first result containing a new split under the new
+            # basis. Older exact keys, memo entries and range indexes are unreachable.
+            if any(b.split_ratio not in (None, 0, 1) for b in bars):
+                splits = self._cache.price_splits(sym, bars)
+            new_scope = self._cache.price_scope(interval, splits)
+            key = key_for(new_scope)
+            if key != cache_key:
+                self._cache.set(
+                    key,
+                    bars,
+                    ttl=ttl_for_price_bars(start_d, end_d, bars, effective_ttl),
+                    tag="price_history",
+                )
+            self._cache.record_price_range(sym, new_scope, start_d, end_d, key)
 
         # Resolve a partial overlap only after exact and covering cache lookups
         # miss, inside the dispatcher's per-key lock. This prevents an older
@@ -398,6 +412,8 @@ class OneFinanceClient:
                     start=start_d,
                     end=end_d,
                     interval=interval,
+                    scope=scope,
+                    splits=splits,
                     ttl=effective_ttl,
                     provider_name=provider,
                     cache_key=cache_key,
@@ -420,14 +436,32 @@ class OneFinanceClient:
             ],
             secondary_get=secondary_get,
             miss_resolver=miss_resolver,
-            on_store=on_store,
+            on_store=record_range if subsumable else None,
             result_ttl=(lambda result, seconds: ttl_for_price_bars(start_d, end_d, result, seconds))
             if subsumable
             else None,
         )
         # Enforce [start, end] boundary regardless of provider or cache source.
         # Prevents out-of-range bars from causing date misalignment across symbols.
-        return [b for b in bars if start_d <= b.date <= end_d]
+        result = [b for b in bars if start_d <= b.date <= end_d]
+        if splits and result:
+            pending = sorted((d, r) for d, r in splits.items() if start_d <= d <= end_d)
+            for i, bar in enumerate(result):
+                if not pending:
+                    break
+                prior = []
+                while pending and pending[0][0] < bar.date:
+                    prior.append(pending.pop(0))
+                ratio = bar.split_ratio
+                if pending and pending[0][0] == bar.date:
+                    _, ratio = pending.pop(0)
+                if prior or ratio != bar.split_ratio:
+                    result[i] = bar.model_copy(
+                        update={"split_ratio": ratio, "splits_before": tuple(prior)}
+                    )
+            if pending:
+                result[-1] = result[-1].model_copy(update={"splits_after": tuple(pending)})
+        return result
 
     def _try_extend_price_history(
         self,
@@ -436,13 +470,15 @@ class OneFinanceClient:
         start: date,
         end: date,
         interval: str,
+        scope: str,
+        splits: dict[date, float],
         ttl: int,
         provider_name: str | None,
         cache_key: str,
         audit_context: AuditContext,
     ) -> list[PriceBar] | None:
         """Extend an existing daily price range by fetching only the missing tail."""
-        delta = self._cache.find_extendable_price_range(symbol, interval, start, end)
+        delta = self._cache.find_extendable_price_range(symbol, scope, start, end)
         if delta is None:
             return None
 
@@ -459,13 +495,17 @@ class OneFinanceClient:
                 provider_name=provider_name,
                 context=audit_context,
             )
+            # A split can retroactively change every cached price before it.
+            if any(b.split_ratio not in (None, 0, 1) for b in new_bars):
+                splits.update(self._cache.price_splits(symbol, new_bars))
+                return None
             existing_dates = {b.date for b in cached_bars}
             merged = list(cached_bars) + [b for b in new_bars if b.date not in existing_dates]
             merged.sort(key=lambda b: b.date)
             ttl = ttl_for_price_bars(start, end, merged, ttl)
             self._cache.extend_price_range(
                 symbol,
-                interval,
+                scope,
                 original_start=start,
                 original_end=cached_end,
                 new_end=end,
@@ -555,6 +595,17 @@ class OneFinanceClient:
 
         Type A endpoint — cached for 7 days by default.
         """
+
+        def fetch_statements(
+            p: BaseProvider, sym: str
+        ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
+            rows = p.get_financials(sym, statement, period)
+            if not any(usable_statement(row) for row in rows):
+                raise ProviderError(
+                    "DATA_NOT_FOUND", f"No usable {statement} statements for {sym}", provider=p.name
+                )
+            return rows
+
         return self._cached_date_symbol_fetch(
             symbol,
             endpoint="financials",
@@ -562,7 +613,7 @@ class OneFinanceClient:
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,
-            fetch_fn=lambda p, sym: p.get_financials(sym, statement, period),
+            fetch_fn=fetch_statements,
         )
 
     def get_insider_trades(
@@ -606,6 +657,17 @@ class OneFinanceClient:
     # Type B — always current
     # -------------------------------------------------------------------
 
+    def _compatible_quote(self, sym: str, enrich: bool) -> Quote | None:
+        other_type = "quote_unenriched" if enrich else "quote"
+        cached = self._cache.get(make_key(other_type, symbol=sym))
+        if not isinstance(cached, Quote):
+            return None
+        if enrich and self._config.augment.enabled:
+            fields = self._config.augment.fields.get("quote", [])
+            if missing_fields(cached, fields):
+                return None
+        return cached
+
     def get_quote(
         self,
         symbol: str,
@@ -629,18 +691,6 @@ class OneFinanceClient:
         effective_ttl = ttl if ttl is not None else ttl_for_quote()
         sym = normalize_symbol(symbol)
         data_type = "quote" if enrich else "quote_unenriched"
-        other_type = "quote_unenriched" if enrich else "quote"
-
-        def compatible_quote() -> Quote | None:
-            cached = self._cache.get(make_key(other_type, symbol=sym))
-            if not isinstance(cached, Quote):
-                return None
-            if enrich and self._config.augment.enabled:
-                fields = self._config.augment.fields.get("quote", [])
-                if missing_fields(cached, fields):
-                    return None
-            return cached
-
         return _single(
             self._cached_fetch(
                 cache_key=make_key(data_type, symbol=sym),
@@ -651,7 +701,7 @@ class OneFinanceClient:
                 symbol=sym,
                 augment=enrich,
                 fetch_fn=lambda p: _fetch_validated_quote(p, sym),
-                secondary_get=compatible_quote,
+                secondary_get=lambda: self._compatible_quote(sym, enrich),
                 secondary_reason="compatible_quote",
             )
         )
@@ -682,20 +732,24 @@ class OneFinanceClient:
 
         if enrich:
 
-            def fetch(symbol: str) -> Quote | FinanceError:
-                try:
-                    return self.get_quote(
-                        symbol,
-                        no_cache=no_cache,
-                        provider=provider,
-                        ttl=effective_ttl,
-                        enrich=True,
-                    )
-                except FinanceError as exc:
-                    return exc
+            def fetch(symbol: str) -> tuple[Quote | FinanceError, CacheActivity]:
+                with capture_cache_activity() as activity:
+                    try:
+                        return self.get_quote(
+                            symbol,
+                            no_cache=no_cache,
+                            provider=provider,
+                            ttl=effective_ttl,
+                            enrich=True,
+                        ), activity
+                    except FinanceError as exc:
+                        return exc, activity
 
-            results = self.batch(fetch, list(dict.fromkeys(normalized)))
-            return [results[symbol] for symbol in normalized]
+            unique = list(dict.fromkeys(normalized))
+            results = self.batch(fetch, unique)
+            for sym in unique:
+                merge_activity(sym, results[sym][1])
+            return [results[symbol][0] for symbol in normalized]
 
         return self._cached_batch_fetch(
             symbols=normalized,
@@ -822,7 +876,7 @@ class OneFinanceClient:
         Raises
         ------
         ValueError
-            If fewer than 5 bars are available (from ``compute_indicators``).
+            If there are no completed bars.
         """
         from onefinance.indicators.core import compute_indicators
 
@@ -841,7 +895,15 @@ class OneFinanceClient:
 
         reference_price: float | None = None
         if interval == "1d":
-            bars = [bar for bar in bars if price_bar_is_settled(bar)]
+            settled = [bar for bar in bars if price_bar_is_settled(bar)]
+            if settled and len(settled) != len(bars):
+                # A forming ex-date bar can be the only evidence of a split.
+                events = self._cache.price_splits(normalize_symbol(symbol), persist=False)
+                trailing = tuple(
+                    sorted((d, r) for d, r in events.items() if settled[-1].date < d <= end_d)
+                )
+                settled[-1] = settled[-1].model_copy(update={"splits_after": trailing})
+            bars = settled
         reference_time: datetime | None = None
         if with_quote and bars:  # no bars → compute_indicators raises; skip the quote
             try:
@@ -1688,7 +1750,8 @@ def _drop_invalid_quotes(quotes: list[Quote]) -> list[Quote]:
     for that symbol, rather than silently caching a garbage ``price: 0``
     quote for the batch's 30s-ish TTL.
     """
-    return [q for q in quotes if q.price > 0]
+    valid = [q for q in quotes if q.price > 0]
+    return QuoteBatch(valid, quotes.errors) if isinstance(quotes, QuoteBatch) else valid
 
 
 def _single[T](result: T | list[T]) -> T:

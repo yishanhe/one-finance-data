@@ -259,6 +259,7 @@ class TestIncomeStatement:
         assert latest.revenue == 391e9
         assert latest.net_income == 93e9
         assert latest.eps_diluted == 6.08
+        assert latest.eps_basic is None
         assert latest.fiscal_date == date(2024, 9, 28)
 
     def test_quarterly_excludes_ytd(self, provider: SecEdgarProvider) -> None:

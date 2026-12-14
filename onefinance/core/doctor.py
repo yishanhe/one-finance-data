@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import shlex
+import shutil
+import sys
+from pathlib import Path
 from typing import Any
 
 from onefinance.core._doctor_checks import DoctorCheckSuite
@@ -20,6 +24,18 @@ _PROVIDER_META: dict[str, tuple[str, str]] = {
 _LEVEL_ORDER = {"error": 0, "warning": 1, "info": 2}
 
 
+def executable_check() -> dict[str, str | None]:
+    """Compare the launcher on PATH with the running Python environment."""
+    resolved = shutil.which("ofclient")
+    python = Path(sys.executable).absolute()
+    launcher = python.with_name("ofclient.exe" if sys.platform == "win32" else "ofclient")
+    invocation = shlex.join([str(python), "-m", "onefinance.cli"])
+    status = "missing" if not resolved else "shadowed"
+    if resolved and Path(resolved).resolve() == launcher.resolve():
+        status = "ok"
+    return {"status": status, "resolved": resolved, "invocation": invocation}
+
+
 def run_doctor(
     config: OneFinanceConfig,
     provider_map: dict[str, Any],
@@ -35,10 +51,22 @@ def run_doctor(
         config_path=config_path,
     ).run()
 
+    executable = executable_check()
+    if executable["status"] != "ok":
+        findings.append(
+            {
+                "check": "executable_path",
+                "level": "warning",
+                "message": f"ofclient is {executable['status']} on PATH.",
+                "suggestion": f"Use {executable['invocation']} in cron.",
+            }
+        )
+
     counts = {
         level: sum(finding["level"] == level for finding in findings) for level in _LEVEL_ORDER
     }
     return {
+        "executable": executable,
         "healthy": counts["error"] == 0,
         "summary": {
             "errors": counts["error"],

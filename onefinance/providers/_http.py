@@ -66,7 +66,7 @@ class HttpProviderMixin:
                 resp = self._client.request(method, url, params=params, headers=headers)
         except httpx.HTTPError as exc:
             raise ProviderError(
-                code="NETWORK_ERROR",
+                code="TIMEOUT" if isinstance(exc, httpx.TimeoutException) else "NETWORK_ERROR",
                 message=f"{self.name} request failed: {exc}",
                 provider=self.name,
                 retry_safe=True,

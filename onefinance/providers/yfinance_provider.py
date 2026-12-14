@@ -20,7 +20,8 @@ import pandas as pd  # type: ignore[import-untyped]
 import yfinance as yf  # type: ignore[import-untyped]
 from yfinance.const import EQUITY_SCREENER_EQ_MAP  # type: ignore[import-untyped]
 
-from onefinance.core.errors import NotSupportedError, ProviderError
+from onefinance.cache.manager import _has_trading_days_in_gap
+from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
 from onefinance.core.models import (
     AnalystData,
     BalanceSheet,
@@ -43,6 +44,7 @@ from onefinance.core.models import (
     SectorInfo,
     ShortInterest,
 )
+from onefinance.core.quality import normalize_ratios
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
@@ -59,13 +61,24 @@ logger = logging.getLogger(__name__)
 _SOURCE = "yfinance"
 
 
-def _df_get(df: Any, key: str, col: Any) -> float:
-    """Return float from yfinance financial DataFrame cell, 0.0 if missing/NaN."""
-    try:
-        val = df.at[key, col]
-        return float(val) if pd.notna(val) else 0.0
-    except (KeyError, TypeError, ValueError):
-        return 0.0
+def _yahoo_error(exc: Exception, operation: str) -> ProviderError:
+    message = str(exc).lower()
+    if (
+        type(exc).__name__ == "YFRateLimitError"
+        or "429" in message
+        or "too many requests" in message
+    ):
+        return RateLimitError(
+            _SOURCE, f"Yahoo rate limit during {operation}", retry_after_seconds=300
+        )
+    code = "NETWORK_ERROR"
+    if "currently down" in message:
+        code = "PROVIDER_DOWN"
+    elif isinstance(exc, TimeoutError) or "timeout" in message or "timed out" in message:
+        code = "TIMEOUT"
+    return ProviderError(
+        code, f"yfinance {operation} failed: {exc}", provider=_SOURCE, retry_safe=True
+    )
 
 
 def _market_time(info: dict[str, Any], fallback: datetime) -> datetime:
@@ -88,11 +101,11 @@ def _market_time(info: dict[str, Any], fallback: datetime) -> datetime:
     return fallback
 
 
-def _df_get_opt(df: Any, key: str, col: Any) -> float | None:
+def _df_get(df: Any, key: str, col: Any) -> float | None:
     """Return optional float from yfinance financial DataFrame cell."""
     try:
         val = df.at[key, col]
-        return float(val) if pd.notna(val) else None
+        return _safe_float(val) if pd.notna(val) else None
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -251,18 +264,33 @@ class YFinanceProvider(BaseProvider):
                 end=(end + timedelta(days=1)).isoformat(),
                 interval=interval,
                 auto_adjust=False,
+                # The per-call switch avoids changing yfinance's global debug
+                # settings for unrelated threads. See the pinned 1.7 transport test.
+                raise_errors=True,
+                keepna=True,
                 timeout=self.timeout,
             )
         except Exception as exc:
-            raise ProviderError(
-                code="NETWORK_ERROR",
-                message=f"yfinance failed for {symbol}: {exc}",
-                provider=self.name,
-                retry_safe=True,
-            ) from exc
+            if type(exc).__name__ not in {"YFPricesMissingError", "YFTzMissingError"}:
+                raise _yahoo_error(exc, f"price history for {sym}") from exc
+            if type(exc).__name__ == "YFTzMissingError":
+                raise ProviderError(
+                    "DATA_NOT_FOUND",
+                    f"Missing timezone for {sym}",
+                    provider=self.name,
+                    retry_safe=True,
+                ) from exc
+            df = None
 
         if df is None or df.empty:
-            return []
+            if not _has_trading_days_in_gap(start - timedelta(days=1), end):
+                return []
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No Yahoo price data for {sym} in {start}..{end}",
+                provider=self.name,
+                retry_safe=True,
+            )
 
         bars: list[PriceBar] = []
         for idx, row in df.iterrows():
@@ -277,6 +305,8 @@ class YFinanceProvider(BaseProvider):
                         symbol=sym,
                         date=bar_date,
                         timestamp=bar_ts,
+                        split_ratio=_safe_float(row.get("Stock Splits")),
+                        split_adjusted=True,
                         open=float(row["Open"]),
                         high=float(row["High"]),
                         low=float(row["Low"]),
@@ -290,13 +320,12 @@ class YFinanceProvider(BaseProvider):
                     )
                 )
             except Exception as exc:
-                logger.warning(
-                    "Skipping bar for %s on %s: %s",
-                    symbol,
-                    idx,
-                    exc,
-                )
-                continue
+                raise ProviderError(
+                    "INVALID_PRICE_BAR",
+                    f"Invalid OHLCV for {sym} on {idx}",
+                    provider=self.name,
+                    retry_safe=True,
+                ) from exc
 
         return bars
 
@@ -315,22 +344,29 @@ class YFinanceProvider(BaseProvider):
         try:
             info = ticker.info or {}
         except Exception as exc:
-            raise ProviderError(
-                code="NETWORK_ERROR",
-                message=f"yfinance quote failed for {symbol}: {exc}",
-                provider=self.name,
-                retry_safe=True,
-            ) from exc
+            raise _yahoo_error(exc, f"quote for {sym}") from exc
 
         if not info or info.get("quoteType") is None:
+            # Some 404s become a PEG-only stub. Confirm the miss independently.
+            try:
+                search = yf.Search(_yf_symbol(sym), news_count=0, timeout=self.timeout)
+            except Exception as exc:
+                raise _yahoo_error(exc, f"symbol lookup for {sym}") from exc
+            confirmed = search.response.get("quotes") == [] and "error" not in search.response
             raise ProviderError(
-                code="SYMBOL_NOT_FOUND",
-                message=f"No quote found for symbol '{symbol}' via yfinance",
+                "SYMBOL_NOT_FOUND" if confirmed else "DATA_NOT_FOUND",
+                f"No quote found for symbol '{symbol}' via yfinance",
                 provider=self.name,
-                retry_safe=False,
+                retry_safe=not confirmed,
             )
 
-        price = float(info.get("currentPrice") or info.get("regularMarketPrice") or 0.0)
+        price = _safe_float(info.get("currentPrice"))
+        if price is None:
+            price = _safe_float(info.get("regularMarketPrice"))
+        if price is None:
+            raise ProviderError(
+                "DATA_NOT_FOUND", f"No price for {sym}", provider=self.name, retry_safe=True
+            )
         prev_close = _safe_float(
             info.get("previousClose") or info.get("regularMarketPreviousClose")
         )
@@ -414,15 +450,41 @@ class YFinanceProvider(BaseProvider):
         sym = normalize_symbol(symbol)
         ticker = yf.Ticker(sym)
 
+        search_fallback = False
+        error: ProviderError | None = None
         try:
             raw_news = ticker.news or []
         except Exception as exc:
-            raise ProviderError(
-                code="NETWORK_ERROR",
-                message=f"yfinance news failed for {symbol}: {exc}",
-                provider=self.name,
-                retry_safe=True,
-            ) from exc
+            error = _yahoo_error(exc, f"news for {sym}")
+            if error.code != "PROVIDER_DOWN":
+                raise error from exc
+            raw_news = []
+        if not raw_news:
+            # Yahoo's search feed is independent of the ticker news endpoint.
+            # Search can be fuzzy, so require an exact related ticker.
+            try:
+                items = yf.Search(sym, max_results=0, news_count=limit, timeout=self.timeout).news
+            except Exception as search_error:
+                raise _yahoo_error(search_error, f"news search for {sym}") from search_error
+            raw_news = [
+                item
+                for item in items
+                if isinstance(item, dict)
+                and isinstance(item.get("relatedTickers"), list)
+                and sym in item["relatedTickers"]
+            ]
+            if not raw_news:
+                if error is not None:
+                    raise error
+                # yfinance can turn malformed JSON into an empty list. This is
+                # inconclusive and must not overwrite the last known good feed.
+                raise ProviderError(
+                    "DATA_NOT_FOUND",
+                    f"No Yahoo news for {sym}",
+                    provider=self.name,
+                    retry_safe=True,
+                )
+            search_fallback = True
 
         articles = []
         for n in raw_news[:limit]:
@@ -433,7 +495,7 @@ class YFinanceProvider(BaseProvider):
                 title = c.get("title", "").strip()
                 if not title:
                     continue
-                summary = c.get("summary") or c.get("description") or n.get("relatedTickers")
+                summary = c.get("summary") or c.get("description")
                 link = (
                     (c.get("canonicalUrl") or {}).get("url")
                     or (c.get("clickThroughUrl") or {}).get("url")
@@ -453,6 +515,7 @@ class YFinanceProvider(BaseProvider):
                         link=link,
                         published_at=published_at,
                         summary=summary,
+                        via_search=search_fallback,
                         source=_SOURCE,
                         fetched_at=now,
                     )
@@ -463,10 +526,10 @@ class YFinanceProvider(BaseProvider):
 
         if not articles and raw_news:
             raise ProviderError(
-                code="DATA_NOT_FOUND",
+                code="INVALID_RESPONSE",
                 message=(
                     f"yfinance returned {len(raw_news)} news items for {symbol} "
-                    "but all had empty titles"
+                    "but none could be parsed"
                 ),
                 provider=self.name,
                 retry_safe=True,
@@ -838,11 +901,15 @@ class YFinanceProvider(BaseProvider):
                             currency=currency,
                             source=_SOURCE,
                             fetched_at=now,
-                            ebitda=_df_get_opt(df, "EBITDA", col),
-                            research_and_development=_df_get_opt(
-                                df, "Research And Development", col
+                            ebitda=_df_get(df, "EBITDA", col),
+                            research_and_development=_df_get(df, "Research And Development", col),
+                            sga_expenses=_df_get(
+                                df,
+                                "Selling General And Administration"
+                                if "Selling General And Administration" in df.index
+                                else "Selling General Administrative",
+                                col,
                             ),
-                            sga_expenses=_df_get_opt(df, "Selling General Administrative", col),
                         )
                     )
                 elif statement == "balance":
@@ -861,12 +928,12 @@ class YFinanceProvider(BaseProvider):
                             currency=currency,
                             source=_SOURCE,
                             fetched_at=now,
-                            short_term_investments=_df_get_opt(df, "Short Term Investments", col),
-                            total_current_assets=_df_get_opt(df, "Current Assets", col),
-                            total_current_liabilities=_df_get_opt(df, "Current Liabilities", col),
-                            net_debt=_df_get_opt(df, "Net Debt", col),
-                            goodwill=_df_get_opt(df, "Goodwill", col),
-                            inventory=_df_get_opt(df, "Inventory", col),
+                            short_term_investments=_df_get(df, "Short Term Investments", col),
+                            total_current_assets=_df_get(df, "Current Assets", col),
+                            total_current_liabilities=_df_get(df, "Current Liabilities", col),
+                            net_debt=_df_get(df, "Net Debt", col),
+                            goodwill=_df_get(df, "Goodwill", col),
+                            inventory=_df_get(df, "Inventory", col),
                         )
                     )
                 else:
@@ -882,7 +949,7 @@ class YFinanceProvider(BaseProvider):
                             currency=currency,
                             source=_SOURCE,
                             fetched_at=now,
-                            depreciation_and_amortization=_df_get_opt(
+                            depreciation_and_amortization=_df_get(
                                 df, "Depreciation And Amortization", col
                             ),
                         )
@@ -930,23 +997,7 @@ class YFinanceProvider(BaseProvider):
                 symbol=sym,
                 period="TTM",
                 fiscal_date=now.date(),
-                pe_ratio=_safe_float(info.get("trailingPE")),
-                pb_ratio=_safe_float(info.get("priceToBook")),
-                ps_ratio=_safe_float(info.get("priceToSalesTrailing12Months")),
-                debt_to_equity=_safe_float(info.get("debtToEquity")),
-                current_ratio=_safe_float(info.get("currentRatio")),
-                return_on_equity=_safe_float(info.get("returnOnEquity")),
-                return_on_assets=_safe_float(info.get("returnOnAssets")),
-                gross_margin=_safe_float(info.get("grossMargins")),
-                operating_margin=_safe_float(info.get("operatingMargins")),
-                net_margin=_safe_float(info.get("profitMargins")),
-                dividend_yield=_safe_float(info.get("dividendYield")),
-                enterprise_value=_safe_float(info.get("enterpriseValue")),
-                ev_to_ebitda=_safe_float(info.get("enterpriseToEbitda")),
-                ev_to_sales=_safe_float(info.get("enterpriseToRevenue")),
-                book_value_per_share=_safe_float(info.get("bookValue")),
-                revenue_per_share=_safe_float(info.get("revenuePerShare")),
-                quick_ratio=_safe_float(info.get("quickRatio")),
+                **normalize_ratios(_SOURCE, info),
                 source=_SOURCE,
                 fetched_at=now,
             )

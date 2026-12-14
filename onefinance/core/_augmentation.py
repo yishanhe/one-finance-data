@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Any, TypeVar, cast
 
@@ -12,7 +13,7 @@ from onefinance._clock import get_clock
 from onefinance.audit._recorder import AuditContext, AuditRecorder
 from onefinance.core._router_state import ProviderState, RouterCache, cache_not_supported
 from onefinance.core.config import AugmentConfig
-from onefinance.core.errors import NotSupportedError
+from onefinance.core.errors import FinanceError, NotSupportedError
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
@@ -63,12 +64,14 @@ class ResultAugmenter:
         self,
         config: AugmentConfig,
         cache: RouterCache | None,
-        states: Mapping[tuple[str, str], ProviderState],
+        state_for: Callable[[str, str], ProviderState],
+        update_health: Callable[[ProviderState, str, int | None, FinanceError | None], None],
         audit: AuditRecorder,
     ) -> None:
         self._config = config
         self._cache = cache
-        self._states = states
+        self._state_for = state_for
+        self._update_health = update_health
         self._audit = audit
 
     def fields_for(self, endpoint: str) -> list[str]:
@@ -323,7 +326,9 @@ class ResultAugmenter:
             finally:
                 done.set()
 
-        threading.Thread(target=worker, name=thread_name, daemon=True).start()
+        threading.Thread(
+            target=copy_context().run, args=(worker,), name=thread_name, daemon=True
+        ).start()
         return holder, done
 
     def _call_filler(
@@ -336,8 +341,20 @@ class ResultAugmenter:
     ) -> T | None:
         started = get_clock().perf_counter()
         error: Exception | None = None
+        state = self._state_for(provider.name, context.endpoint)
+        revision = state.revision
+        if not state.is_available:
+            self._audit.record_skipped(
+                context=context,
+                provider=provider.name,
+                tier_position=tier_position,
+                tier_total=tier_total,
+                reason="cooldown before enrichment",
+            )
+            return None
         try:
             result = fetch_fn(provider)
+            self._update_health(state, context.endpoint, revision, None)
             if self._cache is not None:
                 self._cache.mark_endpoint_ok(provider.name, context.endpoint)
             self._cache_result(context, result)
@@ -348,6 +365,8 @@ class ResultAugmenter:
                 cache_not_supported(
                     self._cache, provider.name, context.endpoint, context.symbol, exc
                 )
+            elif isinstance(exc, FinanceError):
+                self._update_health(state, context.endpoint, revision, exc)
             logger.debug("Augment provider %s failed", provider.name, exc_info=True)
             return None
         finally:
@@ -368,8 +387,8 @@ class ResultAugmenter:
         known_missing = provider.KNOWN_MISSING_FIELDS.get(context.endpoint, frozenset())
         if all(field in known_missing for field in missing):
             return False
-        state = self._states.get((provider.name, context.endpoint))
-        if state and not state.is_available:
+        state = self._state_for(provider.name, context.endpoint)
+        if not state.is_available:
             return False
         return self._cache is None or not (
             self._cache.get_negative_global(provider.name, context.endpoint)

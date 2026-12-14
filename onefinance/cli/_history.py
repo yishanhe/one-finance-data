@@ -1,0 +1,139 @@
+"""Shared single and bounded multi-symbol modes for price and indicators."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any, Literal
+
+from onefinance.audit._capture import capture_cache_activity
+from onefinance.cache.keys import make_key
+from onefinance.cache.manager import CacheManager, price_bar_is_settled
+from onefinance.cli.format import make_batch_error, make_dry_run_envelope, make_envelope
+from onefinance.core._symbols import normalize_symbol
+from onefinance.core.client import OneFinanceClient
+from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.models import PriceBar
+from onefinance.core.router import respect_cooldowns
+from onefinance.indicators.core import price_metadata
+
+
+def history_response(
+    client: OneFinanceClient,
+    command: Literal["price", "indicators"],
+    symbol: str,
+    start: date,
+    end: date,
+    *,
+    no_cache: bool,
+    provider: str | None,
+    ttl: int | None,
+    max_workers: int,
+    dry_run: bool,
+    adjusted: bool = False,
+    with_quote: bool = True,
+) -> dict[str, Any]:
+    """Run each distinct ticker once, preserving first-seen order and partial results."""
+    batch = "," in symbol
+    symbols = list(dict.fromkeys(part.strip().upper() for part in symbol.split(",")))
+    if dry_run:
+        plans = []
+        for sym in symbols:
+            normalize_symbol(sym)
+            scope = CacheManager.price_scope("1d", client.cache.price_splits(sym, persist=False))
+            key = make_key("price_history", symbol=sym, start=start, end=end, interval=scope)
+            bars = None if no_cache else client.cache.get(key)
+            if bars is None and not no_cache:
+                bars = client.cache.find_covering_price_range(sym, scope, start, end)
+            need_quote = (
+                command == "indicators"
+                and with_quote
+                and (
+                    not isinstance(bars, list)
+                    or any(isinstance(b, PriceBar) and price_bar_is_settled(b) for b in bars)
+                )
+            )
+            quote_miss = need_quote and (
+                no_cache
+                or (
+                    client.cache.get(make_key("quote", symbol=sym)) is None
+                    and client._compatible_quote(sym, True) is None
+                )
+            )
+            hit = bars is not None and not quote_miss
+            plans.append(
+                {
+                    "symbol": sym,
+                    "cache_key": key,
+                    "cache_hit_predicted": hit,
+                    "would_fetch": not hit,
+                    "would_fetch_history": bars is None,
+                    "would_fetch_quote": quote_miss,
+                }
+            )
+        return make_dry_run_envelope(command, {"symbols": plans} if batch else plans[0])
+
+    def fetch(sym: str) -> tuple[Any, dict[str, Any]]:
+        sym = normalize_symbol(sym)
+        if command == "price":
+            bars = client.get_price_history(
+                sym, start=start, end=end, no_cache=no_cache, provider=provider, ttl=ttl
+            )
+            if batch and not bars:
+                raise FinanceError("DATA_NOT_FOUND", f"No price bars for {sym} in this window")
+            rows = [bar.model_dump(mode="json") for bar in bars]
+            if adjusted:
+                for row in rows:
+                    row["close"] = row["adj_close"]
+            return rows, {"rows": len(rows), **price_metadata(bars, adjusted=adjusted)}
+        try:
+            ind = client.get_indicators(
+                sym,
+                start=start,
+                end=end,
+                no_cache=no_cache,
+                provider=provider,
+                ttl=ttl,
+                with_quote=with_quote,
+            )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        return {"symbol": sym, **ind.model_dump(mode="json")}, ind.price_metadata
+
+    if not batch:
+        data, metadata = fetch(symbols[0])
+        return make_envelope(command, data, metadata)
+
+    def one(sym: str) -> dict[str, Any]:
+        with respect_cooldowns(), capture_cache_activity() as activity:
+            try:
+                result, meta = fetch(sym)
+            except FinanceError as exc:
+                return {
+                    "symbol": sym,
+                    "status": "error",
+                    "data": None,
+                    "error": exc.to_dict(),
+                    "metadata": activity.metadata,
+                }
+            return {
+                "symbol": sym,
+                "status": "success",
+                "data": result,
+                "error": None,
+                "metadata": {**activity.metadata, **meta},
+            }
+
+    results = client.batch(one, symbols, max_workers=max_workers)
+    ordered = [results[sym] for sym in symbols]
+    failed = sum(row["status"] == "error" for row in ordered)
+    summary = {
+        "rows": len(ordered),
+        "failed": failed,
+        "all_failed": failed == len(ordered),
+        "provider_calls": sum(row["metadata"]["provider_calls"] for row in ordered),
+        "cache_hits": sum(row["metadata"]["cache_hit"] for row in ordered),
+    }
+    if failed == len(ordered):
+        errors = {row["symbol"]: row["error"] for row in ordered}
+        return make_batch_error(command, errors, summary)
+    return make_envelope(command, ordered, summary)

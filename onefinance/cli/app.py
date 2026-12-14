@@ -12,11 +12,13 @@ from typing import Any
 
 import typer
 
-from onefinance.audit._capture import capture_cache_activity
+from onefinance.audit._capture import capture_cache_activity, current_metadata
 from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
+from onefinance.cli._history import history_response as _history_response
 from onefinance.cli.format import (
+    make_batch_error,
     make_dry_run_envelope,
     make_envelope,
     make_error_envelope,
@@ -34,6 +36,7 @@ from onefinance.core.errors import (
     NotSupportedError,
     RateLimitError,
 )
+from onefinance.core.quality import ratio_metadata, statement_quality
 
 BANNER = r"""[bold cyan]
                  ╔═╗╔╗╔╔═╗                    
@@ -48,6 +51,7 @@ BANNER = r"""[bold cyan]
 
 def _banner_callback(ctx: typer.Context) -> None:
     """Print ASCII banner when no subcommand is given or --help is used."""
+    ctx.with_resource(capture_cache_activity())
     if ctx.invoked_subcommand is None:
         from rich.console import Console
 
@@ -186,9 +190,21 @@ def _price_age_seconds(quote_timestamp: datetime) -> float:
     return round((datetime.now(UTC) - quote_timestamp).total_seconds(), 1)
 
 
-def _dry_run_response(command: str, cache_key: str, client: OneFinanceClient) -> None:
+def _dry_run_response(
+    command: str,
+    cache_key: str,
+    client: OneFinanceClient,
+    *,
+    no_cache: bool,
+    quote_symbol: str | None = None,
+    enrich: bool = False,
+) -> None:
     """Print dry-run envelope and return."""
-    cached = client.cache.get(cache_key)
+    cached = None
+    if not no_cache and not _env_bool("OFCLIENT_NO_CACHE"):
+        cached = client.cache.get(cache_key)
+        if cached is None and quote_symbol:
+            cached = client._compatible_quote(quote_symbol, enrich)
     print_json(
         make_dry_run_envelope(
             command,
@@ -208,7 +224,8 @@ def _dry_run_response(command: str, cache_key: str, client: OneFinanceClient) ->
 
 @app.command()
 def price(
-    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    symbol: str = typer.Argument(..., help="Ticker or comma-separated tickers, e.g. NVDA,AMD"),
+    max_workers: int = typer.Option(2, "--max-workers", min=1, max=8, help="Batch concurrency."),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     range_: str | None = typer.Option(None, "--range", help="Shorthand range: 1m|3m|6m|1y|2y|5y"),
@@ -247,41 +264,27 @@ def price(
     except (InvalidArgumentError, ValueError) as exc:
         _error_exit("price", InvalidArgumentError(str(exc)))
 
-    if effective_dry_run:
-        from onefinance.cache.keys import make_key
-
-        client = _make_client(config)
-        key = make_key("price_history", symbol=symbol.upper(), start=s, end=e, interval="1d")
-        _dry_run_response("price", key, client)
-        return
-
     try:
-        client = _make_client(config)
-        with capture_cache_activity() as activity:
-            bars = client.get_price_history(
-                symbol,
-                start=s,
-                end=e,
-                no_cache=effective_no_cache,
-                provider=provider,
-                ttl=ttl,
-            )
-        data = [b.model_dump(mode="json") for b in bars]
-        if adjusted:
-            for row in data:
-                row["close"] = row["adj_close"]
-        source = bars[0].source if bars else "none"
-        envelope = make_envelope(
+        response = _history_response(
+            _make_client(config),
             "price",
-            data,
-            {
-                "source": source,
-                **activity.metadata,
-                "rows": len(data),
-                "adjusted": adjusted,
-            },
+            symbol,
+            s,
+            e,
+            no_cache=effective_no_cache,
+            provider=provider,
+            ttl=ttl,
+            max_workers=max_workers,
+            dry_run=effective_dry_run,
+            adjusted=adjusted,
         )
-        _emit(envelope, fmt)
+        if response["status"] == "error":
+            print_json(response)
+            raise typer.Exit(2)
+        if effective_dry_run:
+            print_json(response)
+        else:
+            _emit(response, fmt)
     except FinanceError as exc:
         _error_exit("price", exc)
 
@@ -342,18 +345,20 @@ def quote(
             "quote",
             make_key("quote" if enrich else "quote_unenriched", symbol=symbol.upper()),
             client,
+            no_cache=no_cache,
+            quote_symbol=symbol.upper(),
+            enrich=enrich,
         )
         return
 
     try:
         client = _make_client(config)
-        with capture_cache_activity() as activity:
-            q = client.get_quote(
-                symbol,
-                no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
-                provider=provider,
-                enrich=enrich,
-            )
+        q = client.get_quote(
+            symbol,
+            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            provider=provider,
+            enrich=enrich,
+        )
         data = q.model_dump(mode="json")
         data["price_age_seconds"] = _price_age_seconds(q.timestamp)
         envelope = make_envelope(
@@ -361,8 +366,8 @@ def quote(
             data,
             {
                 "source": q.source,
-                **activity.metadata,
                 "enriched": enrich,
+                "volume_status": "reported" if q.volume else "zero_or_unavailable",
                 "rows": 1,
             },
         )
@@ -411,7 +416,12 @@ def quotes(
         client = _make_client(config)
         for sym in symbols:
             _dry_run_response(
-                "quotes", make_key("quote" if enrich else "quote_unenriched", symbol=sym), client
+                "quotes",
+                make_key("quote" if enrich else "quote_unenriched", symbol=sym),
+                client,
+                no_cache=no_cache,
+                quote_symbol=sym,
+                enrich=enrich,
             )
         return
 
@@ -426,23 +436,36 @@ def quotes(
 
         valid_data = []
         errors = {}
+        details = {}
         for sym, res in zip(symbols, results):
             if isinstance(res, FinanceError):
                 errors[sym] = res.message
+                details[sym] = res.to_dict()
             else:
                 item = res.model_dump(mode="json")
                 item["price_age_seconds"] = _price_age_seconds(res.timestamp)
                 valid_data.append(item)
 
         if not valid_data and errors:
-            # If everything failed, raise the first error to exit properly
-            _error_exit("quotes", next(r for r in results if isinstance(r, FinanceError)))
+            first = next(r for r in results if isinstance(r, FinanceError))
+            if len(details) == 1:
+                _error_exit("quotes", first)
+            summary = current_metadata()
+            envelope = make_batch_error("quotes", details, summary)
+            if all(error == first.to_dict() for error in details.values()):
+                envelope["error"].update(first.to_dict())
+            print_json(envelope)
+            raise typer.Exit(2)
 
         envelope = make_envelope(
             "quotes",
             valid_data,
             {
                 "rows": len(valid_data),
+                "error_details": details,
+                "zero_or_unavailable_volume": [
+                    row["symbol"] for row in valid_data if not row["volume"]
+                ],
                 "errors": errors if errors else None,
             },
         )
@@ -509,8 +532,14 @@ def financials(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("financials", symbol=symbol.upper(), statement=statement, period=period)
-        _dry_run_response("financials", key, client)
+        key = make_key(
+            "financials",
+            symbol=symbol.upper(),
+            statement=statement,
+            period=period,
+            date=date.today(),
+        )
+        _dry_run_response("financials", key, client, no_cache=no_cache)
         return
 
     try:
@@ -526,7 +555,14 @@ def financials(
             results = results[:limit]
         data = [r.model_dump(mode="json") for r in results]
         source = results[0].source if results else "none"
-        _emit(make_envelope("financials", data, {"source": source, "rows": len(data)}), fmt)
+        _emit(
+            make_envelope(
+                "financials",
+                data,
+                {"source": source, "rows": len(data), **statement_quality(results)},
+            ),
+            fmt,
+        )
     except FinanceError as exc:
         _error_exit("financials", exc)
 
@@ -568,7 +604,9 @@ def info(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        _dry_run_response("info", make_key("info", symbol=symbol.upper()), client)
+        _dry_run_response(
+            "info", make_key("info", symbol=symbol.upper()), client, no_cache=no_cache
+        )
         return
 
     try:
@@ -619,7 +657,9 @@ def infos(
 
         client = _make_client(config)
         for sym in symbols:
-            _dry_run_response("infos", make_key("info", symbol=sym.upper()), client)
+            _dry_run_response(
+                "infos", make_key("info", symbol=sym.upper()), client, no_cache=no_cache
+            )
         return
 
     try:
@@ -694,7 +734,7 @@ def insiders(
 
         client = _make_client(config)
         key = make_key("insider_trades", symbol=symbol.upper(), since=since_d)
-        _dry_run_response("insiders", key, client)
+        _dry_run_response("insiders", key, client, no_cache=no_cache)
         return
 
     try:
@@ -751,8 +791,8 @@ def ratios(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("ratios", symbol=symbol.upper(), period=period, fresh=fresh)
-        _dry_run_response("ratios", key, client)
+        key = make_key("ratios", symbol=symbol.upper(), period=period, date=date.today())
+        _dry_run_response("ratios", key, client, no_cache=no_cache)
         return
 
     try:
@@ -766,7 +806,19 @@ def ratios(
         )
         data = [r.model_dump(mode="json") for r in results]
         source = results[0].source if results else "none"
-        _emit(make_envelope("ratios", data, {"source": source, "rows": len(data)}), fmt)
+        _emit(
+            make_envelope(
+                "ratios",
+                data,
+                {
+                    "source": source,
+                    "rows": len(data),
+                    "requested_period": period,
+                    **ratio_metadata(results),
+                },
+            ),
+            fmt,
+        )
     except FinanceError as exc:
         _error_exit("ratios", exc)
 
@@ -809,7 +861,7 @@ def earnings(
 
         client = _make_client(config)
         key = make_key("earnings", symbol=symbol.upper(), fresh=fresh)
-        _dry_run_response("earnings", key, client)
+        _dry_run_response("earnings", key, client, no_cache=no_cache)
         return
 
     try:
@@ -834,7 +886,8 @@ def earnings(
 
 @app.command()
 def indicators(
-    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    symbol: str = typer.Argument(..., help="Ticker or comma-separated tickers, e.g. NVDA,AMD"),
+    max_workers: int = typer.Option(2, "--max-workers", min=1, max=8, help="Batch concurrency."),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     range_: str | None = typer.Option(
@@ -946,49 +999,27 @@ def indicators(
     except (InvalidArgumentError, ValueError) as exc:
         _error_exit("indicators", InvalidArgumentError(str(exc)))
 
-    if effective_dry_run:
-        from onefinance.cache.keys import make_key
-
-        client = _make_client(config)
-        key = make_key("price_history", symbol=symbol.upper(), start=s, end=e, interval="1d")
-        _dry_run_response("indicators", key, client)
-        return
-
     try:
-        client = _make_client(config)
-        with capture_cache_activity() as activity:
-            ind = client.get_indicators(
-                symbol,
-                start=s,
-                end=e,
-                no_cache=effective_no_cache,
-                provider=provider,
-                ttl=ttl,
-                with_quote=not no_quote,
-            )
-        bars = client.get_price_history(
-            symbol,
-            start=s,
-            end=e,
-            no_cache=False,
-            provider=provider,
-        )
-        data = {
-            "symbol": symbol.upper(),
-            **ind.model_dump(mode="json"),
-        }
-        envelope = make_envelope(
+        response = _history_response(
+            _make_client(config),
             "indicators",
-            data,
-            {
-                "source": bars[0].source if bars else "none",
-                **activity.metadata,
-                "bars": len(bars),
-            },
+            symbol,
+            s,
+            e,
+            no_cache=effective_no_cache,
+            provider=provider,
+            ttl=ttl,
+            max_workers=max_workers,
+            dry_run=effective_dry_run,
+            with_quote=not no_quote,
         )
-        _emit(envelope, fmt)
-    except ValueError as exc:
-        _error_exit("indicators", InvalidArgumentError(str(exc)))
+        if response["status"] == "error":
+            print_json(response)
+            raise typer.Exit(2)
+        if effective_dry_run:
+            print_json(response)
+        else:
+            _emit(response, fmt)
     except FinanceError as exc:
         _error_exit("indicators", exc)
 
@@ -1012,21 +1043,29 @@ def news(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch recent news articles."""
+    """Fetch recent news articles, with Yahoo Search fallback on ticker feed outages."""
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("news", symbol=symbol.upper(), limit=limit)
-        _dry_run_response("news", key, client)
+        key = make_key("news", symbol=symbol.upper())
+        _dry_run_response("news", key, client, no_cache=no_cache)
         return
 
     try:
         client = _make_client(config)
-        results = client.get_news(symbol, limit=limit, no_cache=no_cache, provider=provider)
+        results = client.get_news(
+            symbol,
+            limit=limit,
+            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            provider=provider,
+        )
         data = [r.model_dump(mode="json") for r in results]
         source = results[0].source if results else "none"
-        _emit(make_envelope("news", data, {"source": source, "rows": len(data)}), fmt)
+        metadata = {"source": source, "rows": len(data)}
+        if any(r.via_search for r in results):
+            metadata.update({"news_route": "yahoo_search", "fallback_used": True})
+        _emit(make_envelope("news", data, metadata), fmt)
     except FinanceError as exc:
         _error_exit("news", exc)
 
@@ -1050,7 +1089,7 @@ def actions(
 
         client = _make_client(config)
         key = make_key("corporate_actions", symbol=symbol.upper())
-        _dry_run_response("actions", key, client)
+        _dry_run_response("actions", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1082,7 +1121,7 @@ def holders(
 
         client = _make_client(config)
         key = make_key("institutional_holders", symbol=symbol.upper())
-        _dry_run_response("holders", key, client)
+        _dry_run_response("holders", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1136,7 +1175,7 @@ def options(
         client = _make_client(config)
         if not expiration:
             key = make_key("options_expirations", symbol=symbol.upper())
-            _dry_run_response("options", key, client)
+            _dry_run_response("options", key, client, no_cache=no_cache)
         else:
             try:
                 exp_d = date.fromisoformat(expiration)
@@ -1146,7 +1185,7 @@ def options(
                     InvalidArgumentError(f"Invalid expiration date: {expiration}. Use YYYY-MM-DD."),
                 )
             key = make_key("option_chain", symbol=symbol.upper(), expiration=exp_d)
-            _dry_run_response("options", key, client)
+            _dry_run_response("options", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1485,7 +1524,7 @@ def screen(
 
         client = _make_client(config)
         key = make_key("screen_stocks", query=query)
-        _dry_run_response("screen", key, client)
+        _dry_run_response("screen", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1517,7 +1556,7 @@ def sector(
 
         client = _make_client(config)
         key = make_key("sector_overview", sector=name.lower())
-        _dry_run_response("sector", key, client)
+        _dry_run_response("sector", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1555,7 +1594,7 @@ def analyst(
 
         client = _make_client(config)
         key = make_key("analyst_data", symbol=symbol.upper())
-        _dry_run_response("analyst", key, client)
+        _dry_run_response("analyst", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1655,7 +1694,7 @@ def calendar(
     if effective_dry_run:
         client = _make_client(config)
         key = make_key("earnings_calendar", start=start_d, end=end_d)
-        _dry_run_response("calendar", key, client)
+        _dry_run_response("calendar", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1730,7 +1769,7 @@ def macro(
     if effective_dry_run:
         client = _make_client(config)
         key = make_key("economic_calendar", start=start_d, end=end_d)
-        _dry_run_response("macro", key, client)
+        _dry_run_response("macro", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1793,7 +1832,7 @@ def treasury(
     if effective_dry_run:
         client = _make_client(config)
         key = make_key("treasury_rates", start=start_d, end=end_d)
-        _dry_run_response("treasury", key, client)
+        _dry_run_response("treasury", key, client, no_cache=no_cache)
         return
 
     try:
@@ -1894,7 +1933,7 @@ def estimates(
 
         client = _make_client(config)
         key = make_key("estimates", symbol=symbol.upper())
-        _dry_run_response("estimates", key, client)
+        _dry_run_response("estimates", key, client, no_cache=no_cache)
         return
 
     try:

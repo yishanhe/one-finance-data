@@ -127,23 +127,29 @@ class TestGetPriceHistory:
         assert bars[0].close == 1210.0
         assert bars[0].adj_close == 1080.0
 
-    def test_empty_dataframe_returns_empty_list(self, provider: YFinanceProvider) -> None:
+    def test_empty_dataframe_during_sessions_is_unavailable(
+        self, provider: YFinanceProvider
+    ) -> None:
         mock_ticker = MagicMock()
         mock_ticker.history.return_value = pd.DataFrame()
 
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            bars = provider.get_price_history("INVALID", date(2024, 1, 1), date(2024, 1, 2))
+            with pytest.raises(ProviderError) as error:
+                provider.get_price_history("INVALID", date(2024, 1, 1), date(2024, 1, 2))
+            assert error.value.code == "DATA_NOT_FOUND"
+            assert provider.get_price_history("AAPL", date(2024, 1, 6), date(2024, 1, 7)) == []
 
-        assert bars == []
-
-    def test_none_dataframe_returns_empty_list(self, provider: YFinanceProvider) -> None:
+    def test_none_dataframe_during_sessions_is_unavailable(
+        self, provider: YFinanceProvider
+    ) -> None:
         mock_ticker = MagicMock()
         mock_ticker.history.return_value = None
 
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            bars = provider.get_price_history("INVALID", date(2024, 1, 1), date(2024, 1, 2))
-
-        assert bars == []
+            with pytest.raises(ProviderError) as error:
+                provider.get_price_history("INVALID", date(2024, 1, 1), date(2024, 1, 2))
+            assert error.value.code == "DATA_NOT_FOUND"
+            assert provider.get_price_history("AAPL", date(2024, 1, 6), date(2024, 1, 7)) == []
 
     def test_network_error_raises_provider_error(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
@@ -344,7 +350,7 @@ class TestYFinanceCapabilities:
 
 
 class TestGetPriceHistoryBadBar:
-    def test_skips_bad_bar_continues(self, provider: YFinanceProvider) -> None:
+    def test_rejects_bad_bar_instead_of_hiding_gap(self, provider: YFinanceProvider) -> None:
         index = pd.DatetimeIndex([datetime(2024, 1, 2), datetime(2024, 1, 3)], name="Date")
         df = pd.DataFrame(
             {
@@ -359,9 +365,9 @@ class TestGetPriceHistoryBadBar:
         mock_ticker = MagicMock()
         mock_ticker.history.return_value = df
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            bars = provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 4))
-        assert len(bars) == 1
-        assert bars[0].close == 185.64
+            with pytest.raises(ProviderError) as err:
+                provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 4))
+        assert err.value.code == "INVALID_PRICE_BAR"
 
 
 # -----------------------------------------------------------------------
@@ -466,16 +472,20 @@ class TestGetQuote:
         mock_ticker = MagicMock()
         mock_ticker.info = {}
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            with pytest.raises(ProviderError) as exc_info:
-                provider.get_quote("INVALID")
+            with patch("onefinance.providers.yfinance_provider.yf.Search") as search:
+                search.return_value.response = {"quotes": []}
+                with pytest.raises(ProviderError) as exc_info:
+                    provider.get_quote("INVALID")
         assert exc_info.value.code == "SYMBOL_NOT_FOUND"
 
     def test_none_info_raises(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
         mock_ticker.info = None
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            with pytest.raises(ProviderError) as exc_info:
-                provider.get_quote("INVALID")
+            with patch("onefinance.providers.yfinance_provider.yf.Search") as search:
+                search.return_value.response = {"quotes": []}
+                with pytest.raises(ProviderError) as exc_info:
+                    provider.get_quote("INVALID")
         assert exc_info.value.code == "SYMBOL_NOT_FOUND"
 
     def test_network_error_raises(self, provider: YFinanceProvider) -> None:
@@ -520,12 +530,16 @@ class TestGetNews:
         assert articles[0].publisher == "Reuters"
         assert articles[0].source == "yfinance"
 
-    def test_empty_news_returns_empty(self, provider: YFinanceProvider) -> None:
-        mock_ticker = MagicMock()
-        mock_ticker.news = []
-        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            articles = provider.get_news("AAPL")
-        assert articles == []
+    def test_empty_news_is_inconclusive(self, provider: YFinanceProvider) -> None:
+        with (
+            patch("onefinance.providers.yfinance_provider.yf.Ticker") as ticker,
+            patch("onefinance.providers.yfinance_provider.yf.Search") as search,
+        ):
+            ticker.return_value.news = []
+            search.return_value.news = []
+            with pytest.raises(ProviderError) as exc:
+                provider.get_news("AAPL")
+            assert exc.value.code == "DATA_NOT_FOUND" and exc.value.retry_safe
 
     def test_limit_respected(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
@@ -1002,7 +1016,7 @@ class TestGetRatios:
         assert r.pe_ratio == pytest.approx(37.5)
         assert r.pb_ratio == pytest.approx(42.6)
         assert r.ps_ratio == pytest.approx(10.0)
-        assert r.debt_to_equity == pytest.approx(79.5)
+        assert r.debt_to_equity == pytest.approx(0.795)
         assert r.gross_margin == pytest.approx(0.479)
         assert r.ev_to_ebitda == pytest.approx(29.0)
         assert r.quick_ratio == pytest.approx(0.9)

@@ -42,12 +42,22 @@ Currency = Annotated[str, Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$
 # ---------------------------------------------------------------------------
 
 
+type SplitEvent = tuple[date, float]
+
+
 class PriceBar(FinanceModel):
     """Single OHLCV bar for a trading day (or intraday interval)."""
 
     symbol: Symbol
     date: date
     timestamp: datetime | None = Field(default=None, description="Exact time for intraday bars")
+    model_config = ConfigDict(allow_inf_nan=False)
+    # None means event coverage or adjustment basis is unavailable. Zero means no split.
+    split_ratio: Annotated[float, Field(ge=0)] | None = None
+    split_adjusted: bool | None = None
+    # Local events in a gap before this bar. Preserve the actual ex-date.
+    splits_before: tuple[SplitEvent, ...] = Field(default=(), exclude=True)
+    splits_after: tuple[SplitEvent, ...] = Field(default=(), exclude=True)
     open: Annotated[float, Field(ge=0)]
     high: Annotated[float, Field(ge=0)]
     low: Annotated[float, Field(ge=0)]
@@ -86,13 +96,13 @@ class IncomeStatement(FinanceModel):
     symbol: Symbol
     period: str  # "2024-Q3" or "2024-FY"
     fiscal_date: date
-    revenue: float
-    cost_of_revenue: float
-    gross_profit: float
-    operating_income: float
-    net_income: float
-    eps_basic: float
-    eps_diluted: float
+    revenue: float | None
+    cost_of_revenue: float | None
+    gross_profit: float | None
+    operating_income: float | None
+    net_income: float | None
+    eps_basic: float | None
+    eps_diluted: float | None
     currency: Currency
     source: str
     fetched_at: datetime
@@ -108,11 +118,11 @@ class BalanceSheet(FinanceModel):
     symbol: Symbol
     period: str
     fiscal_date: date
-    total_assets: float
-    total_liabilities: float
-    total_equity: float
-    cash_and_equivalents: float
-    total_debt: float
+    total_assets: float | None
+    total_liabilities: float | None
+    total_equity: float | None
+    cash_and_equivalents: float | None
+    total_debt: float | None
     currency: Currency
     source: str
     fetched_at: datetime
@@ -131,10 +141,10 @@ class CashFlow(FinanceModel):
     symbol: Symbol
     period: str
     fiscal_date: date
-    operating_cash_flow: float
-    capital_expenditure: float
-    free_cash_flow: float
-    dividends_paid: float
+    operating_cash_flow: float | None
+    capital_expenditure: float | None
+    free_cash_flow: float | None
+    dividends_paid: float | None
     currency: Currency
     source: str
     fetched_at: datetime
@@ -181,6 +191,7 @@ class FinancialRatios(FinanceModel):
     symbol: Symbol
     period: str
     fiscal_date: date
+    source_fields: dict[str, str] = Field(default_factory=dict)
     pe_ratio: float | None = None
     pb_ratio: float | None = None
     ps_ratio: float | None = None
@@ -287,6 +298,7 @@ class NewsArticle(FinanceModel):
     publisher: str
     link: str
     published_at: datetime
+    via_search: bool = False
     summary: str | None = None
     source: str
     fetched_at: datetime

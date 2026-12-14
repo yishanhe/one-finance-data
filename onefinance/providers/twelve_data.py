@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from onefinance.core.errors import ConfigError, ProviderError
+from onefinance.core.errors import ConfigError, FinanceError, ProviderError, RateLimitError
 from onefinance.core.models import (
     CompanyInfo,
     EarningsRecord,
@@ -33,7 +33,7 @@ from onefinance.providers._utils import (
     parse_iso_datetime_utc,
     utc_now,
 )
-from onefinance.providers.base import BaseProvider
+from onefinance.providers.base import BaseProvider, QuoteBatch
 
 logger = logging.getLogger(__name__)
 
@@ -201,30 +201,44 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
 
         data = self._get("quote", params={"symbol": sym})
 
-        if not data or not isinstance(data, dict) or not data.get("close"):
-            raise ProviderError(
-                code="SYMBOL_NOT_FOUND",
-                message=f"No quote found for '{symbol}' via Twelve Data",
-                provider=self.name,
-                retry_safe=False,
-            )
+        return self._parse_quote(sym, data, now)
 
+    def _parse_quote(self, sym: str, data: Any, now: datetime) -> Quote:
+        if isinstance(data, dict) and str(data.get("code")) == "429":
+            raise RateLimitError(
+                self.name,
+                f"Quote quota exceeded for {sym}",
+                retry_after_seconds=int(self.cooldown_for(data)),
+                http_status=429,
+            )
+        if not isinstance(data, dict) or not data.get("close"):
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No quote for {sym} via Twelve Data",
+                provider=self.name,
+                retry_safe=True,
+            )
         ts = data.get("timestamp")
         try:
             timestamp = datetime.fromtimestamp(float(ts), tz=UTC) if ts else now
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError, OSError):
             timestamp = now
-
-        return Quote(
-            symbol=sym,
-            timestamp=timestamp,
-            price=float(data["close"]),
-            bid=None,
-            ask=None,
-            volume=int(float(data.get("volume", 0))),
-            source=_SOURCE,
-            fetched_at=now,
-        )
+        try:
+            return Quote(
+                symbol=sym,
+                timestamp=timestamp,
+                price=float(data["close"]),
+                volume=int(float(data.get("volume") or 0)),
+                source=_SOURCE,
+                fetched_at=now,
+            )
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ProviderError(
+                "INVALID_RESPONSE",
+                f"Malformed quote for {sym}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
 
     def get_quotes(self, symbols: list[str]) -> list[Quote]:
         """Fetch current quotes via ``/quote`` using native batching."""
@@ -244,43 +258,16 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 retry_safe=True,
             )
 
-        quotes = []
-        # Normalizing response structure
         if len(normalized_symbols) == 1:
-            data_map = {normalized_symbols[0]: data} if data.get("close") else {}
-        else:
-            data_map = data
-
+            return [self._parse_quote(normalized_symbols[0], data, now)]
+        quotes = []
+        errors: dict[str, FinanceError] = {}
         for sym in normalized_symbols:
-            item = data_map.get(sym)
-            if not item or not item.get("close"):
-                raise ProviderError(
-                    code="SYMBOL_NOT_FOUND",
-                    message=f"No quote found for '{sym}' via Twelve Data batch",
-                    provider=self.name,
-                    retry_safe=False,
-                )
-
-            ts = item.get("timestamp")
             try:
-                timestamp = datetime.fromtimestamp(float(ts), tz=UTC) if ts else now
-            except (ValueError, TypeError):
-                timestamp = now
-
-            quotes.append(
-                Quote(
-                    symbol=sym,
-                    timestamp=timestamp,
-                    price=float(item["close"]),
-                    bid=None,
-                    ask=None,
-                    volume=int(float(item.get("volume", 0))),
-                    source=_SOURCE,
-                    fetched_at=now,
-                )
-            )
-
-        return quotes
+                quotes.append(self._parse_quote(sym, data.get(sym), now))
+            except FinanceError as exc:
+                errors[sym] = exc
+        return QuoteBatch(quotes, errors)
 
     # -------------------------------------------------------------------
     # Rate-limit detection

@@ -8,6 +8,7 @@ import json
 from datetime import date, datetime
 from typing import Any
 
+from onefinance.audit._capture import current_metadata
 from onefinance.core.errors import FinanceError
 
 
@@ -18,7 +19,7 @@ def make_envelope(command: str, data: Any, metadata: dict[str, Any]) -> dict[str
         "status": "success",
         "command": command,
         "data": data,
-        "metadata": metadata,
+        "metadata": {**current_metadata(), **metadata},
     }
 
 
@@ -29,6 +30,31 @@ def make_error_envelope(command: str, error: FinanceError) -> dict[str, Any]:
         "status": "error",
         "command": command,
         "error": error.to_dict(),
+        **({"metadata": meta} if (meta := current_metadata()) else {}),
+    }
+
+
+def make_batch_error(
+    command: str, errors: dict[str, dict[str, Any]], summary: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep every symbol's recovery information when a basket fails."""
+    retry = [error for error in errors.values() if error["retry_safe"]]
+    delays = [
+        error["retry_after_seconds"] for error in retry if error["retry_after_seconds"] is not None
+    ]
+    return {
+        "command": command,
+        "schema_version": "1.0",
+        "status": "error",
+        "error": {
+            "code": "ALL_PROVIDERS_FAILED",
+            "message": "All symbols failed",
+            "suggested_action": "Check each symbol's error before retrying.",
+            "retry_safe": bool(retry),
+            "retry_after_seconds": min(delays, default=None),
+            "by_symbol": errors,
+        },
+        "metadata": summary,
     }
 
 

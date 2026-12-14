@@ -127,6 +127,7 @@ class AllProvidersFailedError(FinanceError):
         *,
         fallback_providers_available: list[str] | None = None,
         unavailable_providers: list[tuple[str, str]] | None = None,
+        cooldown_seconds: int | None = None,
     ) -> None:
         self.endpoint = endpoint
         self.failures = failures
@@ -142,21 +143,31 @@ class AllProvidersFailedError(FinanceError):
             details = "no configured provider supports this endpoint"
         message = f"All providers failed for '{endpoint}': {details}"
 
-        # Compute retry advice from the longest cooldown among failures
-        max_retry = max(
-            (e.retry_after_seconds for _, e in failures if e.retry_after_seconds),
-            default=None,
+        retryable = bool(self.fallback_providers_available) or any(
+            e.retry_safe for _, e in failures
         )
-
+        delays = [
+            e.retry_after_seconds
+            for _, e in failures
+            if e.retry_safe and e.retry_after_seconds is not None
+        ]
+        if cooldown_seconds is not None:
+            delays.append(cooldown_seconds)
+        causes = {failure_cause(e) for _, e in failures}
+        if self.fallback_providers_available:
+            causes.add("COOLDOWN")
+        self.cause = next(iter(causes)) if len(causes) == 1 else "ALL_PROVIDERS_FAILED"
         plan_restricted = any(
-            getattr(error, "http_status", None) in {402, 403} for _, error in failures
+            isinstance(error, NotSupportedError) and error.http_status in {402, 403}
+            for _, error in failures
         ) or any("402" in reason or "403" in reason for _, reason in self.unavailable_providers)
         if self.fallback_providers_available:
             suggestion = (
                 f"Wait for cooldown to expire; "
                 f"providers that may recover: {', '.join(self.fallback_providers_available)}"
             )
-        elif plan_restricted:
+        elif plan_restricted and not retryable and self.cause != "SYMBOL_NOT_FOUND":
+            self.cause = "PLAN_RESTRICTED"
             suggestion = (
                 f"Verify subscription access to '{endpoint}' with the listed providers; "
                 "an API key alone does not grant endpoint access. Configure an entitled "
@@ -164,16 +175,59 @@ class AllProvidersFailedError(FinanceError):
                 "--no-cache does not bypass them. Inspect `ofclient providers check` "
                 "for endpoint availability."
             )
+        elif not failures and not self.unavailable_providers:
+            self.cause = "ENDPOINT_NOT_CONFIGURED"
+            suggestion = f"Configure a provider supporting {endpoint}. Run ofclient doctor."
+        elif not failures:
+            self.cause = "NOT_SUPPORTED"
+            suggestion = "Check symbol and endpoint coverage with ofclient providers check."
+        elif self.cause == "SYMBOL_NOT_FOUND":
+            suggestion = "Verify the symbol and exchange before trying again."
+        elif self.cause == "RATE_LIMITED":
+            suggestion = "Wait for the provider rate limit to reset before retrying."
+        elif retryable:
+            suggestion = "Retry with backoff or use another available provider."
         else:
-            suggestion = "All configured providers exhausted. Check API keys and quotas."
+            suggestion = "Inspect the provider failures and endpoint coverage before retrying."
 
         super().__init__(
             code="ALL_PROVIDERS_FAILED",
             message=message,
             suggested_action=suggestion,
-            retry_safe=max_retry is not None,
-            retry_after_seconds=max_retry,
+            retry_safe=retryable,
+            retry_after_seconds=min(delays, default=None),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **super().to_dict(),
+            "cause": self.cause,
+            "failures": [
+                {
+                    "provider": name,
+                    "code": error.code,
+                    "cause": failure_cause(error),
+                    "retry_safe": error.retry_safe,
+                    "retry_after_seconds": error.retry_after_seconds,
+                    "http_status": getattr(error, "http_status", None),
+                }
+                for name, error in self.failures
+            ],
+            "providers_skipped": [
+                {"name": name, "reason": reason} for name, reason in self.unavailable_providers
+            ],
+        }
+
+
+def failure_cause(error: FinanceError) -> str:
+    status = getattr(error, "http_status", None)
+    if isinstance(error, RateLimitError) or status == 429:
+        return "RATE_LIMITED"
+    if status in {401, 403}:
+        return "ACCESS_DENIED"
+    if status is not None and 500 <= status < 600:
+        return "PROVIDER_DOWN"
+    return error.code
 
 
 class InvalidArgumentError(FinanceError):

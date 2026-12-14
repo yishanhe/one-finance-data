@@ -41,9 +41,11 @@ def make_key(data_type: str, **params: Any) -> str:
     """
     normalised = {k: _normalise_value(v) for k, v in params.items() if v is not None}
     if data_type == "price_history":
-        # Old entries may omit the inclusive end or contain an unsettled bar
-        # under a long TTL. Do not reuse them after the boundary repair.
-        normalised["cache_version"] = 2
+        # Split coverage travels with each bar. Match the range index version.
+        normalised["cache_version"] = 3
+    elif data_type in {"financials", "ratios"}:
+        # Includes date-free last-known-good keys (legacy zeros and units).
+        normalised["cache_version"] = 3 if data_type == "ratios" else 2
     param_json = json.dumps(normalised, sort_keys=True, separators=(",", ":"))
     param_hash = hashlib.sha256(param_json.encode()).hexdigest()[:16]
     return f"{data_type}:{param_hash}"

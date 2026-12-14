@@ -101,6 +101,9 @@ class TestPriceCommand:
         with patch("onefinance.cli.app._make_client") as mock_client_fn:
             client = MagicMock()
             client.cache.get.return_value = None
+            client.cache.price_splits.return_value = {}
+            client.cache.find_covering_price_range.return_value = None
+            client._compatible_quote.return_value = None
             mock_client_fn.return_value = client
             result = runner.invoke(app, ["price", "AAPL", "--range", "1m", "--dry-run"])
         assert result.exit_code == 0
@@ -516,6 +519,7 @@ class TestIndicatorsCommand:
 
         bars = _make_bars(70)
         ind = TechnicalIndicators(
+            price_metadata={"source": "fmp", "bars": len(bars)},
             ma5=185.3,
             ma10=184.7,
             ma20=182.1,
@@ -547,6 +551,7 @@ class TestIndicatorsCommand:
         assert data["data"]["trend_status"] == "BULL"
         assert data["data"]["rsi14"] == 58.4
         assert "as_of" in data["data"]
+        client.get_price_history.assert_not_called()
         assert data["metadata"]["bars"] == len(bars)
         assert data["metadata"]["source"] == "fmp"
 
@@ -571,6 +576,9 @@ class TestIndicatorsCommand:
         with patch("onefinance.cli.app._make_client") as mock_client_fn:
             client = MagicMock()
             client.cache.get.return_value = None
+            client.cache.price_splits.return_value = {}
+            client.cache.find_covering_price_range.return_value = None
+            client._compatible_quote.return_value = None
             mock_client_fn.return_value = client
             result = runner.invoke(app, ["indicators", "AAPL", "--dry-run"])
         assert result.exit_code == 0
@@ -668,7 +676,7 @@ class TestCapabilitiesCommand:
             if command["name"] == "indicators"
         )
 
-        assert {field["name"] for field in indicators} == set(TechnicalIndicators.model_fields)
+        assert {field["name"] for field in indicators} == set(TechnicalIndicators().model_dump())
 
     def test_descriptions_are_not_empty(self) -> None:
         manifest = build_capabilities(app)
@@ -910,6 +918,9 @@ class TestDryRunOnAllCommands:
         with patch("onefinance.cli.app._make_client") as mock_client_fn:
             client = MagicMock()
             client.cache.get.return_value = None
+            client.cache.price_splits.return_value = {}
+            client.cache.find_covering_price_range.return_value = None
+            client._compatible_quote.return_value = None
             mock_client_fn.return_value = client
             return runner.invoke(app, list(args) + ["--dry-run"])
 

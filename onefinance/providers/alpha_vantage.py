@@ -34,6 +34,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
 )
+from onefinance.core.quality import normalize_ratios
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
@@ -232,6 +233,8 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                 continue
             bars.append(
                 PriceBar(
+                    split_adjusted=False,
+                    split_ratio=_av_float(raw.get("8. split coefficient")),
                     symbol=sym,
                     date=bar_date,
                     open=float(raw["1. open"]),
@@ -402,13 +405,13 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
-            revenue=_av_float(item.get("totalRevenue")) or 0.0,
-            cost_of_revenue=_av_float(item.get("costOfRevenue")) or 0.0,
-            gross_profit=_av_float(item.get("grossProfit")) or 0.0,
-            operating_income=_av_float(item.get("operatingIncome")) or 0.0,
-            net_income=_av_float(item.get("netIncome")) or 0.0,
-            eps_basic=_av_float(item.get("eps")) or 0.0,
-            eps_diluted=_av_float(item.get("epsDiluted") or item.get("eps")) or 0.0,
+            revenue=_av_float(item.get("totalRevenue")),
+            cost_of_revenue=_av_float(item.get("costOfRevenue")),
+            gross_profit=_av_float(item.get("grossProfit")),
+            operating_income=_av_float(item.get("operatingIncome")),
+            net_income=_av_float(item.get("netIncome")),
+            eps_basic=_av_float(item.get("eps")),
+            eps_diluted=_av_float(item.get("epsDiluted")),
             currency=currency,
             ebitda=_av_float(item.get("ebitda")),
             research_and_development=_av_float(item.get("researchAndDevelopment")),
@@ -426,12 +429,11 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
-            total_assets=_av_float(item.get("totalAssets")) or 0.0,
-            total_liabilities=_av_float(item.get("totalLiabilities")) or 0.0,
-            total_equity=_av_float(item.get("totalShareholderEquity")) or 0.0,
-            cash_and_equivalents=_av_float(item.get("cashAndCashEquivalentsAtCarryingValue"))
-            or 0.0,
-            total_debt=_av_float(item.get("shortLongTermDebtTotal")) or 0.0,
+            total_assets=_av_float(item.get("totalAssets")),
+            total_liabilities=_av_float(item.get("totalLiabilities")),
+            total_equity=_av_float(item.get("totalShareholderEquity")),
+            cash_and_equivalents=_av_float(item.get("cashAndCashEquivalentsAtCarryingValue")),
+            total_debt=_av_float(item.get("shortLongTermDebtTotal")),
             currency=currency,
             short_term_investments=_av_float(item.get("shortTermInvestments")),
             total_current_assets=_av_float(item.get("totalCurrentAssets")),
@@ -447,19 +449,20 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
     ) -> CashFlow:
         period_label, fiscal_date = self._period_str(item, period)
         currency = (_av_str(item.get("reportedCurrency")) or "USD")[:3].upper()
-        capex_raw = _av_float(item.get("capitalExpenditures")) or 0.0
+        capex_raw = _av_float(item.get("capitalExpenditures"))
         # AV reports capex as a negative number; normalise to positive
-        capex = abs(capex_raw)
-        opcf = _av_float(item.get("operatingCashflow")) or 0.0
-        div_raw = _av_float(item.get("dividendPayout")) or 0.0
-        dividends = abs(div_raw)
+        capex = abs(capex_raw) if capex_raw is not None else None
+        opcf = _av_float(item.get("operatingCashflow"))
+        div_raw = _av_float(item.get("dividendPayout"))
+        dividends = abs(div_raw) if div_raw is not None else None
+        repurchase = _av_float(item.get("paymentsForRepurchaseOfCommonStock"))
         return CashFlow(
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
             operating_cash_flow=opcf,
             capital_expenditure=capex,
-            free_cash_flow=opcf - capex,
+            free_cash_flow=opcf - capex if opcf is not None and capex is not None else None,
             dividends_paid=dividends,
             currency=currency,
             depreciation_and_amortization=_av_float(
@@ -467,10 +470,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             ),
             change_in_working_capital=_av_float(item.get("changeInOperatingAssets")),
             stock_based_compensation=None,
-            common_stock_repurchased=abs(
-                _av_float(item.get("paymentsForRepurchaseOfCommonStock")) or 0.0
-            )
-            or None,
+            common_stock_repurchased=abs(repurchase) if repurchase is not None else None,
             source=_SOURCE,
             fetched_at=now,
         )
@@ -609,18 +609,9 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         return [
             FinancialRatios(
                 symbol=sym,
-                period=period,
+                period="TTM",
                 fiscal_date=date.today(),
-                pe_ratio=_av_float(data.get("PERatio")),
-                pb_ratio=_av_float(data.get("PriceToBookRatio")),
-                ps_ratio=_av_float(data.get("PriceToSalesRatioTTM")),
-                return_on_equity=_av_float(data.get("ReturnOnEquityTTM")),
-                return_on_assets=_av_float(data.get("ReturnOnAssetsTTM")),
-                operating_margin=_av_float(data.get("OperatingMarginTTM")),
-                net_margin=_av_float(data.get("ProfitMargin")),
-                dividend_yield=_av_float(data.get("DividendYield")),
-                book_value_per_share=_av_float(data.get("BookValue")),
-                revenue_per_share=_av_float(data.get("RevenuePerShareTTM")),
+                **normalize_ratios(_SOURCE, data),
                 source=_SOURCE,
                 fetched_at=now,
             )

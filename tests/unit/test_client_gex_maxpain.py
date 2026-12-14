@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from onefinance.core.client import OneFinanceClient
+from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import OptionChain, OptionContract, Quote
 from onefinance.options.core import GEXSnapshot, MaxPainResult
 
@@ -188,5 +189,7 @@ class TestGetMaxPain:
         chain = _chain([_contract(190)], [_contract(210)])
 
         with patch.object(OneFinanceClient, "get_option_chain", return_value=chain):
-            with pytest.raises(ValueError, match="No open-interest data"):
+            with pytest.raises(InsufficientDataError, match="No open-interest data") as exc:
                 client.get_max_pain("AAPL", date(2026, 7, 18))
+        assert exc.value.code == "INSUFFICIENT_DATA"
+        assert isinstance(exc.value, ValueError)

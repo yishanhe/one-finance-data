@@ -35,16 +35,17 @@ from onefinance.core.models import (
     EconomicEvent,
     FinancialRatios,
     ForwardEstimates,
+    FundHolding,
     IncomeStatement,
     InsiderTrade,
-    InstitutionalHolder,
-    NewsArticle,
+    IpoCalendarEntry,
     PeerCompany,
     PriceBar,
     Quote,
+    RatingChange,
     ScreenerResult,
-    SectorInfo,
-    ShortInterest,
+    SplitCalendarEntry,
+    SymbolMatch,
     TreasuryRate,
 )
 from onefinance.core.quality import normalize_ratios
@@ -57,7 +58,9 @@ from onefinance.providers._utils import (
     normalize_symbol,
     parse_iso_date,
     parse_iso_datetime_utc,
+    parse_price_range,
     quarter_from_date,
+    screen_params,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider
@@ -561,16 +564,16 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         symbol: str,
         since: date | None = None,
     ) -> list[InsiderTrade]:
-        """Fetch insider trades via ``/stable/insider-trading``.
+        """Fetch insider trades via ``/stable/insider-trading/search``.
 
-        Note: This endpoint may require a paid FMP plan.
+        Needs a paid FMP plan; the free plan answers 402 (not supported).
         """
         now = utc_now()
         sym = normalize_symbol(symbol)
 
         params: dict[str, Any] = {"symbol": sym, "limit": 100}
 
-        data = self._get("insider-trading", params=params)
+        data = self._get("insider-trading/search", params=params)
 
         if not data or not isinstance(data, list):
             return []
@@ -669,10 +672,6 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
     # Alternative Data
     # -------------------------------------------------------------------
 
-    def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
-        """News endpoint not available on the current FMP plan."""
-        raise NotSupportedError(self.name, "news")
-
     def get_corporate_actions(self, symbol: str) -> list[CorporateAction]:
         """Fetch dividend and split history from FMP."""
         from onefinance.core.models import CorporateAction
@@ -681,9 +680,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         sym = normalize_symbol(symbol)
         actions = []
 
-        div_data = self._get(f"historical-price-full/stock_dividend/{sym}")
-        if isinstance(div_data, dict) and "historical" in div_data:
-            for d in div_data["historical"]:
+        div_data = self._get("dividends", params={"symbol": sym})
+        if isinstance(div_data, list):
+            for d in div_data:
                 try:
                     actions.append(
                         CorporateAction(
@@ -700,9 +699,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                 except Exception:
                     continue
 
-        split_data = self._get(f"historical-price-full/stock_split/{sym}")
-        if isinstance(split_data, dict) and "historical" in split_data:
-            for s in split_data["historical"]:
+        split_data = self._get("splits", params={"symbol": sym})
+        if isinstance(split_data, list):
+            for s in split_data:
                 try:
                     num = float(s.get("numerator", 0))
                     den = float(s.get("denominator", 1))
@@ -722,59 +721,6 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
 
         return sorted(actions, key=lambda a: a.date, reverse=True)
 
-    def get_institutional_holders(self, symbol: str) -> list[InstitutionalHolder]:
-        """Fetch top institutional holders from FMP."""
-        from onefinance.core.models import InstitutionalHolder
-
-        now = utc_now()
-        sym = normalize_symbol(symbol)
-        data = self._get(f"institutional-holder/{sym}")
-        if isinstance(data, dict):
-            if data.get("rows") == 0 and data.get("data") == []:
-                return []
-            message = _fmp_error_message(data)
-            raise ProviderError(
-                code="PROVIDER_ERROR",
-                message=f"Unexpected FMP institutional holders response for {sym}: {message}",
-                provider=_SOURCE,
-                retry_safe=False,
-            )
-        if data is None:
-            return []
-        if not isinstance(data, list):
-            raise ProviderError(
-                code="PROVIDER_ERROR",
-                message=f"Unexpected FMP institutional holders response type for {sym}",
-                provider=_SOURCE,
-                retry_safe=False,
-            )
-        if not data:
-            return []
-
-        holders = []
-        for h in data:
-            try:
-                holders.append(
-                    InstitutionalHolder(
-                        symbol=sym,
-                        holder_name=h.get("holder", ""),
-                        shares=int(h.get("shares", 0)),
-                        value=float(h.get("marketValue", 0))
-                        if h.get("marketValue") is not None
-                        else None,
-                        change=int(h.get("change", 0)) if h.get("change") is not None else None,
-                        change_pct=float(h.get("changePercentage", 0))
-                        if h.get("changePercentage") is not None
-                        else None,
-                        source=_SOURCE,
-                        fetched_at=now,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("Failed to parse institutional holder for %s: %s", sym, exc)
-                continue
-        return holders
-
     def get_analyst_data(self, symbol: str) -> AnalystData:
         """Fetch analyst price targets and ratings from FMP."""
         from onefinance.core.models import AnalystData
@@ -785,14 +731,13 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         pt_data = self._get("price-target-consensus", params={"symbol": sym})
         pt = pt_data[0] if isinstance(pt_data, list) and pt_data else {}
 
-        # analyst-ratings redirects (302→404) on the stable API for some accounts;
-        # degrade gracefully so price-target data still gets returned.
+        # Rating counts are optional: keep the price targets if this call fails.
         rt: dict[str, Any] = {}
         try:
-            rating_data = self._get("analyst-ratings", params={"symbol": sym})
+            rating_data = self._get("grades-consensus", params={"symbol": sym})
             rt = rating_data[0] if isinstance(rating_data, list) and rating_data else {}
-        except Exception:
-            pass
+        except ProviderError as exc:
+            logger.warning("FMP grades-consensus failed for %s: %s", sym, exc)
 
         if not pt and not rt:
             raise ProviderError(
@@ -808,27 +753,25 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
             target_low=_safe_float(pt.get("targetLow")),
             target_mean=_safe_float(pt.get("targetConsensus")),
             target_median=_safe_float(pt.get("targetMedian")),
-            rating_buy=_safe_int(rt.get("analystRatingsBuy")),
-            rating_hold=_safe_int(rt.get("analystRatingsHold")),
-            rating_sell=_safe_int(rt.get("analystRatingsSell")),
-            rating_strong_buy=_safe_int(rt.get("analystRatingsStrongBuy")),
-            rating_strong_sell=_safe_int(rt.get("analystRatingsStrongSell")),
+            rating_buy=_safe_int(rt.get("buy")),
+            rating_hold=_safe_int(rt.get("hold")),
+            rating_sell=_safe_int(rt.get("sell")),
+            rating_strong_buy=_safe_int(rt.get("strongBuy")),
+            rating_strong_sell=_safe_int(rt.get("strongSell")),
             source=_SOURCE,
             fetched_at=now,
         )
 
     def screen_stocks(self, query: str) -> list[ScreenerResult]:
-        """Screen stocks via FMP /stock-screener.
+        """Screen stocks via FMP ``/stable/company-screener`` (paid plan; free answers 402).
 
         *query* should be a URL-encoded string like
         ``'marketCapMoreThan=1000000000&sector=Technology'``.
         """
         now = utc_now()
-        from urllib.parse import parse_qsl
+        params = screen_params(query)
 
-        params = dict(parse_qsl(query))
-
-        data = self._get("stock-screener", params=params)
+        data = self._get("company-screener", params=params)
         if not data or not isinstance(data, list):
             return []
 
@@ -848,59 +791,6 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                 )
             )
         return results
-
-    # -------------------------------------------------------------------
-    # get_sector_overview — Type A
-    # -------------------------------------------------------------------
-
-    def get_sector_overview(self, sector: str) -> SectorInfo:
-        """Fetch sector data via ``/stable/sectors``.
-
-        FMP returns all sectors in one call; filter for the requested one.
-        ``sector`` is matched case-insensitively (e.g. "technology", "Technology").
-        """
-        now = utc_now()
-
-        data = self._get("sectors")
-        if not data or not isinstance(data, list):
-            raise ProviderError(
-                code="EMPTY_RESPONSE",
-                message="FMP /stable/sectors returned no data",
-                provider=self.name,
-                retry_safe=True,
-            )
-
-        sector_lower = sector.strip().lower()
-        match: dict[str, Any] | None = None
-        for item in data:
-            if (item.get("sector") or "").lower() == sector_lower:
-                match = item
-                break
-
-        if match is None:
-            raise ProviderError(
-                code="SYMBOL_NOT_FOUND",
-                message=f"FMP sector not found: '{sector}'",
-                provider=self.name,
-                retry_safe=False,
-            )
-
-        ytd_raw = match.get("changesPercentage") or match.get("ytdReturn") or match.get("change")
-        try:
-            ytd = float(str(ytd_raw).replace("%", "").strip()) if ytd_raw is not None else None
-            if ytd is not None and abs(ytd) > 1:
-                ytd = ytd / 100.0  # convert percentage to decimal
-        except (ValueError, TypeError):
-            ytd = None
-
-        return SectorInfo(
-            name=match.get("sector", sector.title()),
-            market_weight=_safe_float(match.get("marketWeight")),
-            ytd_return=ytd,
-            top_companies=None,
-            source=_SOURCE,
-            fetched_at=now,
-        )
 
     # -------------------------------------------------------------------
     # Rate-limit detection
@@ -1134,49 +1024,6 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
 
         return results
 
-    def get_short_interest(self, symbol: str) -> ShortInterest:
-        """Fetch short interest via FMP ``/v3/short-float-symbol/{symbol}``."""
-        now = utc_now()
-        sym = normalize_symbol(symbol)
-
-        data = self._get(f"short-float-symbol/{sym}")
-
-        if not data or not isinstance(data, list) or len(data) == 0:
-            raise ProviderError(
-                code="DATA_NOT_FOUND",
-                message=f"No short interest data for {symbol}",
-                provider=_SOURCE,
-                retry_safe=False,
-            )
-
-        item = data[0]
-
-        def _parse_pct(val: Any) -> float | None:
-            if val is None:
-                return None
-            try:
-                return float(str(val).replace("%", "").strip())
-            except (ValueError, TypeError):
-                return None
-
-        settlement_date = None
-        date_str = item.get("date")
-        if date_str:
-            try:
-                settlement_date = parse_iso_date(date_str)
-            except (ValueError, TypeError):
-                pass
-
-        return ShortInterest(
-            symbol=sym,
-            short_interest=_safe_int(item.get("sharesShort")),
-            short_float_pct=_parse_pct(item.get("shortFloat")),
-            days_to_cover=_safe_float(item.get("shortRatio")),
-            settlement_date=settlement_date,
-            source=_SOURCE,
-            fetched_at=now,
-        )
-
     def get_peers(self, symbol: str) -> list[PeerCompany]:
         """Fetch peer companies via FMP ``/stable/stock-peers``."""
         now = utc_now()
@@ -1207,4 +1054,135 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                 logger.warning("Skipping FMP peer entry %s: %s", item, exc)
                 continue
 
+        return results
+
+    def search_symbols(self, query: str, limit: int = 10) -> list[SymbolMatch]:
+        """Search companies by name via FMP ``/stable/search-name``."""
+        now = utc_now()
+        data = self._get("search-name", params={"query": query, "limit": limit})
+        if not isinstance(data, list):
+            return []
+
+        results: list[SymbolMatch] = []
+        for item in data[:limit]:
+            try:
+                results.append(
+                    SymbolMatch(
+                        symbol=str(item.get("symbol") or "").upper(),
+                        name=item.get("name") or None,
+                        exchange=item.get("exchange") or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping FMP search result %s: %s", item, exc)
+        return results
+
+    def get_rating_changes(self, symbol: str) -> list[RatingChange]:
+        """Fetch analyst rating actions via FMP ``/stable/grades``."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        data = self._get("grades", params={"symbol": sym})
+        if not isinstance(data, list):
+            return []
+
+        results: list[RatingChange] = []
+        for item in data:
+            try:
+                results.append(
+                    RatingChange(
+                        symbol=sym,
+                        date=parse_iso_date(item["date"]),
+                        firm=str(item.get("gradingCompany") or "").strip(),
+                        to_grade=item.get("newGrade") or None,
+                        from_grade=item.get("previousGrade") or None,
+                        action=item.get("action") or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping FMP grade entry %s: %s", item, exc)
+        return results
+
+    def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
+        """Fetch ETF holdings via FMP ``/stable/etf/holdings`` (paid plan)."""
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        data = self._get("etf/holdings", params={"symbol": sym})
+
+        results: list[FundHolding] = []
+        for item in data if isinstance(data, list) else []:
+            try:
+                results.append(
+                    FundHolding(
+                        fund_symbol=sym,
+                        symbol=item.get("asset") or None,
+                        name=item.get("name") or None,
+                        weight_pct=_safe_float(item.get("weightPercentage")),  # already a percent
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping FMP ETF holding %s: %s", item, exc)
+        return results
+
+    def get_ipo_calendar(self, start: date, end: date) -> list[IpoCalendarEntry]:
+        """Fetch IPOs via FMP ``/stable/ipos-calendar`` (paid plan)."""
+        now = utc_now()
+        data = self._get("ipos-calendar", params={"from": start.isoformat(), "to": end.isoformat()})
+
+        results: list[IpoCalendarEntry] = []
+        for item in data if isinstance(data, list) else []:
+            try:
+                low, high, price = parse_price_range(item.get("priceRange"))
+                results.append(
+                    IpoCalendarEntry(
+                        company=str(item.get("company") or "").strip(),
+                        ipo_date=parse_iso_date(item["date"]),
+                        symbol=item.get("symbol") or None,
+                        exchange=item.get("exchange") or None,
+                        price_low=low,
+                        price_high=high,
+                        price=price,
+                        shares=_safe_int(item.get("shares")),
+                        status=item.get("actions") or None,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping FMP IPO entry %s: %s", item, exc)
+        return results
+
+    def get_splits_calendar(self, start: date, end: date) -> list[SplitCalendarEntry]:
+        """Fetch stock splits via FMP ``/stable/splits-calendar``.
+
+        Ranges beyond the current week need a paid plan (HTTP 402).
+        """
+        now = utc_now()
+        data = self._get(
+            "splits-calendar", params={"from": start.isoformat(), "to": end.isoformat()}
+        )
+
+        results: list[SplitCalendarEntry] = []
+        for item in data if isinstance(data, list) else []:
+            try:
+                new_shares = _safe_float(item.get("numerator"))
+                old_shares = _safe_float(item.get("denominator"))
+                if not new_shares or not old_shares:
+                    continue
+                results.append(
+                    SplitCalendarEntry(
+                        symbol=item["symbol"],
+                        split_date=parse_iso_date(item["date"]),
+                        split_ratio=new_shares / old_shares,
+                        source=_SOURCE,
+                        fetched_at=now,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Skipping FMP split entry %s: %s", item, exc)
         return results

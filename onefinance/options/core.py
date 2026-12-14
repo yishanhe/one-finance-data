@@ -29,6 +29,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import OptionChain, OptionContract
 
 # ---------------------------------------------------------------------------
@@ -178,7 +179,7 @@ def compute_gex(
             by_strike[contract.strike][1] += exposure
 
     if not saw_gamma:
-        raise ValueError(
+        raise InsufficientDataError(
             "No gamma data available in the supplied option chains — GEX needs either "
             "provider-supplied greeks or per-contract implied volatility to derive gamma "
             "via Black-Scholes (see synthesize_missing_gamma). Neither was present."
@@ -434,13 +435,13 @@ def compute_max_pain(
 
     candidate_strikes = sorted({s for s, _ in call_oi} | {s for s, _ in put_oi})
     if not candidate_strikes:
-        raise ValueError(
+        raise InsufficientDataError(
             f"No open-interest data available for {chain.symbol} {chain.expiration_date} "
             "— cannot compute max pain."
         )
 
     if sum(oi for _, oi in call_oi) + sum(oi for _, oi in put_oi) == 0:
-        raise ValueError(
+        raise InsufficientDataError(
             f"Open interest is zero across all {len(call_oi) + len(put_oi)} contracts for "
             f"{chain.symbol} {chain.expiration_date} — OI data is unavailable or unreliable; "
             "cannot compute max pain."

@@ -5,7 +5,7 @@ These tests mock ``yf.Ticker`` so they don't hit the network.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, PropertyMock, patch
 
@@ -18,13 +18,20 @@ from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
     CompanyInfo,
+    FundHolding,
     IncomeStatement,
     InstitutionalHolder,
+    IpoCalendarEntry,
+    MarketStatus,
     NewsArticle,
     OptionChain,
     PriceBar,
     Quote,
+    RatingChange,
+    SecFiling,
     SectorInfo,
+    SplitCalendarEntry,
+    SymbolMatch,
 )
 from onefinance.providers.yfinance_provider import YFinanceProvider
 
@@ -342,6 +349,9 @@ class TestYFinanceCapabilities:
         assert "insider_trades" in endpoints
         assert "screen_stocks" in endpoints
         assert "earnings_calendar" in endpoints
+        assert "symbol_search" in endpoints
+        assert "fund_holdings" in endpoints
+        assert "rating_changes" in endpoints
 
 
 # -----------------------------------------------------------------------
@@ -616,10 +626,12 @@ class TestGetInstitutionalHolders:
     def test_returns_holders(self, provider: YFinanceProvider) -> None:
         df = pd.DataFrame(
             {
+                "Date Reported": pd.to_datetime(["2026-09-30", "2026-09-30"]),
                 "Holder": ["Vanguard Group", "BlackRock"],
+                "pctHeld": [0.078, 0.071],
                 "Shares": [1_200_000_000, 1_100_000_000],
                 "Value": [222_000_000_000, 203_000_000_000],
-                "% Out": [7.8, 7.1],
+                "pctChange": [-0.0051, 0.012],
             }
         )
         mock_ticker = MagicMock()
@@ -630,6 +642,9 @@ class TestGetInstitutionalHolders:
         assert all(isinstance(h, InstitutionalHolder) for h in holders)
         assert holders[0].holder_name == "Vanguard Group"
         assert holders[0].source == "yfinance"
+        # Yahoo gives no share-count change; pctChange is a fraction -> percent.
+        assert holders[0].change is None
+        assert holders[0].change_pct == pytest.approx(-0.51)
 
     def test_empty_dataframe_returns_empty(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
@@ -670,6 +685,16 @@ class TestGetAnalystData:
         }
         mock_ticker = MagicMock()
         mock_ticker.info = mock_info
+        mock_ticker.recommendations = pd.DataFrame(
+            {
+                "period": ["0m", "-1m"],
+                "strongBuy": [6, 5],
+                "buy": [20, 18],
+                "hold": [12, 13],
+                "sell": [3, 3],
+                "strongSell": [3, 2],
+            }
+        )
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
             data = provider.get_analyst_data("AAPL")
         assert isinstance(data, AnalystData)
@@ -677,6 +702,17 @@ class TestGetAnalystData:
         assert data.target_low == 160.0
         assert data.target_mean == 195.0
         assert data.source == "yfinance"
+        # Counts come from the current-month row, not numberOfAnalystOpinions.
+        assert (data.rating_strong_buy, data.rating_buy, data.rating_hold) == (6, 20, 12)
+        assert (data.rating_sell, data.rating_strong_sell) == (3, 3)
+
+    def test_missing_recommendations_leave_counts_empty(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"targetMeanPrice": 195.0, "numberOfAnalystOpinions": 35}
+        mock_ticker.recommendations = pd.DataFrame()
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            data = provider.get_analyst_data("AAPL")
+        assert data.rating_buy is None
 
     def test_network_error_raises(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
@@ -1282,6 +1318,24 @@ class TestScreenStocks:
         assert mock_screen.call_args.kwargs["size"] == 10
 
     @pytest.mark.parametrize(
+        ("query", "regions"),
+        [
+            ("sector=Technology", [["region", "us"]]),
+            ("sector=Technology&country=de", [["region", "de"]]),
+            ("sector=Technology&country=all", []),
+            ("exchange=NYSE&sector=Technology", []),
+        ],
+    )
+    def test_defaults_to_us_listings(
+        self, provider: YFinanceProvider, query: str, regions: list[list[str]]
+    ) -> None:
+        with patch(_SCREEN_PATH, return_value={"quotes": []}) as mock_screen:
+            provider.screen_stocks(query)
+        query_dict = mock_screen.call_args.args[0].to_dict()
+        leaves = query_dict["operands"] if query_dict["operator"] == "AND" else [query_dict]
+        assert [o["operands"] for o in leaves if o["operands"][0] == "region"] == regions
+
+    @pytest.mark.parametrize(
         "query",
         [
             "",
@@ -1408,3 +1462,342 @@ class TestGetEarningsCalendar:
             pytest.raises(ProviderError, match="boom"),
         ):
             provider.get_earnings_calendar(date(2026, 10, 1), date(2026, 10, 8))
+
+
+class TestEarningsCalendarPageCap:
+    """Yahoo stops at 20 pages of 100 rows; busy ranges must be split, not cut."""
+
+    _ROWS_PER_DAY = 600  # 4 days of rows exceed the 2,000-row page cap
+
+    def _fake_calendars(self, start: date, end: date) -> MagicMock:
+        # Like Yahoo, the query includes rows dated on ``end`` (one day past the
+        # caller's range), so neighbouring chunks overlap by a day.
+        days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+        rows = [
+            (f"D{day:%m%d}N{n}", "Q4 2026 Earnings Announcement", f"{day} 12:00", "AMC", 1.0, 1.0)
+            for day in days
+            for n in range(self._ROWS_PER_DAY)
+        ]
+        cal = MagicMock()
+        cal.get_earnings_calendar.side_effect = lambda limit, offset, **_: _calendar_df(
+            rows[offset : offset + limit]
+        )
+        return cal
+
+    def test_splits_range_and_returns_each_row_once(self, provider: YFinanceProvider) -> None:
+        start, end = date(2026, 10, 1), date(2026, 10, 10)
+        with patch(
+            _CALENDARS_PATH, side_effect=lambda start, end: self._fake_calendars(start, end)
+        ) as mock_cls:
+            results = provider.get_earnings_calendar(start, end)
+
+        assert mock_cls.call_count > 1
+        keys = [(r.symbol, r.report_date) for r in results]
+        assert len(keys) == len(set(keys)) == 10 * self._ROWS_PER_DAY
+        assert {r.report_date for r in results} == {start + timedelta(days=i) for i in range(10)}
+
+
+class TestGetEconomicCalendar:
+    def test_maps_rows_and_drops_day_past_end(self, provider: YFinanceProvider) -> None:
+        df = pd.DataFrame(
+            {
+                "Region": ["US", "GB", "US"],
+                "Event Time": pd.to_datetime(
+                    ["2026-12-10 13:30", "2026-12-09 07:00", "2026-12-11 13:30"], utc=True
+                ),
+                "For": ["Nov", "Oct", "Nov"],
+                "Actual": [2.9, float("nan"), float("nan")],
+                "Expected": [2.8, 0.1, 0.3],
+                "Last": [3.0, 0.2, 0.4],
+                "Revised": [3.1, float("nan"), float("nan")],
+            },
+            index=pd.Index(["CPI YY", "GDP MM", "PPI MM"], name="Event"),
+        )
+        cal = MagicMock()
+        cal.get_economic_events_calendar.side_effect = lambda limit, offset, **_: (
+            df if offset == 0 else df.iloc[0:0]
+        )
+        with patch(_CALENDARS_PATH, return_value=cal) as mock_cls:
+            events = provider.get_economic_calendar(date(2026, 12, 9), date(2026, 12, 10))
+
+        assert mock_cls.call_args.kwargs["end"] == date(2026, 12, 11)
+        assert [(e.event, e.event_date, e.event_time) for e in events] == [
+            ("GDP MM", date(2026, 12, 9), "07:00"),
+            ("CPI YY", date(2026, 12, 10), "13:30"),
+        ]
+        cpi = events[1]
+        assert (cpi.country, cpi.actual, cpi.estimate, cpi.previous) == ("US", 2.9, 2.8, 3.1)
+        assert events[0].actual is None
+        assert events[0].previous == 0.2
+        assert cpi.source == "yfinance"
+
+
+class TestGetNextEarnings:
+    def test_earliest_upcoming_date_with_estimates(self, provider: YFinanceProvider) -> None:
+        today = date.today()
+        ticker = MagicMock()
+        ticker.calendar = {
+            "Earnings Date": [today + timedelta(days=40), today + timedelta(days=30)],
+            "Earnings Average": 2.9,
+            "Revenue Average": 156_000_000_000,
+        }
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
+            entry = provider.get_next_earnings("aapl")
+        assert (entry.symbol, entry.report_date) == ("AAPL", today + timedelta(days=30))
+        assert (entry.eps_estimate, entry.revenue_estimate) == (2.9, 156e9)
+
+    @pytest.mark.parametrize(
+        "calendar", [{}, {"Earnings Date": [date(2020, 1, 30)]}], ids=["etf", "only_past"]
+    )
+    def test_no_upcoming_date_not_supported(
+        self, provider: YFinanceProvider, calendar: dict[str, Any]
+    ) -> None:
+        ticker = MagicMock()
+        ticker.calendar = calendar
+        with (
+            patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker),
+            pytest.raises(NotSupportedError),
+        ):
+            provider.get_next_earnings("SPY")
+
+
+def test_client_construction_does_not_import_yfinance() -> None:
+    """A process that never calls Yahoo must not pay the yfinance/pandas import."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "from onefinance.providers.yfinance_provider import YFinanceProvider\n"
+        "YFinanceProvider()\n"
+        "assert 'yfinance' not in sys.modules and 'pandas' not in sys.modules\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# -----------------------------------------------------------------------
+# search_symbols / get_fund_holdings / get_rating_changes
+# -----------------------------------------------------------------------
+
+
+class TestSearchSymbols:
+    def test_maps_quotes(self, provider: YFinanceProvider) -> None:
+        search = MagicMock()
+        search.quotes = [
+            {
+                "symbol": "AAPL",
+                "longname": "Apple Inc.",
+                "shortname": "Apple",
+                "exchDisp": "NASDAQ",
+                "typeDisp": "Equity",
+            },
+            {"symbol": "SAAPL=F", "shortname": "Apple futures", "quoteType": "FUTURE"},
+        ]
+        with patch("onefinance.providers.yfinance_provider.yf.Search", return_value=search) as ctor:
+            results = provider.search_symbols("apple", limit=5)
+        ctor.assert_called_once_with("apple", max_results=5, news_count=0)
+        assert all(isinstance(r, SymbolMatch) for r in results)
+        assert [r.symbol for r in results] == ["AAPL", "SAAPL=F"]
+        assert results[0].name == "Apple Inc."
+        assert results[0].exchange == "NASDAQ"
+        assert results[1].asset_type == "FUTURE"
+
+    def test_network_error_raises(self, provider: YFinanceProvider) -> None:
+        with patch(
+            "onefinance.providers.yfinance_provider.yf.Search",
+            side_effect=ConnectionError("fail"),
+        ):
+            with pytest.raises(ProviderError):
+                provider.search_symbols("apple")
+
+
+class TestGetFundHoldings:
+    def test_maps_top_holdings(self, provider: YFinanceProvider) -> None:
+        df = pd.DataFrame(
+            {"Name": ["Apple Inc", "NVIDIA Corp"], "Holding Percent": [0.0815, 0.0582]},
+            index=pd.Index(["AAPL", "NVDA"], name="Symbol"),
+        )
+        mock_ticker = MagicMock()
+        mock_ticker.funds_data.top_holdings = df
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            holdings = provider.get_fund_holdings("spy")
+        assert all(isinstance(h, FundHolding) for h in holdings)
+        assert holdings[0].fund_symbol == "SPY"
+        assert holdings[0].symbol == "AAPL"
+        assert holdings[0].weight_pct == pytest.approx(8.15)
+
+    def test_non_fund_raises_not_supported(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        type(mock_ticker).funds_data = PropertyMock(
+            side_effect=Exception("AAPL: No Fund data found.")
+        )
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            with pytest.raises(NotSupportedError):
+                provider.get_fund_holdings("AAPL")
+
+
+class TestGetRatingChanges:
+    def test_maps_upgrades_downgrades(self, provider: YFinanceProvider) -> None:
+        df = pd.DataFrame(
+            {
+                "Firm": ["China Renaissance", "Bernstein"],
+                "ToGrade": ["Buy", "Buy"],
+                "FromGrade": ["Hold", "Buy"],
+                "Action": ["up", "main"],
+                "priceTargetAction": ["", "Raises"],
+                "currentPriceTarget": [425.0, 380.0],
+                "priorPriceTarget": [0.0, 370.0],
+            },
+            index=pd.DatetimeIndex(
+                ["2026-11-11 13:02:36", "2026-11-04 09:04:41"], name="GradeDate"
+            ),
+        )
+        mock_ticker = MagicMock()
+        mock_ticker.upgrades_downgrades = df
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            changes = provider.get_rating_changes("AAPL")
+        assert all(isinstance(c, RatingChange) for c in changes)
+        first = changes[0]
+        assert first.date == date(2026, 11, 11)
+        assert (first.firm, first.from_grade, first.to_grade) == (
+            "China Renaissance",
+            "Hold",
+            "Buy",
+        )
+        assert first.action == "up"
+        assert first.price_target == 425.0
+        # Yahoo writes 0.0 for "no prior target".
+        assert first.prior_price_target is None
+        assert changes[1].prior_price_target == 370.0
+
+    def test_empty_returns_empty(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.upgrades_downgrades = pd.DataFrame()
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            assert provider.get_rating_changes("AAPL") == []
+
+
+class TestGetMutualFundHolders:
+    def test_maps_holders(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.mutualfund_holders = pd.DataFrame(
+            {
+                "Date Reported": pd.to_datetime(["2026-09-30"]),
+                "Holder": ["Vanguard Total Stock Market Index Fund"],
+                "pctHeld": [0.0319],
+                "Shares": [463_159_054],
+                "Value": [163_981_457_414],
+                "pctChange": [-0.0067],
+            }
+        )
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            holders = provider.get_mutual_fund_holders("AAPL")
+        assert holders[0].holder_name == "Vanguard Total Stock Market Index Fund"
+        assert holders[0].shares == 463_159_054
+        assert holders[0].change_pct == pytest.approx(-0.67)
+
+
+class TestGetSecFilings:
+    def test_maps_filings(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.sec_filings = [
+            {
+                "date": date(2026, 11, 3),
+                "type": "10-K",
+                "title": "Periodic Financial Reports",
+                "edgarUrl": "https://finance.yahoo.com/sec-filing/AAPL/x",
+            },
+            {"type": "8-K"},  # no date: skipped
+        ]
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            filings = provider.get_sec_filings("AAPL")
+        assert len(filings) == 1
+        assert isinstance(filings[0], SecFiling)
+        assert (filings[0].form_type, filings[0].filing_date) == ("10-K", date(2026, 11, 3))
+
+
+class TestCalendars:
+    def test_ipo_calendar_maps_and_filters_range(self, provider: YFinanceProvider) -> None:
+        df = pd.DataFrame(
+            {
+                "Company": ["Amplify ETF Trust", "Late Co"],
+                "Exchange": ["NYSEArca", "Nasdaq"],
+                "Date": pd.to_datetime(["2026-12-14 05:00", "2026-12-30 05:00"], utc=True),
+                "Price From": [9.0, float("nan")],
+                "Price To": [11.0, float("nan")],
+                "Price": [float("nan"), float("nan")],
+                "Shares": [5_000_000.0, float("nan")],
+                "Action": ["Expected", "Expected"],
+            },
+            index=pd.Index(["TACK", float("nan")], name="Symbol"),
+        )
+        cal = MagicMock()
+        cal.get_ipo_info_calendar.return_value = df
+        with patch("onefinance.providers.yfinance_provider.yf.Calendars", return_value=cal):
+            ipos = provider.get_ipo_calendar(date(2026, 12, 1), date(2026, 12, 20))
+        assert len(ipos) == 1
+        ipo = ipos[0]
+        assert isinstance(ipo, IpoCalendarEntry)
+        assert (ipo.symbol, ipo.ipo_date, ipo.exchange) == ("TACK", date(2026, 12, 14), "NYSEArca")
+        assert (ipo.price_low, ipo.price_high, ipo.price) == (9.0, 11.0, None)
+        assert ipo.shares == 5_000_000
+        assert ipo.status == "Expected"
+
+    def test_splits_calendar_ratio_is_new_over_old(self, provider: YFinanceProvider) -> None:
+        df = pd.DataFrame(
+            {
+                "Company": ["Reverse Co", "Forward Co"],
+                "Payable On": pd.to_datetime(["2026-12-18 05:00", "2026-12-19 05:00"], utc=True),
+                "Optionable": [False, True],
+                "Old Share Worth": [2, 1],
+                "Share Worth": [1, 4],
+            },
+            index=pd.Index(["REV", "FWD"], name="Symbol"),
+        )
+        cal = MagicMock()
+        cal.get_splits_calendar.return_value = df
+        with patch("onefinance.providers.yfinance_provider.yf.Calendars", return_value=cal):
+            splits = provider.get_splits_calendar(date(2026, 12, 1), date(2026, 12, 31))
+        assert all(isinstance(s, SplitCalendarEntry) for s in splits)
+        assert [(s.symbol, s.split_ratio) for s in splits] == [("REV", 0.5), ("FWD", 4.0)]
+
+
+class TestGetMarketStatus:
+    def test_maps_status(self, provider: YFinanceProvider) -> None:
+        market = MagicMock()
+        market.status = {
+            "status": "open",
+            "open": datetime(2026, 12, 8, 14, 30, tzinfo=UTC),
+            "close": datetime(2026, 12, 8, 21, 0, tzinfo=UTC),
+            "timezone": {"$text": "America/New_York"},
+        }
+        with patch("onefinance.providers.yfinance_provider.yf.Market", return_value=market) as ctor:
+            status = provider.get_market_status("us")
+        ctor.assert_called_once_with("US")
+        assert isinstance(status, MarketStatus)
+        assert status.is_open is True
+        assert status.timezone == "America/New_York"
+        assert status.close_time == datetime(2026, 12, 8, 21, 0, tzinfo=UTC)
+
+    def test_unknown_market_not_supported(self, provider: YFinanceProvider) -> None:
+        with patch(
+            "onefinance.providers.yfinance_provider.yf.Market",
+            side_effect=ValueError("Unknown market"),
+        ):
+            with pytest.raises(NotSupportedError):
+                provider.get_market_status("XX")
+
+
+class TestGetIndustryOverview:
+    def test_maps_industry(self, provider: YFinanceProvider) -> None:
+        ind = MagicMock()
+        ind.name = "Semiconductors"
+        ind.overview = {"market_weight": 0.2857}
+        ind.top_companies = pd.DataFrame(
+            {"name": ["NVIDIA", "Broadcom"]}, index=pd.Index(["NVDA", "AVGO"], name="symbol")
+        )
+        with patch("onefinance.providers.yfinance_provider.yf.Industry", return_value=ind) as ctor:
+            info = provider.get_industry_overview("Semiconductor Equipment")
+        ctor.assert_called_once_with("semiconductor-equipment")
+        assert info.name == "Semiconductors"
+        assert info.top_companies == ["NVDA", "AVGO"]

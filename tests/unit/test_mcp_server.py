@@ -1,0 +1,165 @@
+"""Unit tests for the MCP server."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Generator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
+
+from onefinance.core.client import OneFinanceClient
+from onefinance.core.errors import NotSupportedError
+from onefinance.core.models import CompanyInfo, InstitutionalHolder, Quote
+from onefinance.mcp_server import _keep_nearest, build_server
+from onefinance.providers.base import BaseProvider
+
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+class StubProvider(BaseProvider):
+    name = "yfinance"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.quote_calls = 0
+
+    def is_rate_limited(self, response: object) -> bool:
+        return False
+
+    def cooldown_for(self, response: object) -> float:
+        return 0.0
+
+    def get_quote(self, symbol: str) -> Quote:
+        self.quote_calls += 1
+        return Quote(
+            symbol=symbol,
+            timestamp=NOW,
+            price=150.0,
+            change_pct=0.5,
+            volume=5000,
+            source="yfinance",
+            fetched_at=NOW,
+        )
+
+    def get_info(self, symbol: str) -> CompanyInfo:
+        raise NotSupportedError(self.name, "info")
+
+    def _holder(self, symbol: str, name: str) -> list[InstitutionalHolder]:
+        return [
+            InstitutionalHolder(
+                symbol=symbol, holder_name=name, shares=1, source="yfinance", fetched_at=NOW
+            )
+        ]
+
+    def get_institutional_holders(self, symbol: str) -> list[InstitutionalHolder]:
+        return self._holder(symbol, "Institution")
+
+    def get_mutual_fund_holders(self, symbol: str) -> list[InstitutionalHolder]:
+        return self._holder(symbol, "Fund")
+
+
+@pytest.fixture
+def provider() -> StubProvider:
+    return StubProvider()
+
+
+@pytest.fixture
+def server(tmp_path: Path, provider: StubProvider) -> Generator[MCPServer]:
+    client = OneFinanceClient(
+        providers=[provider],
+        fallback_order=["yfinance"],
+        cache_dir=tmp_path / "cache",
+        audit_log_path=tmp_path / "audit.jsonl",
+    )
+    yield build_server(client)
+    client.close()
+
+
+@pytest.mark.asyncio
+async def test_tools_are_read_only(server: MCPServer) -> None:
+    tools = await server.list_tools()
+    names = {tool.name for tool in tools}
+    assert {"get_quote", "get_price_history", "search_symbols", "check_providers"} <= names
+    for tool in tools:
+        assert tool.annotations is not None
+        assert tool.annotations.read_only_hint is True
+
+
+@pytest.mark.asyncio
+async def test_quote_envelope_carries_provenance(server: MCPServer, provider: StubProvider) -> None:
+    result = await server.call_tool("get_quote", {"symbol": "AAPL"})
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope is not None
+    assert envelope["status"] == "success"
+    assert envelope["data"]["price"] == 150.0
+    assert envelope["data"]["price_age_seconds"] > 0
+    meta = envelope["metadata"]
+    assert meta["sources"] == ["yfinance"]
+    assert meta["fetched_at"] == NOW.isoformat()
+    assert meta["age_seconds"] > 0
+    assert meta["cache_hit"] is False
+
+    again = await server.call_tool("get_quote", {"symbol": "AAPL"})
+    assert isinstance(again, CallToolResult)
+    assert again.structured_content is not None
+    assert again.structured_content["metadata"]["cache_hit"] is True
+    assert provider.quote_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_finance_error_becomes_tool_error_with_code(server: MCPServer) -> None:
+    with pytest.raises(ToolError) as excinfo:
+        await server.call_tool("get_company_info", {"symbol": "AAPL"})
+    message = str(excinfo.value)
+    error = json.loads(message[message.index("{") :])
+    assert error["code"] == "ALL_PROVIDERS_FAILED"
+    assert error["retry_safe"] is False
+
+
+def test_keep_nearest_trims_rows_around_center() -> None:
+    rows = [{"strike": float(k)} for k in range(100, 201, 10)]
+    envelope = {"data": {"strikes": rows}, "metadata": {}}
+    result = _keep_nearest(envelope, "strikes", 152.0, 3)
+    assert [row["strike"] for row in result["data"]["strikes"]] == [140.0, 150.0, 160.0]
+    assert result["metadata"]["strikes_omitted"] == 8
+
+
+@pytest.mark.asyncio
+async def test_new_analytics_tools_are_listed(server: MCPServer) -> None:
+    names = {tool.name for tool in await server.list_tools()}
+    assert {
+        "get_gex",
+        "get_max_pain",
+        "get_iv_rank",
+        "get_market_sentiment",
+        "get_fund_holdings",
+        "get_peers",
+        "screen_stocks",
+        "get_sector_overview",
+        "get_industry_overview",
+        "get_economic_calendar",
+        "get_treasury_rates",
+        "get_corporate_actions",
+        "get_dcf",
+        "get_ipo_calendar",
+        "get_splits_calendar",
+    } <= names
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mutual_funds", "holder"), [(False, "Institution"), (True, "Fund")])
+async def test_holders_tool_selects_holder_kind(
+    server: MCPServer, mutual_funds: bool, holder: str
+) -> None:
+    result = await server.call_tool(
+        "get_institutional_holders", {"symbol": "AAPL", "mutual_funds": mutual_funds}
+    )
+    assert isinstance(result, CallToolResult)
+    assert result.structured_content is not None
+    assert result.structured_content["data"][0]["holder_name"] == holder

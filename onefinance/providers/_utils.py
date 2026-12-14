@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import importlib
 import math
 from datetime import UTC, date, datetime
 from typing import Any
+from urllib.parse import parse_qsl
 
 from onefinance._clock import get_clock
+
+
+class LazyModule:
+    """Stand-in for a module that is imported on first attribute access."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(importlib.import_module(self._name), attr)
 
 
 def _safe_float(value: Any) -> float | None:
@@ -26,6 +38,15 @@ def _safe_int(value: Any) -> int | None:
         return int(value)
     except (ValueError, TypeError):
         return None
+
+
+def parse_price_range(raw: Any) -> tuple[float | None, float | None, float | None]:
+    """Split an IPO price ("10.00" or "9.00-11.00") into ``(low, high, price)``."""
+    text = str(raw or "").strip()
+    if "-" in text:
+        low, _, high = text.partition("-")
+        return _safe_float(low), _safe_float(high), None
+    return None, None, _safe_float(text) if text else None
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -93,3 +114,19 @@ def change_pct_from_prev_close(price: float, prev_close: float | None) -> float 
     if prev_close is None or prev_close <= 0:
         return None
     return round((price - prev_close) / prev_close * 100, 4)
+
+
+def screen_params(query: str) -> dict[str, str]:
+    """Parse a screener query string. Without ``country`` or ``exchange``, use US listings.
+
+    Yahoo and FMP otherwise mix in foreign listings with market caps in local
+    currency, which rank above US companies. ``country=all`` searches every market.
+    An empty query stays empty: it has no filter to scope.
+    """
+    params = dict(parse_qsl(query))
+    country = params.get("country", "").strip()
+    if country.lower() == "all":
+        del params["country"]
+    elif params and not country and "exchange" not in params:
+        params["country"] = "US"
+    return params

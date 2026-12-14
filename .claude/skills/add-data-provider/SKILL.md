@@ -48,8 +48,9 @@ class NewProvider(HttpProviderMixin, BaseProvider):
         # override only if the API has quirks beyond plain HTTP 429 + Retry-After
         ...
 
-    def get_price_history(self, symbol, start, end, interval="1d") -> list[PriceBar]:
-        ...  # only implement the endpoints this API actually supports
+    def get_price_history(
+        self, symbol, start, end, interval="1d"
+    ) -> list[PriceBar]: ...  # only implement the endpoints this API actually supports
 ```
 
 - Mix in `HttpProviderMixin` (`onefinance/providers/_http.py`) for httpx-based providers — gives
@@ -68,11 +69,15 @@ class NewProvider(HttpProviderMixin, BaseProvider):
 ### 2. `onefinance/providers/__init__.py` — register the factory
 
 ```python
-def _build_new_provider(cfg: ProviderConfig, http_client: httpx.Client | None) -> BaseProvider | None:
+def _build_new_provider(
+    cfg: ProviderConfig, http_client: httpx.Client | None
+) -> BaseProvider | None:
     if not cfg.api_key:
         return None
     from onefinance.providers.new_provider import NewProvider
+
     return NewProvider(api_key=cfg.api_key, timeout=cfg.timeout_s, http_client=http_client)
+
 
 register(ProviderSpec("new_provider", _build_new_provider, requires_api_key=True))
 ```
@@ -113,6 +118,7 @@ def test_new_provider_with_key(self) -> None:
         p = build("new_provider", cfg)
     assert p is not None and p.name == "new_provider"
 
+
 def test_new_provider_without_key_returns_none(self) -> None:
     cfg = ProviderConfig(name="new_provider", api_key_env="NEW_PROVIDER_API_KEY", timeout_s=10)
     with patch.dict("os.environ", {}, clear=True):
@@ -130,11 +136,11 @@ relevant tier lists in that same template string — this is separate from
 `config.py`'s `DEFAULT_TIERS` and easy to forget since nothing fails loudly if it's
 stale, the generated config is just incomplete.
 
-### 7. Docs — README.md, CLAUDE.md
+### 7. Docs — README.md, AGENTS.md
 
 Both have a "Provider coverage" / "Provider capability matrix" table
 (`| Endpoint | FMP | Finnhub | Twelve Data | YFinance |`). Add a column for the new
-provider and a `✓`/`—` row entry per endpoint it supports. CLAUDE.md also has an
+provider and a `✓`/`—` row entry per endpoint it supports. AGENTS.md also has an
 "Environment Variables" table — add the new `*_API_KEY` row, and a "Provider API
 References" section — add a link to the new provider's API docs.
 

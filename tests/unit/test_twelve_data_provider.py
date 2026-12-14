@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from onefinance.core.errors import ConfigError, ProviderError, RateLimitError
-from onefinance.core.models import CompanyInfo, EarningsRecord, NewsArticle, PriceBar, Quote
+from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError, RateLimitError
+from onefinance.core.models import CompanyInfo, EarningsRecord, PriceBar, Quote
 from onefinance.providers.base import QuoteBatch
 from onefinance.providers.twelve_data import TwelveDataProvider
 
@@ -437,115 +437,76 @@ class TestGetInfo:
 
 
 # -----------------------------------------------------------------------
-# get_news
-# -----------------------------------------------------------------------
-
-_NEWS_LIST_PAYLOAD = [
-    {
-        "title": "Apple hits record high",
-        "url": "https://example.com/1",
-        "source": {"name": "Reuters"},
-        "published_at": "2024-01-15T10:30:00Z",
-        "description": "Apple shares hit a new record.",
-    },
-    {
-        "title": "iPhone sales surge",
-        "url": "https://example.com/2",
-        "source": {"name": "Bloomberg"},
-        "published_at": "2024-01-14T09:00:00Z",
-        "description": None,
-    },
-]
-
-_NEWS_DICT_PAYLOAD = {"status": "ok", "data": _NEWS_LIST_PAYLOAD}
-
-
-class TestGetNews:
-    def test_returns_list_format(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_NEWS_LIST_PAYLOAD)):
-            news = provider.get_news("AAPL")
-        assert len(news) == 2
-        assert isinstance(news[0], NewsArticle)
-        assert news[0].title == "Apple hits record high"
-        assert news[0].publisher == "Reuters"
-        assert news[0].source == "twelve_data"
-
-    def test_returns_dict_format(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_NEWS_DICT_PAYLOAD)):
-            news = provider.get_news("AAPL")
-        assert len(news) == 2
-
-    def test_empty_returns_empty_list(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response([])):
-            news = provider.get_news("AAPL")
-        assert news == []
-
-    def test_limit_respected(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_NEWS_LIST_PAYLOAD)):
-            news = provider.get_news("AAPL", limit=1)
-        assert len(news) == 1
-
-
-# -----------------------------------------------------------------------
 # get_earnings
 # -----------------------------------------------------------------------
 
+# Shape of Twelve Data /earnings (live response, 2026-12).
 _EARNINGS_PAYLOAD = {
-    "symbol": "AAPL",
-    "status": "ok",
+    "meta": {"symbol": "AAPL", "currency": "USD"},
     "earnings": [
+        {"date": "2027-01-28", "time": "After Hours", "eps_estimate": 2.4, "eps_actual": None},
         {
-            "date": "2024-01-25",
-            "period": "Q1 2024",
-            "actual_eps": 2.18,
-            "consensus_eps": 2.10,
-            "surprise_eps": 0.08,
-            "revenue_actual": 119575000000,
-            "revenue_estimate": 117930000000,
+            "date": "2026-11-02",
+            "time": "After Hours",
+            "eps_estimate": 1.98,
+            "eps_actual": 2.1,
+            "difference": 0.12,
+            "surprise_prc": 6.06,
         },
         {
-            "date": "2023-10-26",
-            "period": "Q4 2023",
-            "actual_eps": 1.46,
-            "consensus_eps": 1.39,
-            "surprise_eps": 0.07,
-            "revenue_actual": None,
-            "revenue_estimate": None,
+            "date": "2026-07-30",
+            "time": "After Hours",
+            "eps_estimate": 1.89,
+            "eps_actual": 2.02,
+            "difference": 0.13,
+            "surprise_prc": 6.88,
         },
     ],
+    "status": "ok",
 }
 
 
 class TestGetEarnings:
-    def test_returns_earnings_list(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_EARNINGS_PAYLOAD)):
-            records = provider.get_earnings("AAPL")
-        assert len(records) == 2
-        assert isinstance(records[0], EarningsRecord)
-        assert records[0].eps_actual == pytest.approx(2.18)
-        assert records[0].eps_estimate == pytest.approx(2.10)
-        assert records[0].revenue_actual == pytest.approx(119575000000)
-        assert records[0].source == "twelve_data"
-
-    def test_none_revenue_fields(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(_EARNINGS_PAYLOAD)):
-            records = provider.get_earnings("AAPL")
-        assert records[1].revenue_actual is None
-        assert records[1].revenue_estimate is None
-
-    def test_empty_earnings(self, provider: TwelveDataProvider) -> None:
-        payload = {"symbol": "AAPL", "status": "ok", "earnings": []}
-        with patch.object(provider._client, "get", return_value=_mock_response(payload)):
-            records = provider.get_earnings("AAPL")
-        assert records == []
-
-    def test_quarterly_passes_period(self, provider: TwelveDataProvider) -> None:
+    def test_maps_reported_quarters(self, provider: TwelveDataProvider) -> None:
         with patch.object(
             provider._client, "get", return_value=_mock_response(_EARNINGS_PAYLOAD)
         ) as mock_get:
-            provider.get_earnings("AAPL", period="quarterly")
-        call_kwargs = mock_get.call_args
-        assert "quarterly" in str(call_kwargs)
+            records = provider.get_earnings("AAPL")
+        assert "period" not in mock_get.call_args.kwargs["params"]
+        assert [(r.fiscal_date, r.period) for r in records] == [
+            (date(2026, 11, 2), "2026-Q4"),
+            (date(2026, 7, 30), "2026-Q3"),
+        ]
+        first = records[0]
+        assert isinstance(first, EarningsRecord)
+        assert (first.eps_actual, first.eps_estimate, first.eps_surprise) == (2.1, 1.98, 0.12)
+        assert first.source == "twelve_data"
+
+    def test_empty_earnings(self, provider: TwelveDataProvider) -> None:
+        payload = {"status": "ok", "earnings": []}
+        with patch.object(provider._client, "get", return_value=_mock_response(payload)):
+            assert provider.get_earnings("AAPL") == []
+
+
+class TestPlanGated:
+    """The free plan answers 403 for /profile and /earnings outside its demo symbols."""
+
+    _BODY = {
+        "code": 403,
+        "message": "/profile is available exclusively with grow",
+        "status": "error",
+    }
+
+    def test_http_403_is_not_supported(self, provider: TwelveDataProvider) -> None:
+        with patch.object(provider._client, "get", return_value=_mock_response(self._BODY, 403)):
+            with pytest.raises(NotSupportedError) as exc_info:
+                provider.get_info("MSFT")
+        assert exc_info.value.http_status == 403
+
+    def test_error_body_403_is_not_supported(self, provider: TwelveDataProvider) -> None:
+        with patch.object(provider._client, "get", return_value=_mock_response(self._BODY)):
+            with pytest.raises(NotSupportedError):
+                provider.get_earnings("MSFT")
 
 
 # -----------------------------------------------------------------------
@@ -556,8 +517,8 @@ class TestGetEarnings:
 class TestTwelveDataSupports:
     def test_new_endpoints_supported(self, provider: TwelveDataProvider) -> None:
         assert provider.supports("info")
-        assert provider.supports("news")
         assert provider.supports("earnings")
+        assert not provider.supports("news")  # Twelve Data has no /news endpoint
 
     def test_still_unsupported(self, provider: TwelveDataProvider) -> None:
         assert not provider.supports("dcf")

@@ -26,7 +26,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
 )
-from onefinance.providers.finnhub import FinnhubProvider, _xbrl_float, _xbrl_float_opt
+from onefinance.providers.finnhub import FinnhubProvider, _xbrl_float
 
 
 @pytest.fixture
@@ -189,7 +189,7 @@ class TestGetQuote:
         with patch.object(provider._client, "get", return_value=_mock_response({"c": None})):
             with pytest.raises(ProviderError) as exc_info:
                 provider.get_quote("AAPL")
-        assert exc_info.value.code == "SYMBOL_NOT_FOUND"
+        assert exc_info.value.code == "DATA_NOT_FOUND"
 
     def test_symbol_uppercased(self, provider: FinnhubProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(self._quote_data)):
@@ -470,7 +470,7 @@ class TestGetInsiderTrades:
 
 
 # -----------------------------------------------------------------------
-# _xbrl_float / _xbrl_float_opt helpers
+# _xbrl_float helpers
 # -----------------------------------------------------------------------
 
 
@@ -483,19 +483,16 @@ class TestXbrlHelpers:
         vals = {"us-gaap:Revenues": "bad", "us-gaap:SalesRevenueNet": "200.0"}
         assert _xbrl_float(vals, ["us-gaap:Revenues", "us-gaap:SalesRevenueNet"]) == 200.0
 
-    def test_xbrl_float_returns_zero_when_no_match(self) -> None:
-        assert _xbrl_float({}, ["us-gaap:NoMatch"]) == 0.0
+    def test_xbrl_float_returns_none_when_no_match(self) -> None:
+        assert _xbrl_float({}, ["us-gaap:NoMatch"]) is None
 
-    def test_xbrl_float_opt_returns_none_when_no_match(self) -> None:
-        assert _xbrl_float_opt({}, ["us-gaap:NoMatch"]) is None
-
-    def test_xbrl_float_opt_skips_unconvertible(self) -> None:
+    def test_xbrl_float_all_unconvertible(self) -> None:
         vals = {"us-gaap:Assets": "bad"}
-        assert _xbrl_float_opt(vals, ["us-gaap:Assets"]) is None
+        assert _xbrl_float(vals, ["us-gaap:Assets"]) is None
 
-    def test_xbrl_float_opt_returns_value(self) -> None:
+    def test_xbrl_float_returns_value(self) -> None:
         vals = {"us-gaap:Assets": "500.0"}
-        assert _xbrl_float_opt(vals, ["us-gaap:Assets"]) == 500.0
+        assert _xbrl_float(vals, ["us-gaap:Assets"]) == 500.0
 
 
 # -----------------------------------------------------------------------

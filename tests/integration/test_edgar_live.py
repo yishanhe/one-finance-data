@@ -28,8 +28,8 @@ def test_income_annual_apple(edgar: SecEdgarProvider) -> None:
     latest = rows[0]
     assert isinstance(latest, IncomeStatement)
     # Apple's revenue is comfortably > $100B; sanity-check the reconstruction.
-    assert latest.revenue > 100e9
-    assert latest.net_income != 0.0
+    assert latest.revenue is not None and latest.revenue > 100e9
+    assert latest.net_income is not None and latest.net_income != 0.0
     assert latest.period.endswith("-FY")
 
 
@@ -40,7 +40,7 @@ def test_income_quarterly_is_discrete(edgar: SecEdgarProvider) -> None:
         assert isinstance(r, IncomeStatement)
         # A single discrete quarter must be well under the annual revenue —
         # proves the year-to-date cumulative fact was filtered out, not summed.
-        assert 0 < r.revenue < 200e9
+        assert r.revenue is not None and 0 < r.revenue < 200e9
         assert not r.period.endswith("Q4")  # Q4 omitted by design
 
 
@@ -49,10 +49,10 @@ def test_balance_and_cashflow(edgar: SecEdgarProvider) -> None:
     assert bal
     first_bal = bal[0]
     assert isinstance(first_bal, BalanceSheet)
-    assert first_bal.total_assets > 100e9
+    assert first_bal.total_assets is not None and first_bal.total_assets > 100e9
 
     cf = edgar.get_financials("AAPL", "cashflow", "annual")
     assert cf
     first_cf = cf[0]
     assert isinstance(first_cf, CashFlow)
-    assert first_cf.operating_cash_flow > 0
+    assert first_cf.operating_cash_flow is not None and first_cf.operating_cash_flow > 0

@@ -158,6 +158,8 @@ ofclient estimates AAPL                     # forward-looking analyst estimates
 # Technical analysis
 ofclient indicators AAPL                    # MA, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
+ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
+ofclient indicators NVDA,AMD,AVGO --range 6m --no-quote
 
 # Alternative data
 ofclient news AAPL
@@ -206,6 +208,97 @@ ofclient audit follow                       # tail live entries (Ctrl-C to stop)
 ofclient audit follow --status error        # stream errors only
 ofclient audit truncate --confirm           # permanently clear all entries
 ```
+
+### Reading data quality and recovery signals
+
+`ofclient capabilities` reports `quality_version: 2` alongside the existing 1.0
+envelope version. Each command declares its default JSON `data_shape` and
+`fields`. For model-backed results, `nullable_fields` lists values that may
+be null. Check `by_statement`, `with_expiration` and `batch` for variants.
+Single-symbol shapes are unchanged.
+
+**Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
+a missing EPS previously returned as `{"eps_basic": 0.0}` becomes
+`{"eps_basic": null}`. An explicit reported zero stays zero. Guard arithmetic
+against missing inputs. The CLI flags missing core fields or contradictions
+with `metadata.data_quality = "partial"`. Inspect `quality_issues` for the
+affected fiscal dates. `missing_fields` also lists unavailable optional items.
+Rows with no usable core data across the entire response trigger provider fallback.
+
+Ratios use fractions for yields, margins and returns. For example, a Yahoo
+yield of 0.33 percentage points becomes `{"dividend_yield": 0.0033}`. Remove
+any caller-side division by 100 for normalized fields. Yahoo debt/equity
+also uses a multiple, so a raw 79.5 becomes 0.795. See `metadata.metrics`
+for units, basis and source fields, and `data[].source_fields` for each
+row's exact mapping. A trailing P/E can include unusual items. An
+`includes_nonrecurring` value of `unknown` means the provider did not establish
+the treatment. Compare `metadata.requested_period` with the returned period.
+Alpha Vantage reports trailing figures even on a quarterly request. Some
+overview fields have a different or unknown basis.
+
+Old statement, ratio and price cache entries expire naturally.
+New reads bypass these entries, including financial last-known-good copies.
+
+**Price and indicator windows.** `adjusted` identifies selection of
+`adj_close` for display. Check `split_adjusted` separately for the OHLC
+basis. Read `split_events_in_window` together with `split_coverage`.
+Unknown coverage may conceal additional splits. History and locally cached
+actions supply the evidence without extra actions requests. A known split
+on an unsafe basis limits indicators to the bars since that split. Check
+`bars_used`, `indicator_stale` and `stale_reason` for `unsafe_split_window`.
+The client rejects malformed Yahoo bars and refreshes the full range when
+a price extension reports a split. An announced split changes the cache
+keys for all daily windows on its US/Eastern ex-date. When no completed bar
+covers the new basis, `split_after_last_bar` is true. The pre-split indicators
+remain available as historical values, and live comparisons return null.
+
+**Error handling.** Keep branching on `error.code`. For
+`ALL_PROVIDERS_FAILED`, inspect `error.cause`, `failures`, `retry_safe`
+and `retry_after_seconds`. A null delay means no exact wait is known.
+
+| Cause | Caller action |
+|---|---|
+| `SYMBOL_NOT_FOUND` | Verify the symbol before retrying. |
+| `ENDPOINT_NOT_CONFIGURED`, `PLAN_RESTRICTED`, `ACCESS_DENIED` | Check configuration or access with `doctor` and `providers check`. |
+| `RATE_LIMITED`, `COOLDOWN` | Respect the reported delay. |
+| `PROVIDER_DOWN`, `TIMEOUT`, `NETWORK_ERROR` | Use another source or back off when retryable. |
+| `ALL_PROVIDERS_FAILED` | Inspect the individual failures for mixed causes. |
+
+`metadata.provider_attempts` includes request IDs for audit correlation.
+`providers_skipped` lists missing keys and routing exclusions. Check
+`fallback_used` and `stale_age_s` before citing an older response. A Yahoo
+ticker news outage or empty feed can fall back to exact matches from Yahoo Search,
+identified by `news_route: "yahoo_search"`. Both routes depend on Yahoo.
+Quote volume of zero is ambiguous. Check `volume_status` for single quotes
+and `zero_or_unavailable_volume` for a batch. Partial `quotes` responses keep
+the successful rows and expose per-symbol causes and retry delays under
+`metadata.error_details`. For a wholly failed multi-symbol request, use
+`error.by_symbol`. Enrichment attempts count toward provider activity and
+share cooldowns across clients using the same cache.
+
+`capabilities --availability` and `providers check` summarize the last four
+hours of local provider observations. One failed attempt or a successful
+Yahoo Search fallback marks a provider endpoint degraded. Two consecutive
+failures mark it down. A normal success restores it. Missing symbols do
+not count against endpoint health. Unknown means there is no recent evidence.
+An endpoint is down only when every eligible provider is down.
+
+**Monitoring baskets.** Pass comma-separated tickers to `price` or
+`indicators`. Each distinct symbol produces one result in first-seen order,
+with its own status, data, error and metadata. The default concurrency is two
+workers. Use `--max-workers 1` for strict sequencing. Values up to eight
+are supported. Partial results exit successfully, so check `metadata.failed`.
+If all symbols fail, check `error.by_symbol`. The summary counts observed
+provider attempts and full cache hits. Provider calls can include several
+HTTP requests. Remaining quota is unknown. Reuse the same date range and
+pass `--no-quote` to compute indicators from cached prices alone. Use
+`indicators --dry-run` to inspect `would_fetch_history` and `would_fetch_quote`
+separately. The forecast accounts for reusable ranges, compatible quotes
+and explicit cache bypasses.
+
+For cron, run `ofclient doctor` using the target environment's executable.
+Use the absolute command in `executable.invocation` if PATH resolution is
+missing or shadowed. The check leaves system links unchanged.
 
 ### Exit codes
 

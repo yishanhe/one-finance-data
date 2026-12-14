@@ -194,7 +194,7 @@ class TestIncomeStatement:
             source="fmp",
             fetched_at=NOW,
         )
-        assert stmt.revenue > 0
+        assert stmt.revenue is not None and stmt.revenue > 0
         assert stmt.currency == "USD"
 
     def test_negative_revenue_allowed(self) -> None:
@@ -290,7 +290,7 @@ class TestBalanceSheet:
             source="fmp",
             fetched_at=NOW,
         )
-        assert bs.total_assets > 0
+        assert bs.total_assets is not None and bs.total_assets > 0
 
 
 class TestCashFlow:
@@ -307,7 +307,7 @@ class TestCashFlow:
             source="fmp",
             fetched_at=NOW,
         )
-        assert cf.free_cash_flow > 0
+        assert cf.free_cash_flow is not None and cf.free_cash_flow > 0
 
 
 # -----------------------------------------------------------------------

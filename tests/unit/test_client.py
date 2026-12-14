@@ -1456,7 +1456,7 @@ class _RangeProvider(BaseProvider):
                     adj_close=100.5,
                     volume=1_000_000,
                     source=self.name,
-                    fetched_at=NOW,
+                    fetched_at=datetime.now(UTC),
                 )
             )
             d = d.fromordinal(d.toordinal() + 1)

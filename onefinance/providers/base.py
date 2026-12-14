@@ -71,6 +71,14 @@ _ENDPOINT_METHODS: dict[str, str] = {
 }
 
 
+class QuoteBatch(list[Quote]):
+    """Successful quotes plus symbol-specific errors from a concurrent fan-out."""
+
+    def __init__(self, quotes: list[Quote], errors: dict[str, FinanceError]) -> None:
+        super().__init__(quotes)
+        self.errors = errors
+
+
 class BaseProvider(ABC):
     """Abstract base for financial data provider adapters.
 
@@ -124,18 +132,19 @@ class BaseProvider(ABC):
             raise NotSupportedError(self.name, "quotes")
 
         quotes_by_symbol: dict[str, Quote] = {}
-        first_error: FinanceError | None = None
+        errors: dict[str, FinanceError] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(symbols), 10)) as executor:
             futures = {executor.submit(self.get_quote, symbol): symbol for symbol in symbols}
             for future, symbol in ((future, futures[future]) for future in futures):
                 try:
                     quotes_by_symbol[symbol] = future.result()
                 except FinanceError as exc:
-                    first_error = first_error or exc
-                    continue
-        if not quotes_by_symbol and first_error is not None:
-            raise first_error
-        return [quotes_by_symbol[symbol] for symbol in symbols if symbol in quotes_by_symbol]
+                    errors[symbol] = exc
+        if len(symbols) == 1 and errors:
+            raise next(iter(errors.values()))
+        return QuoteBatch(
+            [quotes_by_symbol[symbol] for symbol in symbols if symbol in quotes_by_symbol], errors
+        )
 
     def get_financials(
         self,

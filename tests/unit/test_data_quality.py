@@ -1,0 +1,236 @@
+"""Regression fixtures for the December 2026 data quality report."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pandas as pd  # type: ignore[import-untyped]
+import pytest
+from pydantic import ValidationError
+
+from onefinance.core.client import OneFinanceClient
+from onefinance.core.models import PriceBar
+from onefinance.core.quality import normalize_ratios
+from onefinance.indicators.core import compute_indicators, price_metadata
+from onefinance.providers.alpha_vantage import AlphaVantageProvider
+from onefinance.providers.fmp import FMPProvider
+from onefinance.providers.yfinance_provider import YFinanceProvider
+from tests.unit.test_cli_cache_metadata import invoke
+from tests.unit.test_client import _RangeProvider
+
+
+def test_goog_missing_contradiction_zero_and_cache(tmp_path: Path) -> None:
+    frame = pd.DataFrame(
+        {
+            pd.Timestamp("2025-12-31"): {
+                "Operating Revenue": 9,
+                "Gross Profit": 6,
+                "Cost Of Revenue": 3,
+                "Basic EPS": float("nan"),
+            },
+            pd.Timestamp("2024-12-31"): {"Total Revenue": 0, "Gross Profit": 6, "Basic EPS": 0},
+        }
+    )
+    with patch("onefinance.providers.yfinance_provider.yf.Ticker") as ticker:
+        ticker.return_value.income_stmt = frame
+        ticker.return_value.info = {"currency": "USD"}
+        with OneFinanceClient(YFinanceProvider(), cache_dir=tmp_path, audit=False) as client:
+            args = ["financials", "GOOG"]
+            response = invoke(client, args)
+            first, second = response["data"]
+            assert first["revenue"] is None and first["eps_basic"] is None
+            assert first["eps_diluted"] is None and first["gross_profit"] == 6
+            assert second["revenue"] == second["eps_basic"] == 0
+            meta = response["metadata"]
+            assert meta["data_quality"] == "partial"
+            assert {"revenue", "eps_basic", "eps_diluted"} <= set(meta["missing_fields"])
+            issue = next(x for x in meta["quality_issues"] if x["code"] == "inconsistent")
+            assert issue["fiscal_date"] == "2024-12-31"
+            limited = invoke(client, [*args, "--limit", "1"])["metadata"]
+            assert limited["cache_hit"]
+            assert all(x["code"] != "inconsistent" for x in limited["quality_issues"])
+            ticker.return_value.income_stmt = pd.DataFrame()
+            stale = invoke(client, [*args, "--no-cache"])
+            assert stale["data"] == response["data"]
+            assert stale["metadata"]["cache_status"] == "stale"
+            assert stale["metadata"]["stale_age_s"] is not None
+            assert stale["metadata"]["quality_issues"] == meta["quality_issues"]
+
+
+def test_missing_inputs_cannot_produce_eps_or_cashflow() -> None:
+    now = datetime.now(UTC)
+    av = AlphaVantageProvider(api_key="test")
+    cash = av._normalise_cashflow({"operatingCashflow": "10", "dividendPayout": "0"}, "ABC", now)
+    assert cash.free_cash_flow is cash.capital_expenditure is None
+    assert cash.dividends_paid == 0
+    fmp = FMPProvider(api_key="test")
+    income = fmp._normalise_income({"date": "2025-01-01", "eps": 0, "revenue": None}, "ABC", now)
+    assert income.revenue is income.eps_diluted is None
+    assert income.eps_basic == 0
+    assert fmp._normalise_balance({"date": "2025-01-01"}, "ABC", now).total_debt is None
+
+
+@pytest.mark.parametrize(
+    ("provider", "source", "raw"),
+    [
+        ("yfinance", "dividendYield", 0.33),
+        ("finnhub", "dividendYieldIndicatedAnnual", 0.33),
+        ("fmp", "dividendYield", 0.0033),
+        ("alpha_vantage", "DividendYield", "0.0033"),
+    ],
+)
+def test_yield_unit_uses_source_not_magnitude(provider: str, source: str, raw: Any) -> None:
+    result = normalize_ratios(provider, {source: raw})
+    assert result["dividend_yield"] == pytest.approx(0.0033)
+    assert result["source_fields"]["dividend_yield"] == source
+
+
+def test_finnhub_mixed_basis_and_explicit_zero() -> None:
+    result = normalize_ratios(
+        "finnhub",
+        {
+            "peAnnual": 0,
+            "peTTM": 32,
+            "roeTTM": 127.61,
+            "grossMarginTTM": 48.79,
+            "totalDebt/totalEquityAnnual": 0.7,
+        },
+    )
+    assert result["pe_ratio"] == 0
+    assert result["source_fields"]["pe_ratio"] == "peAnnual"
+    assert result["return_on_equity"] == pytest.approx(1.2761)
+    assert result["gross_margin"] == pytest.approx(0.4879)
+    assert result["debt_to_equity"] == 0.7
+
+
+def test_ratio_semantics_survive_disk_cache(tmp_path: Path) -> None:
+    with patch("onefinance.providers.yfinance_provider.yf.Ticker") as ticker:
+        ticker.return_value.info = {
+            "quoteType": "EQUITY",
+            "dividendYield": 0.33,
+            "profitMargins": 0.50031,
+            "trailingPE": 14.02,
+        }
+        for hit in [False, True]:
+            with OneFinanceClient(YFinanceProvider(), cache_dir=tmp_path, audit=False) as client:
+                response = invoke(client, ["ratios", "GOOG", "--period", "quarterly"])
+                assert response["metadata"]["cache_hit"] is hit
+                metrics = response["metadata"]["metrics"]
+                assert metrics["pe_ratio"] == {
+                    "unit": "multiple",
+                    "source_field": "trailingPE",
+                    "basis": "TTM",
+                    "includes_nonrecurring": "unknown",
+                }
+                assert metrics["dividend_yield"]["unit"] == "fraction"
+                assert response["data"][0]["net_margin"] == 0.50031
+                assert response["data"][0]["dividend_yield"] == pytest.approx(0.0033)
+
+
+def series() -> list[PriceBar]:
+    return [
+        PriceBar(
+            symbol="SNDK",
+            date=date(2025, 1, 1) + timedelta(days=i),
+            open=80 + i,
+            high=81 + i,
+            low=79 + i,
+            close=80 + i,
+            adj_close=78 + i,
+            volume=120,
+            split_ratio=0,
+            split_adjusted=True,
+            source="yfinance",
+            fetched_at=datetime.now(UTC),
+        )
+        for i in range(70)
+    ]
+
+
+def test_adjusted_split_matches_control_and_unknown_window_is_trimmed() -> None:
+    bars = series()
+    reference = compute_indicators(bars)
+    bars[60] = bars[60].model_copy(update={"split_ratio": 8.0})
+    actual = compute_indicators(bars)
+    assert actual.ma60 == reference.ma60
+    assert actual.macd_dif == reference.macd_dif
+    assert actual.atr14 == reference.atr14
+    assert actual.price_metadata["split_events_in_window"] == [
+        {"date": bars[60].date.isoformat(), "ratio": 8}
+    ]
+    assert price_metadata(bars, adjusted=True)["close_field"] == "adj_close"
+    assert price_metadata(bars[:50])["split_events_in_window"] == []
+    for basis in [False, None]:
+        raw = [bar.model_copy(update={"split_adjusted": basis}) for bar in bars]
+        safe = compute_indicators(raw)
+        assert safe.indicator_stale and safe.stale_reason == "unsafe_split_window"
+        assert safe.price_metadata["bars_used"] == 10
+        assert safe.ma60 is safe.macd_dif is safe.atr14 is None
+        assert safe.ma5 == reference.ma5
+    bars[59] = bars[59].model_copy(update={"close": bars[60].open * 8})
+    assert compute_indicators(bars).ma60 is None
+
+
+def test_invalid_prices_and_unknown_coverage() -> None:
+    row = series()[0].model_dump()
+    row.pop("split_ratio")
+    assert price_metadata([PriceBar.model_validate(row)])["split_coverage"] == "unknown"
+    with pytest.raises(ValidationError):
+        PriceBar.model_validate({**row, "close": float("inf")})
+
+
+def test_range_extension_refreshes_pre_split_history(tmp_path: Path) -> None:
+    split = date(2025, 1, 8)
+
+    class SplitProvider(_RangeProvider):
+        def get_price_history(
+            self, symbol: str, start: date, end: date, interval: str = "1d"
+        ) -> list[PriceBar]:
+            bars = super().get_price_history(symbol, start, end, interval)
+            return [
+                b.model_copy(
+                    update={
+                        "close": 100 if end >= split else 800,
+                        "split_ratio": 8 if b.date == split else 0,
+                        "split_adjusted": True,
+                    }
+                )
+                for b in bars
+            ]
+
+    provider = SplitProvider()
+    with OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client:
+        start = date(2025, 1, 2)
+        assert client.get_price_history("SNDK", start, date(2025, 1, 7))[0].close == 800
+        full = client.get_price_history("SNDK", start, date(2025, 1, 10))
+        assert provider.requests[-1][0] == start
+        assert all(bar.close == 100 for bar in full)
+        sub = client.get_price_history("SNDK", date(2025, 1, 6), date(2025, 1, 9))
+        for since in (start, date(2025, 1, 4)):
+            prior = client.get_price_history("SNDK", since, date(2025, 1, 7))
+            assert prior and all(bar.close == 100 for bar in prior)
+        assert provider.calls == 3
+        assert price_metadata(sub)["split_events_in_window"] == [{"date": "2025-01-08", "ratio": 8}]
+
+
+def test_old_statement_and_ratio_keys_do_not_match_new_records() -> None:
+    import hashlib
+    import json
+
+    from onefinance.cache.keys import make_key
+
+    for endpoint in ("financials", "ratios"):
+        for daily in (False, True):
+            args = {"symbol": "GOOG", "period": "annual"}
+            if endpoint == "financials":
+                args["statement"] = "income"
+            if daily:
+                args["date"] = date.today().isoformat()
+            legacy = json.dumps(args, sort_keys=True, separators=(",", ":"))
+            assert (
+                make_key(endpoint, **args)
+                != endpoint + ":" + hashlib.sha256(legacy.encode()).hexdigest()[:16]
+            )

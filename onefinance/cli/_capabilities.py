@@ -42,7 +42,11 @@ _FRESHNESS: dict[str, str] = {
 }
 
 _EXAMPLES: dict[str, list[str]] = {
-    "price": ["ofclient price AAPL --range 1y"],
+    "price": ["ofclient price AAPL --range 1y", "ofclient price NVDA,AMD --max-workers 2"],
+    "indicators": [
+        "ofclient indicators AAPL --range 1y",
+        "ofclient indicators NVDA,AMD --no-quote",
+    ],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
     "financials": ["ofclient financials AAPL --statement income --period annual"],
@@ -51,7 +55,6 @@ _EXAMPLES: dict[str, list[str]] = {
     "insiders": ["ofclient insiders AAPL --since 2024-01-01"],
     "ratios": ["ofclient ratios AAPL --period annual", "ofclient ratios AAPL --fresh"],
     "earnings": ["ofclient earnings AAPL"],
-    "indicators": ["ofclient indicators AAPL --range 1y"],
     "options": ["ofclient options AAPL", "ofclient options AAPL --expiration 2026-06-20"],
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
 }
@@ -84,6 +87,7 @@ def build_capabilities(app: typer.Typer) -> dict[str, Any]:
     ]
     return {
         "schema_version": "1.0",
+        "quality_version": 2,
         "commands": sorted(commands, key=lambda command: str(command["name"])),
     }
 
@@ -114,6 +118,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "arguments": [_parameter_capability(name, parameter) for parameter in command.params],
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
+    capability.update(_output_contract(name))
     if name == "indicators":
         capability["indicators"] = _indicator_fields()
     return capability
@@ -163,10 +168,124 @@ def _parameter_type(parameter: Parameter) -> str:
     return mapped
 
 
+def _output_contract(name: str) -> dict[str, Any]:
+    from dataclasses import fields
+
+    from pydantic import BaseModel
+
+    from onefinance.audit.models import AuditEntry, AuditStats
+    from onefinance.cli._audit_views import audit_stats_json
+    from onefinance.core import models as m
+    from onefinance.indicators.core import TechnicalIndicators
+    from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
+
+    lists: dict[str, type[BaseModel]] = {
+        "price": m.PriceBar,
+        "quotes": m.Quote,
+        "infos": m.CompanyInfo,
+        "financials": m.IncomeStatement,
+        "ratios": m.FinancialRatios,
+        "insiders": m.InsiderTrade,
+        "earnings": m.EarningsRecord,
+        "news": m.NewsArticle,
+        "actions": m.CorporateAction,
+        "holders": m.InstitutionalHolder,
+        "screen": m.ScreenerResult,
+        "peers": m.PeerCompany,
+        "calendar": m.EarningsCalendarEntry,
+        "macro": m.EconomicEvent,
+        "treasury": m.TreasuryRate,
+        "estimates": m.ForwardEstimates,
+    }
+    objects: dict[str, type[BaseModel]] = {
+        "quote": m.Quote,
+        "info": m.CompanyInfo,
+        "indicators": TechnicalIndicators,
+        "options-analytics": m.OptionsAnalytics,
+        "gex": GEXSnapshot,
+        "ivrank": IVRankResult,
+        "maxpain": MaxPainResult,
+        "short-interest": m.ShortInterest,
+        "sentiment": m.MarketSentiment,
+        "sector": m.SectorInfo,
+        "analyst": m.AnalystData,
+    }
+
+    def describe(model: type[BaseModel]) -> dict[str, Any]:
+        props = model.model_json_schema(mode="serialization")["properties"]
+        nullable = [
+            k for k, value in props.items() if "null" in _json_schema_type(value).split("|")
+        ]
+        return {"fields": list(props), "nullable_fields": nullable}
+
+    if name in lists or name in objects:
+        base = describe(lists[name] if name in lists else objects[name])
+        base["data_shape"] = "list" if name in lists else "dict"
+        if name in {"quote", "quotes"}:
+            base["fields"].append("price_age_seconds")
+        if name == "indicators":
+            base["fields"].insert(0, "symbol")
+        if name in {"price", "indicators"}:
+            base["batch"] = {
+                "syntax": "comma-separated symbols",
+                "data_shape": "list",
+                "fields": ["symbol", "status", "data", "error", "metadata"],
+                "item_data_shape": base["data_shape"],
+            }
+        if name == "financials":
+            base["by_statement"] = {
+                "income": describe(m.IncomeStatement),
+                "balance": describe(m.BalanceSheet),
+                "cashflow": describe(m.CashFlow),
+            }
+        return base
+    if name == "options":
+        return {
+            "data_shape": "list",
+            "item_type": "date",
+            "fields": [],
+            "with_expiration": {"data_shape": "dict", **describe(m.OptionChain)},
+        }
+    audit_fields = [f.name for f in fields(AuditEntry)]
+    if name == "audit recent":
+        return {"data_shape": "list", "fields": audit_fields}
+    if name == "audit follow":
+        return {"data_shape": "stream", "envelope": False, "fields": audit_fields}
+    if name == "audit stats":
+        return {
+            "data_shape": "dict",
+            "envelope": False,
+            "fields": list(audit_stats_json(AuditStats(), period_days=1)),
+        }
+    custom = {
+        "earnings-date": (
+            "symbol report_date year quarter time_of_day eps_estimate revenue_estimate"
+        ),
+        "warm": "warmed tasks failed total_ms endpoints_requested symbols",
+        "providers check": (
+            "providers tier_issues plan_gated summary "
+            "plan_gate_recommendations endpoint_availability"
+        ),
+        "version": "version schema_version",
+        "doctor": "healthy executable summary active_providers fallback_order findings",
+        "audit path": "path enabled",
+        "audit truncate": "status path",
+        "cache stats": "entries size_mb size_limit_bytes hits misses hit_rate provider_usage",
+        "config init": "status path",
+        "config show": "tiers cache cooldown",
+        "providers status": "<provider>",
+    }
+    return {
+        "data_shape": "dict",
+        "fields": custom[name].split(),
+        "envelope": name in {"warm", "providers check", "earnings-date"},
+    }
+
+
 def _indicator_fields() -> list[dict[str, Any]]:
     from onefinance.indicators.core import TechnicalIndicators
 
-    schema = TechnicalIndicators.model_json_schema()
+    schema = TechnicalIndicators.model_json_schema(mode="serialization")
     required = set(schema.get("required", []))
     return [
         {

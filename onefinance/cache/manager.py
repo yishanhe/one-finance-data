@@ -14,6 +14,7 @@ import logging
 import operator
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -26,7 +27,7 @@ import diskcache  # type: ignore[import-untyped]
 import onefinance.core.models as _models  # noqa: F401  — ensure subclasses imported
 from onefinance._clock import get_clock
 from onefinance.cache.keys import make_key
-from onefinance.core.models import FinanceModel, PriceBar
+from onefinance.core.models import CorporateAction, FinanceModel, PriceBar
 
 logger = logging.getLogger(__name__)
 
@@ -649,6 +650,10 @@ class CacheManager:
     _ROUTER_STATE_PREFIX = "router_state"
     _ROUTER_STATE_TTL = 4 * 3600  # 4 h max — aligned with max_backoff default
 
+    def router_transaction(self) -> AbstractContextManager[None]:
+        """Serialize the short read-modify-write of a provider endpoint state."""
+        return cast(AbstractContextManager[None], self._cache.transact())
+
     def get_router_state(self, provider: str, endpoint: str) -> Mapping[str, object] | None:
         """Load persisted cooldown state for a provider endpoint."""
         key = f"{self._ROUTER_STATE_PREFIX}:{provider}:{endpoint}"
@@ -762,9 +767,50 @@ class CacheManager:
     _RANGE_INDEX_TTL = 30 * 24 * 3600  # match fully-historical price TTL
     _RANGE_INDEX_MAX = 64  # cap entries per (symbol, interval)
 
+    def price_splits(
+        self, symbol: str, bars: Sequence[PriceBar] = (), *, persist: bool = True
+    ) -> dict[date, float]:
+        """Merge dated split evidence independently of the cached bar windows."""
+        key = f"price_splits:{symbol}"
+        actions = self.get(make_key("corporate_actions", symbol=symbol))
+        observed = (
+            {
+                a.date: a.split_ratio
+                for a in actions
+                if isinstance(a, CorporateAction)
+                and a.action_type == "split"
+                and a.split_ratio
+                and a.split_ratio != 1
+            }
+            if isinstance(actions, list)
+            else {}
+        )
+        observed.update(
+            {b.date: b.split_ratio for b in bars if b.split_ratio and b.split_ratio != 1}
+        )
+        known: dict[date, float] = self._cache.get(key, default={})
+        if not persist:
+            return {**known, **observed}
+        if any(known.get(d) != ratio for d, ratio in observed.items()):
+            with self._cache.transact():
+                known = self._cache.get(key, default={})
+                known.update(observed)
+                self._cache.set(key, known)
+        return known
+
+    @staticmethod
+    def price_scope(interval: str, splits: Mapping[date, float]) -> str:
+        """Scope exact keys and range indexes to the same known split history."""
+        if not splits:
+            return interval
+        # Announcements may be cached days before prices change basis.
+        today = get_clock().now().astimezone(_ET).date()
+        effective = [(d.isoformat(), r) for d, r in sorted(splits.items()) if d <= today]
+        return make_key(interval, splits=effective) if effective else interval
+
     @staticmethod
     def _range_index_key(symbol: str, interval: str) -> str:
-        return f"price_index:v2:{symbol.upper()}:{interval}"
+        return f"price_index:v3:{symbol.upper()}:{interval}"
 
     def find_covering_price_range(
         self, symbol: str, interval: str, start: date, end: date

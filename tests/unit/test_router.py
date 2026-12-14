@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from typing import Any, Never
 
@@ -164,6 +165,9 @@ class RouterStateCache:
 
     def set_augment(self, endpoint: str, symbol: str, value: Any, ttl: int = 300) -> None:
         pass
+
+    def router_transaction(self) -> nullcontext[None]:
+        return nullcontext()
 
     def get_router_state(self, provider: str, endpoint: str) -> dict[str, object] | None:
         return self.states.get(f"{provider}:{endpoint}")
@@ -1308,6 +1312,9 @@ class RecordingNegativeCache:
     def set_augment(self, endpoint: str, symbol: str, value: Any, ttl: int = 300) -> None:
         self.augments[(endpoint, symbol.upper())] = value
 
+    def router_transaction(self) -> nullcontext[None]:
+        return nullcontext()
+
     def get_router_state(self, provider: str, endpoint: str) -> dict[str, object] | None:
         return None
 
@@ -1478,6 +1485,9 @@ class TestAugmentNegativeCache:
         )
         assert router.dispatch("quote", lambda p: p.get_quote("AAPL"), symbol="AAPL").volume == 0
         assert not cache.neg and not cache.global_neg
+        state = router.get_provider_state("filler", "quote")
+        assert state and not state.is_available
+        router.reset_cooldowns()
         recovered = router.dispatch("quote", lambda p: p.get_quote("AAPL"), symbol="AAPL")
         assert recovered.volume == 500_000
         assert filler.call_count == 2
@@ -1678,7 +1688,14 @@ class TestEndpointAvailability:
             ),
         )
         report = router.endpoint_availability("economic_calendar")
-        assert report == {"status": "no_provider", "providers": [], "live_verified": False}
+        assert report == {
+            "status": "no_provider",
+            "providers": [],
+            "live_verified": False,
+            "health": "unknown",
+            "last_failure_at": None,
+            "last_success_at": None,
+        }
         assert quote_only._call_count == 0
 
     def test_macro_plan_gate_and_unverified_alternative(self) -> None:

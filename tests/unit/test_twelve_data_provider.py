@@ -12,6 +12,7 @@ import pytest
 
 from onefinance.core.errors import ConfigError, ProviderError, RateLimitError
 from onefinance.core.models import CompanyInfo, EarningsRecord, NewsArticle, PriceBar, Quote
+from onefinance.providers.base import QuoteBatch
 from onefinance.providers.twelve_data import TwelveDataProvider
 
 
@@ -191,7 +192,7 @@ class TestGetQuote:
         with patch.object(provider._client, "get", return_value=_mock_response({})):
             with pytest.raises(ProviderError) as exc_info:
                 provider.get_quote("AAPL")
-        assert exc_info.value.code == "SYMBOL_NOT_FOUND"
+        assert exc_info.value.code == "DATA_NOT_FOUND"
 
     def test_invalid_timestamp_falls_back(self, provider: TwelveDataProvider) -> None:
         data = dict(
@@ -249,12 +250,12 @@ class TestGetQuotes:
         assert quotes[0].symbol == "AAPL"
         assert quotes[0].price == 185.64
 
-    def test_missing_symbol_raises(self, provider: TwelveDataProvider) -> None:
+    def test_missing_symbol_preserves_sibling(self, provider: TwelveDataProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(self._batch_data)):
-            with pytest.raises(ProviderError) as exc_info:
-                # FAKE is missing from response
-                provider.get_quotes(["AAPL", "FAKE"])
-        assert exc_info.value.code == "SYMBOL_NOT_FOUND"
+            results = provider.get_quotes(["AAPL", "FAKE"])
+        assert [q.symbol for q in results] == ["AAPL"]
+        assert isinstance(results, QuoteBatch)
+        assert results.errors["FAKE"].code == "DATA_NOT_FOUND"
 
     def test_invalid_batch_response(self, provider: TwelveDataProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response([])):

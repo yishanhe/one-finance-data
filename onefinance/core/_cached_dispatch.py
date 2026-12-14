@@ -377,7 +377,7 @@ class CachedDispatcher:
             self._store_batch_results(
                 results=results,
                 missing_symbols=missing_symbols,
-                batch_result=list(batch_results.values()),
+                batch_result=batch_results,
                 context=context,
                 data_type=data_type,
                 ttl=ttl,
@@ -428,18 +428,16 @@ class CachedDispatcher:
         *,
         results: dict[str, B | FinanceError],
         missing_symbols: list[str],
-        batch_result: list[B],
+        batch_result: dict[str, B | FinanceError],
         context: AuditContext,
         data_type: str,
         ttl: int,
     ) -> None:
-        by_symbol: dict[str, B] = {
-            str(getattr(item, "symbol")): item
-            for item in batch_result
-            if getattr(item, "symbol", None) is not None
-        }
         for symbol in missing_symbols:
-            item = by_symbol.get(symbol)
+            item = batch_result.get(symbol)
+            if isinstance(item, FinanceError):
+                results[symbol] = item
+                continue
             if item is None:
                 results[symbol] = FinanceError(
                     "BATCH_RESULT_MISSING",

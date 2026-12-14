@@ -37,6 +37,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
 )
+from onefinance.core.quality import normalize_ratios
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
@@ -55,27 +56,11 @@ _SOURCE = "finnhub"
 _BASE_URL = "https://finnhub.io/api/v1"
 
 
-def _xbrl_float(vals: dict[str, Any], concepts: list[str]) -> float:
-    """Extract first matching XBRL concept value as float; default 0.0."""
+def _xbrl_float(vals: dict[str, Any], concepts: list[str]) -> float | None:
+    """Return the first finite fact, preserving explicit zeros."""
     for concept in concepts:
-        v = vals.get(concept)
-        if v is not None:
-            try:
-                return float(v)
-            except (ValueError, TypeError):
-                continue
-    return 0.0
-
-
-def _xbrl_float_opt(vals: dict[str, Any], concepts: list[str]) -> float | None:
-    """Like _xbrl_float but returns None instead of 0.0 when no concept matches."""
-    for concept in concepts:
-        v = vals.get(concept)
-        if v is not None:
-            try:
-                return float(v)
-            except (ValueError, TypeError):
-                continue
+        if (value := _safe_float(vals.get(concept))) is not None:
+            return value
     return None
 
 
@@ -231,17 +216,19 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
 
         data = self._get("quote", params={"symbol": sym})
 
-        if not data or data.get("c") is None:
+        price = _safe_float(data.get("c")) if data else None
+        if price is None:
             raise ProviderError(
-                code="SYMBOL_NOT_FOUND",
+                code="DATA_NOT_FOUND",
                 message=f"No quote found for '{symbol}' via Finnhub",
                 provider=self.name,
-                retry_safe=False,
+                retry_safe=True,
             )
+        if price <= 0:
+            raise NotSupportedError(self.name, "quote")
 
         ts = data.get("t")
         timestamp = datetime.fromtimestamp(ts, tz=UTC) if ts else now
-        price = float(data["c"])
         prev_close = _safe_float(data.get("pc"))
 
         return Quote(
@@ -388,13 +375,13 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                             currency="USD",
                             source=_SOURCE,
                             fetched_at=now,
-                            research_and_development=_xbrl_float_opt(
+                            research_and_development=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:ResearchAndDevelopmentExpense",
                                 ],
                             ),
-                            sga_expenses=_xbrl_float_opt(
+                            sga_expenses=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:SellingGeneralAndAdministrativeExpense",
@@ -433,25 +420,25 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                             currency="USD",
                             source=_SOURCE,
                             fetched_at=now,
-                            total_current_assets=_xbrl_float_opt(
+                            total_current_assets=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:AssetsCurrent",
                                 ],
                             ),
-                            total_current_liabilities=_xbrl_float_opt(
+                            total_current_liabilities=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:LiabilitiesCurrent",
                                 ],
                             ),
-                            inventory=_xbrl_float_opt(
+                            inventory=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:InventoryNet",
                                 ],
                             ),
-                            goodwill=_xbrl_float_opt(
+                            goodwill=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:Goodwill",
@@ -479,19 +466,21 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                             fiscal_date=fiscal_date,
                             operating_cash_flow=op_cf,
                             capital_expenditure=capex,
-                            free_cash_flow=op_cf - capex,
+                            free_cash_flow=op_cf - capex
+                            if op_cf is not None and capex is not None
+                            else None,
                             dividends_paid=_xbrl_float(vals, ["us-gaap:PaymentsOfDividends"]),
                             currency="USD",
                             source=_SOURCE,
                             fetched_at=now,
-                            depreciation_and_amortization=_xbrl_float_opt(
+                            depreciation_and_amortization=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:DepreciationDepletionAndAmortization",
                                     "us-gaap:DepreciationAndAmortization",
                                 ],
                             ),
-                            stock_based_compensation=_xbrl_float_opt(
+                            stock_based_compensation=_xbrl_float(
                                 vals,
                                 [
                                     "us-gaap:ShareBasedCompensation",
@@ -524,31 +513,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                 symbol=sym,
                 period="current",
                 fiscal_date=date.today(),
-                pe_ratio=_safe_float(metric.get("peAnnual") or metric.get("peTTM")),
-                pb_ratio=_safe_float(metric.get("pbAnnual") or metric.get("pbQuarterly")),
-                ps_ratio=_safe_float(metric.get("psAnnual") or metric.get("psTTM")),
-                debt_to_equity=_safe_float(metric.get("totalDebt/totalEquityAnnual")),
-                current_ratio=_safe_float(metric.get("currentRatioAnnual")),
-                return_on_equity=_safe_float(metric.get("roeTTM")),
-                return_on_assets=_safe_float(metric.get("roaRfy")),
-                gross_margin=_safe_float(
-                    metric.get("grossMarginAnnual") or metric.get("grossMarginTTM")
-                ),
-                operating_margin=_safe_float(
-                    metric.get("operatingMarginAnnual") or metric.get("operatingMarginTTM")
-                ),
-                net_margin=_safe_float(
-                    metric.get("netProfitMarginAnnual") or metric.get("netProfitMarginTTM")
-                ),
-                dividend_yield=_safe_float(metric.get("dividendYieldIndicatedAnnual")),
-                quick_ratio=_safe_float(metric.get("quickRatioAnnual")),
-                enterprise_value=_safe_float(metric.get("enterpriseValue")),
-                roic=_safe_float(metric.get("roicTTM")),
-                book_value_per_share=_safe_float(metric.get("bookValuePerShareAnnual")),
-                revenue_per_share=_safe_float(
-                    metric.get("revenuePerShareAnnual") or metric.get("revenuePerShareTTM")
-                ),
-                free_cash_flow_yield=_safe_float(metric.get("fcfYieldTTM")),
+                **normalize_ratios(_SOURCE, metric),
                 source=_SOURCE,
                 fetched_at=now,
             )

@@ -17,7 +17,7 @@ from time import perf_counter
 from typing import Protocol
 
 from onefinance._clock import get_clock
-from onefinance.audit._capture import observe_cache_activity
+from onefinance.audit._capture import observe_cache_activity, observe_routing
 from onefinance.audit.models import AuditEntry
 
 logger = logging.getLogger(__name__)
@@ -312,6 +312,17 @@ class AuditRecorder:
         cache_ttl_s: int | None = None,
     ) -> None:
         observe_cache_activity(context.request_id, context.endpoint, status, cache_reason)
+        observe_routing(
+            context.request_id,
+            context.endpoint,
+            provider,
+            status,
+            error_code,
+            error_message,
+            tier_position,
+            stale_age_s,
+            http_status,
+        )
         if not self.enabled or self._audit is None:
             return
         try:

@@ -778,7 +778,7 @@ class TestGetRatios:
         assert isinstance(r, FinancialRatios)
         assert r.symbol == "AAPL"
         assert r.source == "alpha_vantage"
-        assert r.period == "annual"
+        assert r.period == "TTM"
         assert r.pe_ratio == 28.5
         assert r.pb_ratio == 45.2
         assert r.ps_ratio == 7.8

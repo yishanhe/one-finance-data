@@ -211,6 +211,7 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
                 bar_dt = datetime.fromtimestamp(ts_ms / 1000, tz=UTC)
                 bars.append(
                     PriceBar(
+                        split_adjusted=True,
                         symbol=sym,
                         date=bar_dt.date(),
                         timestamp=bar_dt if timespan != "day" else None,

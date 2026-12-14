@@ -62,7 +62,7 @@ class TestFMPIntegration:
         stmts = fmp_provider.get_financials("AAPL", "income", "annual")
         assert len(stmts) > 0
         assert isinstance(stmts[0], IncomeStatement)
-        assert stmts[0].revenue > 0
+        assert stmts[0].revenue is not None and stmts[0].revenue > 0
 
     def test_get_ratios(self, fmp_provider: FMPProvider) -> None:
         ratios = fmp_provider.get_ratios("AAPL", "annual")

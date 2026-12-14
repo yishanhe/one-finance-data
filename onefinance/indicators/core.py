@@ -11,10 +11,10 @@ identical math so results are cross-compatible.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from onefinance.cache.manager import _has_trading_days_in_gap
 from onefinance.core.models import PriceBar
@@ -46,6 +46,8 @@ class TechnicalIndicators(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True)
+
+    price_metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
     # Freshness metadata
     as_of: date | None = None  # date of the last bar the values are computed from
@@ -135,6 +137,54 @@ class TechnicalIndicators(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+def price_metadata(bars: list[PriceBar], *, adjusted: bool = False) -> dict[str, Any]:
+    """Describe the actual input window. An absent event feed is not an empty feed."""
+    sources = {b.source for b in bars}
+    bases = {b.split_adjusted for b in bars}
+    events = []
+    unsafe_from = None
+    for i, bar in enumerate(bars):
+        for event_date, event_ratio in bar.splits_before:
+            events.append({"date": event_date.isoformat(), "ratio": event_ratio})
+            # No ex-date bar to verify the adjustment against.
+            if i:
+                unsafe_from = i
+        ratio = bar.split_ratio
+        if ratio is None or ratio in (0, 1):
+            continue
+        events.append({"date": bar.date.isoformat(), "ratio": ratio})
+        if i:
+            # Even split-adjusted feeds sometimes still show the mechanical jump.
+            # Reject a discontinuity closer to the raw split than to continuity.
+            before, after = bars[i - 1].close, bar.open
+            if (
+                bases != {True}
+                or after <= 0
+                or before <= 0
+                or abs(before / after - ratio) < abs(before / after - 1)
+            ):
+                unsafe_from = i
+    trailing = bars[-1].splits_after if bars else ()
+    events.extend({"date": d.isoformat(), "ratio": r} for d, r in trailing)
+    return {
+        "source": next(iter(sources)) if len(sources) == 1 else "mixed" if sources else "none",
+        "bars": len(bars),
+        "adjusted": adjusted,
+        "close_field": "adj_close" if adjusted else "close",
+        "split_adjusted": False
+        if bases == {False}
+        else True
+        if bases == {True} and unsafe_from is None
+        else None,
+        "split_events_in_window": events,
+        "split_coverage": "known"
+        if bars and all(b.split_ratio is not None for b in bars)
+        else "unknown",
+        "unsafe_split_index": unsafe_from,
+        "split_after_last_bar": bool(trailing),
+    }
+
+
 def compute_indicators(
     bars: list[PriceBar],
     *,
@@ -177,6 +227,10 @@ def compute_indicators(
     if not bars:
         raise ValueError("Need at least 1 bar, got 0")
 
+    metadata = price_metadata(bars)
+    if (cut := metadata["unsafe_split_index"]) is not None:
+        bars = bars[cut:]
+    metadata["bars_used"] = len(bars)
     closes = [b.close for b in bars]
     highs = [b.high for b in bars]
     lows = [b.low for b in bars]
@@ -311,6 +365,9 @@ def compute_indicators(
     resistance_levels_current: list[float] | None = None
     indicator_stale: bool | None = None
     stale_reason: str | None = None
+    if metadata["split_after_last_bar"]:
+        # No completed post-split bar to compare with a current quote.
+        reference_price = None
     if reference_price is not None and reference_price > 0:
         ma_candidates = [v for v in (ma5, ma10, ma20) if v is not None]
         recent_lows = sorted(lows[-20:])[:5]
@@ -333,7 +390,12 @@ def compute_indicators(
                     " MA/support levels exclude the most recent session(s)"
                 )
 
+    if cut is not None or metadata["split_after_last_bar"]:
+        indicator_stale = True
+        stale_reason = "unsafe_split_window" + (f", {stale_reason}" if stale_reason else "")
+
     return TechnicalIndicators(
+        price_metadata=metadata,
         as_of=as_of,
         computed_at=datetime.now(UTC),
         last_close=round(last_close, 4),

@@ -10,11 +10,17 @@ See design doc §6 (tier strategy), §7 (quota handling).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from threading import RLock
 from typing import Any, TypeVar, cast
 
 from onefinance._clock import get_clock
+from onefinance.audit._capture import observe_skip
 from onefinance.audit._recorder import AuditContext, AuditRecorder, AuditSink
 from onefinance.core._augmentation import ResultAugmenter
 from onefinance.core._router_state import (
@@ -33,7 +39,7 @@ from onefinance.core.errors import (
     ProviderError,
     RateLimitError,
 )
-from onefinance.providers.base import BaseProvider
+from onefinance.providers.base import BaseProvider, QuoteBatch
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +63,40 @@ class _ProviderAttempt[T]:
     @property
     def succeeded(self) -> bool:
         return self.failure is None and self.unsupported_reason is None
+
+
+_respect_cooldowns = ContextVar("respect_cooldowns", default=False)
+
+
+@contextmanager
+def respect_cooldowns() -> Iterator[None]:
+    """Apply cooldowns even to forced providers during a basket run."""
+    token = _respect_cooldowns.set(True)
+    try:
+        yield
+    finally:
+        _respect_cooldowns.reset(token)
+
+
+def _observed_at(stamp: float | None) -> str | None:
+    return datetime.fromtimestamp(stamp, UTC).isoformat() if stamp is not None else None
+
+
+def _health_summary(providers: list[dict[str, Any]]) -> dict[str, Any]:
+    observations = {p["health"] for p in providers if p["status"] != "plan_gated"}
+    if observations == {"down"}:
+        health = "down"
+    elif observations.intersection({"down", "degraded"}):
+        health = "degraded"
+    else:
+        health = "ok" if "ok" in observations else "unknown"
+    return {
+        "health": health,
+        **{
+            key: max((p[key] for p in providers if p[key]), default=None)
+            for key in ("last_failure_at", "last_success_at")
+        },
+    }
 
 
 class ProviderRouter:
@@ -84,10 +124,12 @@ class ProviderRouter:
         self._cache = cache  # CacheManager — used for negative (not_supported) caching
 
         self._state: dict[tuple[str, str], ProviderState] = {}
+        self._state_lock = RLock()
         self._augmenter = ResultAugmenter(
             self._config.augment,
             self._cache,
-            self._state,
+            self._state_for,
+            self._update_health,
             self._audit,
         )
 
@@ -108,6 +150,9 @@ class ProviderRouter:
             providers.append(
                 {
                     "provider": provider.name,
+                    "health": state.health,
+                    "last_failure_at": _observed_at(state.last_failure_at),
+                    "last_success_at": _observed_at(state.last_success_at),
                     "status": status,
                     "retry_after_seconds": round(state.cooldown_remaining, 1)
                     if status == "cooldown"
@@ -124,7 +169,23 @@ class ProviderRouter:
             if providers
             else "no_provider"
         )
-        return {"status": status, "providers": providers, "live_verified": False}
+        return {
+            "status": status,
+            "providers": providers,
+            "live_verified": False,
+            **_health_summary(providers),
+        }
+
+    def _observe_unconfigured(self, endpoint: str, fresh: bool = False) -> None:
+        for name in self._config.get_tier_list(endpoint, fresh=fresh):
+            if name not in self._providers:
+                config = self._config.providers.get(name)
+                reason = (
+                    "no_key"
+                    if config and config.api_key_env and not config.api_key
+                    else "not_configured"
+                )
+                observe_skip(endpoint, name, reason)
 
     def dispatch(
         self,
@@ -166,6 +227,8 @@ class ProviderRouter:
         InvalidArgumentError
             When a forced provider name is not found.
         """
+        if not provider_name:
+            self._observe_unconfigured(endpoint, fresh)
         providers = self._select_providers(endpoint, fresh=fresh, provider_name=provider_name)
 
         audit_context = context or AuditContext.new(
@@ -186,6 +249,7 @@ class ProviderRouter:
 
         for tier_pos, prov in enumerate(providers):
             state = states[prov.name]
+            previous_revision = states[prov.name].revision
             skip = self._skip_decision(
                 prov,
                 state,
@@ -207,6 +271,7 @@ class ProviderRouter:
 
             attempt = self._attempt_provider(
                 provider=prov,
+                previous_revision=previous_revision,
                 state=state,
                 remaining_providers=providers[tier_pos + 1 :],
                 fetch_fn=fetch_fn,
@@ -236,6 +301,10 @@ class ProviderRouter:
             failures=failures,
             fallback_providers_available=providers_in_cooldown,
             unavailable_providers=unavailable,
+            cooldown_seconds=min(
+                (math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown),
+                default=None,
+            ),
         )
 
     def dispatch_batch(
@@ -246,17 +315,20 @@ class ProviderRouter:
         *,
         provider_name: str | None = None,
         context: AuditContext | None = None,
-    ) -> dict[str, T]:
+    ) -> dict[str, T | FinanceError]:
         """Fetch a batch while routing only still-missing symbols.
 
         A provider may return a valid partial response.  Keep those results and
         give the remaining symbols to later eligible providers.
         """
+        if not provider_name:
+            self._observe_unconfigured(endpoint)
         providers = self._select_providers(endpoint, provider_name=provider_name)
         audit_context = context or AuditContext.new(endpoint)
         tier_total = len(providers)
         pending = list(dict.fromkeys(symbols))
-        results: dict[str, T] = {}
+        results: dict[str, T | FinanceError] = {}
+        partial_errors: dict[str, list[tuple[str, FinanceError]]] = {}
         failures: list[tuple[str, FinanceError]] = []
         unavailable: list[tuple[str, str]] = []
         providers_in_cooldown: list[str] = []
@@ -267,6 +339,7 @@ class ProviderRouter:
             if not pending:
                 break
             batch_context = audit_context.derive(symbol=",".join(pending))
+            previous_revision = states[prov.name].revision
             skip = self._skip_decision(
                 prov,
                 states[prov.name],
@@ -293,6 +366,7 @@ class ProviderRouter:
 
             attempt = self._attempt_provider(
                 provider=prov,
+                previous_revision=previous_revision,
                 state=states[prov.name],
                 remaining_providers=providers[tier_pos + 1 :],
                 fetch_fn=fetch_pending,
@@ -303,8 +377,11 @@ class ProviderRouter:
                 is_fallback=bool(failures or results),
             )
             if attempt.succeeded:
-                had_success = True
                 returned = cast(list[T], attempt.result)
+                had_success |= bool(returned) or not isinstance(returned, QuoteBatch)
+                if isinstance(returned, QuoteBatch):
+                    for symbol, error in returned.errors.items():
+                        partial_errors.setdefault(symbol, []).append((prov.name, error))
                 returned_by_symbol = {
                     str(getattr(item, "symbol")): item
                     for item in returned
@@ -317,20 +394,30 @@ class ProviderRouter:
             elif attempt.unsupported_reason is not None:
                 unavailable.append((prov.name, attempt.unsupported_reason))
 
+        def exhausted(symbol: str) -> AllProvidersFailedError:
+            return AllProvidersFailedError(
+                endpoint,
+                [*partial_errors.get(symbol, []), *failures],
+                fallback_providers_available=providers_in_cooldown,
+                unavailable_providers=unavailable,
+                cooldown_seconds=min(
+                    (math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown),
+                    default=None,
+                ),
+            )
+
         if pending and not results and not had_success:
-            details = [f"{name}: {error.message}" for name, error in failures]
-            details.extend(f"{name}: {reason}" for name, reason in unavailable)
+            failure = exhausted(pending[0])
             self._audit.record_all_failed(
                 context=audit_context,
                 tier_total=tier_total,
-                error_message="; ".join(details) or "no configured provider supports this endpoint",
+                error_message=failure.message,
             )
-            raise AllProvidersFailedError(
-                endpoint=endpoint,
-                failures=failures,
-                fallback_providers_available=providers_in_cooldown,
-                unavailable_providers=unavailable,
-            )
+            if not partial_errors:
+                raise failure
+        for symbol in pending:
+            if symbol in partial_errors:
+                results[symbol] = exhausted(symbol)
         return results
 
     def _attempt_provider(
@@ -338,6 +425,7 @@ class ProviderRouter:
         *,
         provider: BaseProvider,
         state: ProviderState | None,
+        previous_revision: int,
         remaining_providers: list[BaseProvider],
         fetch_fn: Callable[[BaseProvider], T],
         context: AuditContext,
@@ -398,8 +486,40 @@ class ProviderRouter:
             )
             return _ProviderAttempt(failure=failure)
 
+        if isinstance(result, QuoteBatch) and result.errors:
+            # A mixed fan-out needs fallback for the missing symbols. Account
+            # for one backoff per batch, even when several symbols hit a 429.
+            def severity(e: FinanceError) -> tuple[bool, bool, int]:
+                return isinstance(e, RateLimitError), e.retry_safe, e.retry_after_seconds or 0
+
+            failed_symbol, error = max(result.errors.items(), key=lambda item: severity(item[1]))
+            self._handle_provider_failure(
+                exc=error,
+                state=None if isinstance(error, NotSupportedError) else state,
+                context=context.derive(symbol=failed_symbol),
+                provider=provider.name,
+                latency_ms=self._elapsed_ms(started_at),
+                tier_pos=tier_pos,
+                tier_total=tier_total,
+                is_fallback=is_fallback,
+            )
+            # A single cooldown applies to all retryable misses in this fan-out.
+            if state and not state.is_available:
+                for miss in result.errors.values():
+                    if miss.retry_safe:
+                        miss.retry_after_seconds = max(
+                            miss.retry_after_seconds or 0, math.ceil(state.cooldown_remaining)
+                        )
+            return _ProviderAttempt(result=result)
+
         if state:
-            state.mark_success()
+            degraded = bool(
+                context.endpoint == "news"
+                and isinstance(result, list)
+                and result
+                and getattr(result[0], "via_search", False)
+            )
+            self._update_health(state, context.endpoint, previous_revision, None, degraded)
         if self._cache is not None:
             self._cache.mark_endpoint_ok(provider.name, context.endpoint)
         self._audit.record_success(
@@ -455,7 +575,7 @@ class ProviderRouter:
         forced: bool,
     ) -> _SkipDecision | None:
         """Return why a provider should be skipped before a real attempt, if any."""
-        if state and not state.is_available and not forced:
+        if state and not state.is_available and (not forced or _respect_cooldowns.get()):
             logger.debug(
                 "Skipping %s (cooldown, %.0fs remaining)",
                 prov.name,
@@ -488,6 +608,43 @@ class ProviderRouter:
 
         return None
 
+    def _update_health(
+        self,
+        state: ProviderState,
+        endpoint: str,
+        previous_revision: int | None,
+        exc: FinanceError | None,
+        degraded: bool = False,
+    ) -> None:
+        """Apply the same cooldown rules to primary calls and enrichment workers."""
+        if exc is None:
+            with self._state_update(state, endpoint):
+                # A late success cannot undo a newer cooldown in another thread or process.
+                if state.revision == previous_revision or state.is_available:
+                    state.mark_success(degraded=degraded)
+            return
+        cooldown_s = (
+            exc.retry_after_seconds
+            if isinstance(exc, RateLimitError) and exc.retry_after_seconds
+            else self._cooldown_config.default_initial_s
+        )
+        if exc.code not in {
+            "SYMBOL_NOT_FOUND",
+            "DATA_NOT_FOUND",
+            "INVALID_ARGUMENT",
+            "INVALID_PRICE_BAR",
+        }:
+            with self._state_update(state, endpoint):
+                state.mark_failure(
+                    exc.message,
+                    cooldown_s,
+                    max_backoff=max(self._cooldown_config.max_backoff_s, cooldown_s),
+                )
+                if exc.retry_safe:
+                    exc.retry_after_seconds = max(
+                        exc.retry_after_seconds or 0, math.ceil(state.cooldown_remaining)
+                    )
+
     def _handle_provider_failure(
         self,
         *,
@@ -502,11 +659,6 @@ class ProviderRouter:
     ) -> None:
         """Single audit + cooldown bookkeeping path for any provider failure."""
         rate_limited = isinstance(exc, RateLimitError)
-        cooldown_s = (
-            exc.retry_after_seconds
-            if rate_limited and exc.retry_after_seconds
-            else self._cooldown_config.default_initial_s
-        )
         log = logger.warning
         log(
             "Provider %s %s for %s: %s",
@@ -516,14 +668,7 @@ class ProviderRouter:
             exc.message,
         )
         if state:
-            state.mark_failure(
-                exc.message,
-                cooldown_s,
-                max_backoff=self._cooldown_config.max_backoff_s,
-            )
-            # P3: persist cooldown state to diskcache for cross-process backoff
-            if self._cache is not None:
-                self._cache.set_router_state(provider, context.endpoint, state.to_persisted_dict())
+            self._update_health(state, context.endpoint, None, exc)
         self._audit.record_failure(
             context=context,
             provider=provider,
@@ -605,18 +750,33 @@ class ProviderRouter:
             s.last_error = None
             s.consecutive_failures = 0
 
-    def _state_for(self, provider: str, endpoint: str) -> ProviderState:
-        key = (provider, endpoint)
-        state = self._state.get(key)
-        if state is not None:
-            return state
-        state = ProviderState(name=provider)
+    def _refresh_state(self, state: ProviderState, endpoint: str) -> None:
         if self._cache is not None:
-            persisted = self._cache.get_router_state(provider, endpoint)
-            if persisted:
+            persisted = self._cache.get_router_state(state.name, endpoint)
+            if persisted and persisted.get("revision") != state.revision:
                 state.restore_persisted(persisted)
-        self._state[key] = state
-        return state
+
+    def _state_for(self, provider: str, endpoint: str) -> ProviderState:
+        with self._state_lock:
+            state = self._state.setdefault((provider, endpoint), ProviderState(name=provider))
+            self._refresh_state(state, endpoint)
+            return state
+
+    @contextmanager
+    def _state_update(self, state: ProviderState, endpoint: str) -> Iterator[None]:
+        """Compare revisions under the same transaction that publishes the update."""
+        transaction = self._cache.router_transaction() if self._cache else nullcontext()
+        with self._state_lock, transaction:
+            self._refresh_state(state, endpoint)
+            revision = state.revision
+            yield
+            if self._cache is not None and state.revision != revision:
+                self._cache.set_router_state(
+                    state.name,
+                    endpoint,
+                    state.to_persisted_dict(),
+                    ttl=max(14400, math.ceil(state.cooldown_remaining)),
+                )
 
     # -------------------------------------------------------------------
     # Internal

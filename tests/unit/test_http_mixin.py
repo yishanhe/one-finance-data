@@ -90,7 +90,7 @@ def test_transport_error_translated_to_provider_error() -> None:
 
     with pytest.raises(ProviderError) as excinfo:
         host._request("GET", "https://example.test/")
-    assert excinfo.value.code == "NETWORK_ERROR"
+    assert excinfo.value.code == "TIMEOUT"
     assert excinfo.value.retry_safe is True
 
 

@@ -226,12 +226,14 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         now = utc_now()
         results: list[IncomeStatement | BalanceSheet | CashFlow] = []
         for end, anchor_fact in sorted(field_facts[anchor].items()):
+            if _safe_float(anchor_fact.get("val")) is None:
+                continue
             fp = "FY" if annual else str(anchor_fact.get("fp") or "Q")
             period_label = f"{end.year}-{fp}"
 
-            def val(field: str) -> float:
+            def val(field: str) -> float | None:
                 f = field_facts.get(field, {}).get(end)
-                return _safe_float(f["val"]) or 0.0 if f else 0.0
+                return _safe_float(f.get("val")) if f else None
 
             if statement == "income":
                 results.append(
@@ -277,7 +279,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         fiscal_date=end,
                         operating_cash_flow=ocf,
                         capital_expenditure=capex,
-                        free_cash_flow=ocf - capex,
+                        free_cash_flow=ocf - capex
+                        if ocf is not None and capex is not None
+                        else None,
                         dividends_paid=val("dividends_paid"),
                         currency="USD",
                         source=_SOURCE,

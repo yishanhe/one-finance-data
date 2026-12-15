@@ -33,7 +33,7 @@ class FinanceModel(BaseModel):
 
 # Optional leading ^ covers index symbols (^VIX, ^SOX) — without it a caret
 # quote crashed at model construction after the provider had already answered.
-Symbol = Annotated[str, Field(min_length=1, max_length=20, pattern=r"^\^?[A-Z0-9.\-]+$")]
+Symbol = Annotated[str, Field(min_length=1, max_length=20, pattern=r"^\^?[A-Z0-9.\-=]+$")]
 Currency = Annotated[str, Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")]
 
 
@@ -83,6 +83,21 @@ class Quote(FinanceModel):
     market_cap: float | None = None
     source: str
     fetched_at: datetime
+    # Session context. ``price`` is always the regular-session price; extended
+    # session prints stay in their own fields so they never feed daily closes.
+    quote_type: str | None = None  # provider label, e.g. EQUITY, ETF, FUTURE, INDEX
+    market_state: str | None = None  # provider label, e.g. PRE, REGULAR, POST, CLOSED
+    exchange_timezone: str | None = None
+    data_delay_minutes: int | None = None
+    pre_market_price: float | None = None
+    pre_market_time: datetime | None = None
+    post_market_price: float | None = None
+    post_market_time: datetime | None = None
+    # Futures, as the provider reports them. Yahoo's continuous ``=F`` series
+    # rolls to the next contract; its expiry and underlying contract can disagree
+    # around a roll, so both are kept raw.
+    contract_expiry: date | None = None
+    underlying_contract: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +404,27 @@ class OptionContract(FinanceModel):
     vega: float | None = None
     rho: float | None = None
     smv_vol: float | None = None
+    # Observation times. Yahoo has only the last trade; Massive also times the quote.
+    last_trade_time: datetime | None = None
+    quote_time: datetime | None = None
+    multiplier: int | None = None  # shares per contract (adjusted deliverables differ)
+    # From :func:`option_quote_quality`: two_sided, one_sided, zero or crossed.
+    quote_quality: str | None = None
+    mid: float | None = None  # set only for a valid two-sided market
+
+
+def option_quote_quality(bid: float | None, ask: float | None) -> tuple[str, float | None]:
+    """Classify a contract's bid/ask and return the midpoint when it is meaningful.
+
+    A midpoint of a zero, one-sided or crossed market is not a price, so it is None.
+    """
+    if not bid and not ask:
+        return "zero", None
+    if not bid or not ask:
+        return "one_sided", None
+    if bid > ask:
+        return "crossed", None
+    return "two_sided", round((bid + ask) / 2, 4)
 
 
 class OptionChain(FinanceModel):

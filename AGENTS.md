@@ -49,6 +49,9 @@ uv run ofclient --help
 uv run ofclient quote AAPL
 uv run ofclient quotes AAPL MSFT GOOG          # batch quotes
 uv run ofclient price AAPL --range 1y
+uv run ofclient price AAPL --range 5d            # last 5 completed NYSE sessions + prior close
+uv run ofclient quote NQ=F                       # futures / FX symbols may contain "="
+uv run ofclient --verbose quote AAPL             # provider logs to stderr (off by default)
 uv run ofclient financials AAPL --statement income --period annual
 uv run ofclient info AAPL
 uv run ofclient insiders AAPL
@@ -269,6 +272,8 @@ A 402/403-backed `NotSupportedError` additionally writes a **global** entry (`no
 
 **Calendar ranges:** calendar endpoints (`earnings_calendar`, `economic_calendar`, `ipo_calendar`, `splits_calendar`) reuse a cached wider range for a narrower request (`find_covering_calendar_range`). An **empty** result is never registered as a covering range and is cached for at most 15 minutes: Yahoo has returned no rows for long ranges, and that answer must not hide data for narrower ones. yfinance's earnings calendar stops at 20 pages × 100 rows (about two months of reports); when a range hits that cap, `_calendar_chunks` splits it in half (the economic calendar uses the same helper) (up to depth 5) and filters each chunk to its own dates, because Yahoo's query runs one day past `end`. A full year takes about 30 s on a cold cache.
 
+**Daily price gaps:** yfinance history runs with `keepna=True`. An all-NaN row on a non-trading day (an exchange closure placeholder, e.g. `^VIX` on 2025-12-25) is dropped; an invalid row on a trading day is skipped and logged, never interpolated; `INVALID_PRICE_BAR` is raised only when no valid bar remains. `missing_sessions(bars)` (cache/manager.py) lists NYSE trading days with no bar between the first and last bar (interior gaps only; `None` for symbols off the NYSE calendar: `.` suffix, `=`, `-USD`). `price_metadata` reports `session_calendar`, `missing_sessions`, and `data_quality` (`complete`/`partial`/`unknown`); `ttl_for_price_bars` caps a gapped series at 60 s; `compute_indicators` sets `indicator_stale` with a `missing_sessions: ...` reason. The NYSE holiday table (`_NYSE_HOLIDAYS`) covers 2025–2027 plus unscheduled closures; extend it every year. `completed_sessions(n)` backs `--range 1d|5d` (N completed sessions + the prior close, today only after 16:00 ET).
+
 **Daily price freshness:** `ttl_for_price_history` selects a base TTL; `ttl_for_price_bars` then caps it using returned coverage and session boundaries. Missing completed-session data (including empty responses) is cached for at most 60 seconds. Requests including today expire by market close while open, or the next pre-market/open boundary while closed, even when an explicit TTL is longer. No minimum TTL may span that boundary. Settlement uses the existing conservative US/Eastern 16:00 close convention, not an exchange-specific calendar. Indicators omit daily bars fetched before their session close. Weekend/holiday quote TTLs still extend to the next boundary with their existing 30-minute floor; weekday after-hours quotes remain at 2 minutes.
 
 **Augment (null-fill merge):** when a primary result has missing/zero fields listed in `AugmentConfig.fields` (default: `quote.volume`), the router calls remaining tier providers to fill them, under a total wall-clock budget (`AugmentConfig.timeout_s`, default 2 s). Filler calls run in daemon threads; past the budget the primary result returns unaugmented and the abandoned call still writes the 5-min augment cache in the background. Timeouts log as audit `skipped` rows with an "augment timeout" reason. When the primary provider *statically* declares a field it can never populate (`BaseProvider.KNOWN_MISSING_FIELDS`, e.g. Finnhub's `/quote` carries no volume), the router starts the filler call **concurrently with the primary request** and consumes it in the augment step — hiding the filler's latency behind the primary instead of paying it serially. The prefetched provider is never called twice, and an unconsumed prefetch still writes the augment cache. `AugmentConfig.extra_fields` (default: `quote.bid`, `ask`, `market_cap`, `nav`) is **merge-only** — those fields are copied from a filler response the router already holds, but their absence never triggers a filler call. The split matters: `fields` is the trigger set, so listing `bid` there would make an index quote (Yahoo returns bid `0.0` for `^VIX`) fire calls down the rest of the tier chasing a bid nobody publishes. `audit stats` breaks enrichment overhead out as `augment_calls` / `augment_rate` / `augment_calls_by_provider` / `avg_augment_latency_ms_by_provider`, and reports per-endpoint cache efficiency via `cache_hits_by_endpoint` / `cache_hit_rate_by_endpoint`.
@@ -287,6 +292,10 @@ All models are frozen Pydantic models (`frozen=True`, `extra="forbid"`), inherit
 
 Key models: `PriceBar`, `Quote`, `IncomeStatement`, `BalanceSheet`, `CashFlow`, `CompanyInfo`, `FinancialRatios`, `EarningsRecord`, `InsiderTrade`, `NewsArticle`, `CorporateAction`, `InstitutionalHolder`, `AnalystData`, `DCFValuation`, `OptionChain`, `OptionContract`, `SectorInfo`, `EarningsCalendarEntry`, `ForwardEstimates`, `ScreenerResult`.
 
+`Quote.price` is the regular-session price. Session context (`quote_type`, `market_state`, `exchange_timezone`, `data_delay_minutes`, `pre_/post_market_price` and `_time`, and for futures `contract_expiry`/`underlying_contract`) comes from yfinance and is in `AugmentConfig.extra_fields`, so it merges in when yfinance fills a Finnhub quote's volume. `OptionContract` has `last_trade_time`, `quote_time` (Massive only), `multiplier`, and `quote_quality`/`mid` from `option_quote_quality(bid, ask)`: `mid` is set only for a valid two-sided market. Massive maps its published Greeks; Yahoo has none. `TechnicalIndicators` has `ma50`/`ma200` and `insufficient_fields` (null indicator fields).
+
+**Capabilities manifest.** `_capabilities.py` reads argument types from the command callback's annotations (`typing.get_type_hints`), not from Click parameter internals: Typer 0.29 removed `Parameter.type`. The publish smoke test runs `capabilities` and `capabilities --availability` on a clean install with the newest dependencies.
+
 ### Errors (`onefinance/core/errors.py`)
 
 All exceptions inherit from `FinanceError`, which carries:
@@ -296,6 +305,10 @@ All exceptions inherit from `FinanceError`, which carries:
 - `to_dict()` — JSON serialization for CLI output
 
 Key subclasses: `ProviderError`, `NotSupportedError`, `RateLimitError`, `AllProvidersFailedError`, `InvalidArgumentError`, `ConfigError`, `InsufficientDataError`.
+
+`to_dict()` includes `effective_code`: the most specific stable classification. For `AllProvidersFailedError` it is the single shared `cause` (e.g. `SYMBOL_NOT_FOUND`, `COOLDOWN`, `PLAN_RESTRICTED`) or `MIXED_FAILURES`; for every other error it equals `code`. `NotSupportedError` failures decide the cause only when every provider declined. The router passes `provider_cooldowns` (provider → seconds, rounded up); `retry_after_seconds` is the earliest, and each cooling `providers_skipped` entry has its own `retry_after_seconds`.
+
+**CLI stream contract.** stdout holds exactly one JSON document. `_EnvelopeGroup` (the root Typer group) turns a `FinanceError` that escapes a command into the error envelope with the normal exit code; `main()` (the `ofclient` entry point) turns any other exception into `INTERNAL_ERROR` (exit 2) with only the exception type in the message, because raw messages can hold provider URLs with keys. `_configure_logging` installs a `NullHandler` unless `--verbose`/`OFCLIENT_VERBOSE` is set, so yfinance's raw HTTP error logs never reach stderr by default.
 
 `InsufficientDataError` (code `INSUFFICIENT_DATA`, CLI exit 2) means a provider answered but the data lacks what a derived metric needs (no gamma/IV for GEX, no open interest for max pain, no ATM IV for IV rank, no standard heading for a filing section). It is also a `ValueError`, so older `except ValueError` callers still work; in CLI handlers, catch `FinanceError` before `ValueError` so the code is kept.
 
@@ -347,6 +360,7 @@ CLI commands: `audit stats`, `audit recent`, `audit path`, `audit truncate`, `au
 | `OFCLIENT_NO_CACHE` | Set `1` to bypass cache on all calls |
 | `OFCLIENT_DRY_RUN` | Set `1` to dry-run all calls |
 | `OFCLIENT_CONFIG` | Path to config YAML file |
+| `OFCLIENT_VERBOSE` | Set `1` to write provider and library logs to stderr (`--verbose`); off by default so stderr stays clean |
 
 ## Provider API References
 

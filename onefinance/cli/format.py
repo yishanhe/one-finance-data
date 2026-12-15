@@ -87,12 +87,14 @@ def make_batch_error(
     delays = [
         error["retry_after_seconds"] for error in retry if error["retry_after_seconds"] is not None
     ]
+    effective = {error.get("effective_code") for error in errors.values()}
     return {
         "command": command,
         "schema_version": "1.0",
         "status": "error",
         "error": {
             "code": "ALL_PROVIDERS_FAILED",
+            "effective_code": effective.pop() if len(effective) == 1 else "MIXED_FAILURES",
             "message": "All symbols failed",
             "suggested_action": "Check each symbol's error before retrying.",
             "retry_safe": bool(retry),

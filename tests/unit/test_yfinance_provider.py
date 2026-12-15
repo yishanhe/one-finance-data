@@ -33,6 +33,7 @@ from onefinance.core.models import (
     SplitCalendarEntry,
     SymbolMatch,
 )
+from onefinance.indicators.core import price_metadata
 from onefinance.providers.yfinance_provider import YFinanceProvider
 
 
@@ -360,23 +361,54 @@ class TestYFinanceCapabilities:
 
 
 class TestGetPriceHistoryBadBar:
-    def test_rejects_bad_bar_instead_of_hiding_gap(self, provider: YFinanceProvider) -> None:
-        index = pd.DatetimeIndex([datetime(2024, 1, 2), datetime(2024, 1, 3)], name="Date")
-        df = pd.DataFrame(
-            {
-                "Open": [185.0, None],
-                "High": [186.5, None],
-                "Low": [184.0, None],
-                "Close": [185.64, "bad"],
-                "Volume": [50_000_000, "bad"],
-            },
+    @staticmethod
+    def _history(rows: dict[datetime, tuple[Any, ...]]) -> pd.DataFrame:
+        index = pd.DatetimeIndex(list(rows), name="Date")
+        columns = ("Open", "High", "Low", "Close", "Volume")
+        return pd.DataFrame(
+            {name: [row[i] for row in rows.values()] for i, name in enumerate(columns)},
             index=index,
         )
+
+    def _fetch(self, provider: YFinanceProvider, df: pd.DataFrame, end: date) -> list[PriceBar]:
         mock_ticker = MagicMock()
         mock_ticker.history.return_value = df
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
-            with pytest.raises(ProviderError) as err:
-                provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 4))
+            return provider.get_price_history("^VIX", date(2025, 12, 23), end)
+
+    def test_drops_empty_placeholder_on_exchange_holiday(self, provider: YFinanceProvider) -> None:
+        nan = float("nan")
+        df = self._history(
+            {
+                datetime(2025, 12, 24): (14.09, 14.16, 13.38, 13.47, 0),
+                datetime(2025, 12, 25): (nan, nan, nan, nan, 0),
+                datetime(2025, 12, 26): (14.12, 14.29, 13.52, 13.6, 0),
+            }
+        )
+        bars = self._fetch(provider, df, date(2025, 12, 26))
+        assert [bar.date for bar in bars] == [date(2025, 12, 24), date(2025, 12, 26)]
+        assert price_metadata(bars)["data_quality"] == "complete"
+
+    def test_skips_invalid_trading_day_bar_and_reports_gap(
+        self, provider: YFinanceProvider
+    ) -> None:
+        df = self._history(
+            {
+                datetime(2025, 12, 23): (14.09, 14.45, 13.64, 14.0, 0),
+                datetime(2025, 12, 24): (None, None, None, "bad", "bad"),
+                datetime(2025, 12, 26): (14.12, 14.29, 13.52, 13.6, 0),
+            }
+        )
+        bars = self._fetch(provider, df, date(2025, 12, 26))
+        assert [bar.date for bar in bars] == [date(2025, 12, 23), date(2025, 12, 26)]
+        metadata = price_metadata(bars)
+        assert metadata["missing_sessions"] == ["2025-12-24"]
+        assert metadata["data_quality"] == "partial"
+
+    def test_fails_when_no_valid_bar_remains(self, provider: YFinanceProvider) -> None:
+        df = self._history({datetime(2025, 12, 23): (None, None, None, "bad", "bad")})
+        with pytest.raises(ProviderError) as err:
+            self._fetch(provider, df, date(2025, 12, 23))
         assert err.value.code == "INVALID_PRICE_BAR"
 
 
@@ -410,6 +442,53 @@ class TestGetQuote:
         assert q.source == "yfinance"
         assert q.prev_close == 183.00
         assert q.change_pct == pytest.approx((185.64 - 183.00) / 183.00 * 100, rel=1e-4)
+
+    def _quote(self, provider: YFinanceProvider, symbol: str, info: dict[str, Any]) -> Quote:
+        mock_ticker = MagicMock()
+        mock_ticker.info = info
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            return provider.get_quote(symbol)
+
+    def test_extended_session_stays_apart_from_regular_price(
+        self, provider: YFinanceProvider
+    ) -> None:
+        q = self._quote(
+            provider,
+            "AAPL",
+            {
+                "quoteType": "EQUITY",
+                "marketState": "POST",
+                "regularMarketPrice": 332.67,
+                "postMarketPrice": 333.03,
+                "postMarketTime": 1_797_296_369,
+                "exchangeTimezoneName": "America/New_York",
+                "exchangeDataDelayedBy": 0,
+                "volume": 1,
+            },
+        )
+        assert q.price == 332.67
+        assert (q.market_state, q.post_market_price) == ("POST", 333.03)
+        assert q.post_market_time == datetime.fromtimestamp(1_797_296_369, tz=UTC)
+        assert q.pre_market_price is None and q.contract_expiry is None
+
+    def test_futures_quote_keeps_raw_contract_fields(self, provider: YFinanceProvider) -> None:
+        q = self._quote(
+            provider,
+            "NQ=F",
+            {
+                "quoteType": "FUTURE",
+                "regularMarketPrice": 26430.25,
+                "expireDate": 1_797_552_000,
+                "underlyingSymbol": "NQH27.CME",
+                "exchangeDataDelayedBy": 10,
+                "volume": 1,
+            },
+        )
+        assert q.symbol == "NQ=F"
+        assert q.quote_type == "FUTURE"
+        assert q.contract_expiry == date(2026, 12, 18)
+        assert q.underlying_contract == "NQH27.CME"
+        assert q.data_delay_minutes == 10
 
     def test_timestamp_is_exchange_last_trade_time(self, provider: YFinanceProvider) -> None:
         """Yahoo's regularMarketTime, not the fetch time — staleness must show."""
@@ -793,6 +872,7 @@ class TestGetOptionChain:
         assert len(chain.puts) == 1
         assert chain.calls[0].strike == 190.0
         assert chain.source == "yfinance"
+        assert (chain.calls[0].quote_quality, chain.calls[0].mid) == ("two_sided", 5.2)
 
     def test_empty_chain_raises(self, provider: YFinanceProvider) -> None:
         # yfinance returns empty DataFrames on weekends / unavailable symbols.

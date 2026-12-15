@@ -41,11 +41,18 @@ class FinanceError(Exception):
         """Serialisable form for CLI JSON output."""
         return {
             "code": self.code,
+            # The most specific stable classification. Branch on this; ``code``
+            # keeps the established aggregate value for existing readers.
+            "effective_code": self.effective_code,
             "message": self.message,
             "suggested_action": self.suggested_action,
             "retry_safe": self.retry_safe,
             "retry_after_seconds": self.retry_after_seconds,
         }
+
+    @property
+    def effective_code(self) -> str:
+        return self.code
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(code={self.code!r}, message={self.message!r})"
@@ -117,6 +124,9 @@ class RateLimitError(ProviderError):
         )
 
 
+MIXED_FAILURES = "MIXED_FAILURES"
+
+
 class AllProvidersFailedError(FinanceError):
     """All tiers exhausted for this endpoint."""
 
@@ -127,9 +137,11 @@ class AllProvidersFailedError(FinanceError):
         *,
         fallback_providers_available: list[str] | None = None,
         unavailable_providers: list[tuple[str, str]] | None = None,
-        cooldown_seconds: int | None = None,
+        provider_cooldowns: dict[str, int] | None = None,
     ) -> None:
         self.endpoint = endpoint
+        # Seconds until each cooling provider is eligible again, rounded up.
+        self.provider_cooldowns = provider_cooldowns or {}
         self.failures = failures
         self.fallback_providers_available = fallback_providers_available or []
         self.unavailable_providers = unavailable_providers or []
@@ -151,9 +163,11 @@ class AllProvidersFailedError(FinanceError):
             for _, e in failures
             if e.retry_safe and e.retry_after_seconds is not None
         ]
-        if cooldown_seconds is not None:
-            delays.append(cooldown_seconds)
-        causes = {failure_cause(e) for _, e in failures}
+        delays.extend(self.provider_cooldowns.values())
+        # A provider that does not serve the endpoint says nothing about the
+        # request, so it only decides the cause when every provider declined.
+        informative = [e for _, e in failures if not isinstance(e, NotSupportedError)]
+        causes = {failure_cause(e) for e in informative or [e for _, e in failures]}
         if self.fallback_providers_available:
             causes.add("COOLDOWN")
         self.cause = next(iter(causes)) if len(causes) == 1 else "ALL_PROVIDERS_FAILED"
@@ -198,6 +212,11 @@ class AllProvidersFailedError(FinanceError):
             retry_after_seconds=min(delays, default=None),
         )
 
+    @property
+    def effective_code(self) -> str:
+        # Mixed causes stay distinct from the aggregate code itself.
+        return MIXED_FAILURES if self.cause == "ALL_PROVIDERS_FAILED" else self.cause
+
     def to_dict(self) -> dict[str, Any]:
         return {
             **super().to_dict(),
@@ -214,7 +233,12 @@ class AllProvidersFailedError(FinanceError):
                 for name, error in self.failures
             ],
             "providers_skipped": [
-                {"name": name, "reason": reason} for name, reason in self.unavailable_providers
+                {
+                    "name": name,
+                    "reason": reason,
+                    "retry_after_seconds": self.provider_cooldowns.get(name),
+                }
+                for name, reason in self.unavailable_providers
             ],
         }
 

@@ -6,13 +6,18 @@ See design doc §16 for CLI design conventions.
 
 from __future__ import annotations
 
+import logging
 import os
+import sys
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import typer
+from typer._click.core import Context
+from typer.core import TyperGroup
 
 from onefinance.audit._capture import capture_cache_activity, current_metadata
+from onefinance.cache.manager import completed_sessions
 from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
@@ -29,14 +34,13 @@ from onefinance.cli.format import (
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import (
-    AllProvidersFailedError,
     ConfigError,
     FinanceError,
     InvalidArgumentError,
     NotSupportedError,
-    RateLimitError,
 )
 from onefinance.core.quality import ratio_metadata, statement_quality
+from onefinance.options.core import chain_quote_summary
 
 BANNER = r"""[bold cyan]
                  ╔═╗╔╗╔╔═╗                    
@@ -49,8 +53,37 @@ BANNER = r"""[bold cyan]
 """
 
 
-def _banner_callback(ctx: typer.Context) -> None:
+def _configure_logging(verbose: bool) -> None:
+    """Keep stderr free of library log noise unless the caller asks for it.
+
+    Providers (yfinance in particular) log raw HTTP errors. Without a handler,
+    Python's last-resort handler prints them to stderr. The JSON envelope
+    already carries sanitized failures, so logs are opt-in.
+    """
+    root = logging.getLogger()
+    if verbose:
+        logging.basicConfig(
+            level=logging.INFO,
+            stream=sys.stderr,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+            force=True,
+        )
+    elif not root.handlers:
+        root.addHandler(logging.NullHandler())
+
+
+def _banner_callback(
+    ctx: typer.Context,
+    verbose: bool = typer.Option(
+        False,
+        "--verbose",
+        "-v",
+        envvar="OFCLIENT_VERBOSE",
+        help="Write provider and library logs to stderr. Off by default (env: OFCLIENT_VERBOSE).",
+    ),
+) -> None:
     """Print ASCII banner when no subcommand is given or --help is used."""
+    _configure_logging(verbose)
     ctx.with_resource(capture_cache_activity())
     if ctx.invoked_subcommand is None:
         from rich.console import Console
@@ -71,16 +104,29 @@ _HELP_FORMAT = "Output format: json, table, or csv. Default json (env: OFCLIENT_
 _HELP_CONFIG = "Path to a YAML config file (env: OFCLIENT_CONFIG)."
 _HELP_DRY_RUN = "Do not call providers; report the cache key and whether a fetch would happen."
 
+
+class _EnvelopeGroup(TyperGroup):
+    """Root group: a typed error that escapes a command still becomes an envelope."""
+
+    def invoke(self, ctx: Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except FinanceError as exc:
+            _error_exit(ctx.invoked_subcommand or "ofclient", exc)
+
+
 app = typer.Typer(
     name="ofclient",
+    cls=_EnvelopeGroup,
     help="""OneFinance CLI — unified financial data access for agents and humans.
 
     OUTPUT CONTRACT (agents, read this)
       Every command prints one JSON envelope to stdout:
       {"schema_version": "1.0", "status": "success|error", "command": ...,
        "data": ..., "metadata": {"source": provider, "rows": ...}}.
-      On error, data is replaced by "error": {"code", "message", "retry_safe",
-      "retry_after_seconds"} — branch on the stable "code" string.
+      On error, data is replaced by "error": {"code", "effective_code",
+      "message", "retry_safe", "retry_after_seconds"} — branch on the stable
+      "effective_code" (the most specific cause; "code" keeps the aggregate).
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -93,7 +139,8 @@ app = typer.Typer(
 
     ENVIRONMENT
       OFCLIENT_OUTPUT (json|table|csv) · OFCLIENT_CONFIG (config path) ·
-      OFCLIENT_NO_CACHE=1 · OFCLIENT_DRY_RUN=1 · provider API keys
+      OFCLIENT_NO_CACHE=1 · OFCLIENT_DRY_RUN=1 · OFCLIENT_VERBOSE=1 (logs to
+      stderr; stdout always holds one JSON document) · provider API keys
       (FMP_API_KEY, FINNHUB_API_KEY, ... — see `ofclient providers check`).
     """,
     add_completion=False,
@@ -126,12 +173,20 @@ def _make_client(config_path: str | None = None) -> OneFinanceClient:
     return OneFinanceClient(config=config_path)
 
 
+# Session ranges: the last N completed NYSE sessions plus the one before them,
+# so an N-session return has its N + 1 closes. Today's open session is excluded.
+_SESSION_RANGES = {"1d": 1, "5d": 5}
+
+
 def _resolve_dates(
     start: str | None,
     end: str | None,
     range_: str | None,
 ) -> tuple[date, date]:
     today = date.today()
+    if range_ in _SESSION_RANGES:
+        sessions = completed_sessions(_SESSION_RANGES[range_] + 1)
+        return sessions[0], sessions[-1]
     if range_:
         _range_map = {
             "1m": 30,
@@ -143,7 +198,9 @@ def _resolve_dates(
         }
         days = _range_map.get(range_)
         if days is None:
-            raise InvalidArgumentError(f"Unknown range '{range_}'. Allowed: 1m, 3m, 6m, 1y, 2y, 5y")
+            raise InvalidArgumentError(
+                f"Unknown range '{range_}'. Allowed: 1d, 5d, 1m, 3m, 6m, 1y, 2y, 5y"
+            )
         return today - timedelta(days=days), today
     s = date.fromisoformat(start) if start else today - timedelta(days=365)
     e = date.fromisoformat(end) if end else today
@@ -162,17 +219,19 @@ def _emit(envelope: dict[str, Any], fmt: str) -> None:
         print_json(envelope)
 
 
+def _exit_code(error: FinanceError) -> int:
+    if isinstance(error, InvalidArgumentError):
+        return 1
+    if isinstance(error, NotSupportedError):
+        return 3
+    if isinstance(error, ConfigError):
+        return 4
+    return 2
+
+
 def _error_exit(command: str, error: FinanceError) -> None:
     print_json(make_error_envelope(command, error))
-    if isinstance(error, InvalidArgumentError):
-        raise typer.Exit(1)
-    elif isinstance(error, (RateLimitError, AllProvidersFailedError)):
-        raise typer.Exit(2)
-    elif isinstance(error, NotSupportedError):
-        raise typer.Exit(3)
-    elif isinstance(error, ConfigError):
-        raise typer.Exit(4)
-    raise typer.Exit(2)
+    raise typer.Exit(_exit_code(error))
 
 
 def _env_bool(var: str) -> bool:
@@ -228,7 +287,14 @@ def price(
     max_workers: int = typer.Option(2, "--max-workers", min=1, max=8, help="Batch concurrency."),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
-    range_: str | None = typer.Option(None, "--range", help="Shorthand range: 1m|3m|6m|1y|2y|5y"),
+    range_: str | None = typer.Option(
+        None,
+        "--range",
+        help=(
+            "Shorthand range: 1d|5d|1m|3m|6m|1y|2y|5y. 1d/5d = last 1/5 completed NYSE "
+            "sessions plus the prior close (N+1 bars, for N-session returns)."
+        ),
+    ),
     adjusted: bool = typer.Option(False, "--adjusted", help="Replace close with adj_close"),
     no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
@@ -253,6 +319,7 @@ def price(
 
     EXAMPLES
       ofclient price AAPL --range 1y
+      ofclient price AAPL --range 5d     # 6 bars: five completed sessions + prior close
       ofclient price AAPL --start 2024-01-01 --end 2024-12-31
       ofclient price AAPL --range 1y --adjusted   # close = dividend-adjusted close
     """
@@ -278,6 +345,17 @@ def price(
             dry_run=effective_dry_run,
             adjusted=adjusted,
         )
+        if range_ in _SESSION_RANGES and response["status"] == "success":
+            sessions = _SESSION_RANGES[range_]
+            bars = response["metadata"].get("bars")  # absent for a multi-symbol batch
+            response["metadata"].update(
+                {
+                    "sessions_requested": sessions,
+                    "bars_expected": sessions + 1,
+                    # Fewer bars than expected: a recent listing or a missing session.
+                    "short_history": bars < sessions + 1 if bars is not None else None,
+                }
+            )
         if response["status"] == "error":
             print_json(response)
             raise typer.Exit(2)
@@ -343,10 +421,10 @@ def quote(
         client = _make_client(config)
         _dry_run_response(
             "quote",
-            make_key("quote" if enrich else "quote_unenriched", symbol=symbol.upper()),
+            make_key("quote" if enrich else "quote_unenriched", symbol=normalize_symbol(symbol)),
             client,
             no_cache=no_cache,
-            quote_symbol=symbol.upper(),
+            quote_symbol=normalize_symbol(symbol),
             enrich=enrich,
         )
         return
@@ -534,7 +612,7 @@ def financials(
         client = _make_client(config)
         key = make_key(
             "financials",
-            symbol=symbol.upper(),
+            symbol=normalize_symbol(symbol),
             statement=statement,
             period=period,
             date=date.today(),
@@ -605,7 +683,7 @@ def info(
 
         client = _make_client(config)
         _dry_run_response(
-            "info", make_key("info", symbol=symbol.upper()), client, no_cache=no_cache
+            "info", make_key("info", symbol=normalize_symbol(symbol)), client, no_cache=no_cache
         )
         return
 
@@ -658,7 +736,7 @@ def infos(
         client = _make_client(config)
         for sym in symbols:
             _dry_run_response(
-                "infos", make_key("info", symbol=sym.upper()), client, no_cache=no_cache
+                "infos", make_key("info", symbol=normalize_symbol(sym)), client, no_cache=no_cache
             )
         return
 
@@ -733,7 +811,7 @@ def insiders(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("insider_trades", symbol=symbol.upper(), since=since_d)
+        key = make_key("insider_trades", symbol=normalize_symbol(symbol), since=since_d)
         _dry_run_response("insiders", key, client, no_cache=no_cache)
         return
 
@@ -791,7 +869,7 @@ def ratios(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("ratios", symbol=symbol.upper(), period=period, date=date.today())
+        key = make_key("ratios", symbol=normalize_symbol(symbol), period=period, date=date.today())
         _dry_run_response("ratios", key, client, no_cache=no_cache)
         return
 
@@ -860,7 +938,7 @@ def earnings(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("earnings", symbol=symbol.upper(), fresh=fresh)
+        key = make_key("earnings", symbol=normalize_symbol(symbol), fresh=fresh)
         _dry_run_response("earnings", key, client, no_cache=no_cache)
         return
 
@@ -1048,7 +1126,7 @@ def news(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("news", symbol=symbol.upper())
+        key = make_key("news", symbol=normalize_symbol(symbol))
         _dry_run_response("news", key, client, no_cache=no_cache)
         return
 
@@ -1088,7 +1166,7 @@ def actions(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("corporate_actions", symbol=symbol.upper())
+        key = make_key("corporate_actions", symbol=normalize_symbol(symbol))
         _dry_run_response("actions", key, client, no_cache=no_cache)
         return
 
@@ -1124,7 +1202,7 @@ def holders(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key(endpoint, symbol=symbol.upper())
+        key = make_key(endpoint, symbol=normalize_symbol(symbol))
         _dry_run_response("holders", key, client, no_cache=no_cache)
         return
 
@@ -1179,7 +1257,7 @@ def options(
 
         client = _make_client(config)
         if not expiration:
-            key = make_key("options_expirations", symbol=symbol.upper())
+            key = make_key("options_expirations", symbol=normalize_symbol(symbol))
             _dry_run_response("options", key, client, no_cache=no_cache)
         else:
             try:
@@ -1189,7 +1267,7 @@ def options(
                     "options",
                     InvalidArgumentError(f"Invalid expiration date: {expiration}. Use YYYY-MM-DD."),
                 )
-            key = make_key("option_chain", symbol=symbol.upper(), expiration=exp_d)
+            key = make_key("option_chain", symbol=normalize_symbol(symbol), expiration=exp_d)
             _dry_run_response("options", key, client, no_cache=no_cache)
         return
 
@@ -1219,7 +1297,12 @@ def options(
                 make_envelope(
                     "option_chain",
                     chain_data,
-                    {"source": chain.source, "calls": len(chain.calls), "puts": len(chain.puts)},
+                    {
+                        "source": chain.source,
+                        "calls": len(chain.calls),
+                        "puts": len(chain.puts),
+                        **chain_quote_summary(chain),
+                    },
                 ),
                 fmt,
             )
@@ -1627,7 +1710,7 @@ def analyst(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("analyst_data", symbol=symbol.upper())
+        key = make_key("analyst_data", symbol=normalize_symbol(symbol))
         _dry_run_response("analyst", key, client, no_cache=no_cache)
         return
 
@@ -2308,7 +2391,7 @@ def estimates(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("estimates", symbol=symbol.upper())
+        key = make_key("estimates", symbol=normalize_symbol(symbol))
         _dry_run_response("estimates", key, client, no_cache=no_cache)
         return
 
@@ -2519,3 +2602,32 @@ register_audit_commands(
     emit=_emit,
     error_exit=_error_exit,
 )
+
+
+def _invoked_command(argv: list[str]) -> str:
+    """Best-effort command name from argv, for the error envelope."""
+    words = [arg for arg in argv if not arg.startswith("-")]
+    if not words:
+        return "ofclient"
+    if words[0] in {"cache", "config", "providers", "audit"} and len(words) > 1:
+        return f"{words[0]} {words[1]}"
+    return words[0]
+
+
+def main() -> None:
+    """Console entry point: one JSON document on stdout, even for unexpected errors."""
+    try:
+        app()
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - last-resort contract boundary
+        # The raw message can hold a provider URL with a key, so it goes only
+        # to the opt-in log. The envelope names the exception type.
+        logging.getLogger("onefinance.cli").exception("Unexpected error")
+        error = FinanceError(
+            "INTERNAL_ERROR",
+            f"Unexpected {type(exc).__name__}; rerun with --verbose for details.",
+            suggested_action="Report this as an ofclient bug if it repeats.",
+        )
+        print_json(make_error_envelope(_invoked_command(sys.argv[1:]), error))
+        raise SystemExit(2) from None

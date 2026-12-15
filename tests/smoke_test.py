@@ -10,6 +10,7 @@ the `ofclient` console script is wired correctly.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 
@@ -38,5 +39,13 @@ result = subprocess.run(
 )
 combined = (result.stdout + result.stderr).lower()
 assert "usage" in combined, f"ofclient --help missing 'Usage' line:\n{combined}"
+
+# Machine-readable discovery introspects the CLI registry. A clean install
+# resolves the newest Typer, so this catches registry API changes the lockfile hides.
+for args in (["capabilities"], ["capabilities", "--availability"]):
+    result = subprocess.run(["ofclient", *args], capture_output=True, text=True, check=True)
+    manifest = json.loads(result.stdout)
+    manifest = manifest.get("data", manifest)
+    assert manifest["commands"], f"ofclient {' '.join(args)} listed no commands"
 
 print(f"smoke test passed: onefinance {__version__}", file=sys.stderr)

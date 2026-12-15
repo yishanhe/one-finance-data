@@ -1,7 +1,7 @@
 """Regression coverage for failure handling across CLI, router and cache boundaries."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -61,7 +61,8 @@ def test_split_in_gap_preserves_event_date_and_trims_indicators(tmp_path: Path) 
                 {"date": "2025-01-08", "ratio": 8}
             ]
             assert ind.price_metadata["bars_used"] == 2
-            assert ind.ma5 is None and ind.stale_reason == "unsafe_split_window"
+            assert ind.ma5 is None
+            assert ind.stale_reason == "missing_sessions: 2025-01-08, unsafe_split_window"
         assert provider.calls == 1
 
 
@@ -404,3 +405,36 @@ def test_quote_dry_run_respects_compatible_hits_and_bypass(
             assert invoke(client, [*args, "--no-cache"])["plan"]["would_fetch"]
         monkeypatch.setenv("OFCLIENT_NO_CACHE", "1")
         assert invoke(client, ["quote", "A", "--no-enrich", "--dry-run"])["plan"]["would_fetch"]
+
+
+def test_batch_indicators_isolate_failures_and_reuse_cached_bars(tmp_path: Path) -> None:
+    class Mixed(_RangeProvider):
+        def get_price_history(
+            self, symbol: str, start: date, end: date, interval: str = "1d"
+        ) -> list[PriceBar]:
+            if symbol == "BAD":
+                self.calls += 1
+                raise ProviderError("SYMBOL_NOT_FOUND", "no such symbol", provider=self.name)
+            if symbol == "NEW":
+                # A recent listing: only the last 30 days exist.
+                start = max(start, end - timedelta(days=30))
+            return super().get_price_history(symbol, start, end, interval)
+
+    provider = Mixed()
+    symbols = [f"S{i}" for i in range(33)] + ["NEW", "BAD"]
+    args = ["indicators", ",".join(symbols), "--range", "1y", "--no-quote", "--max-workers", "4"]
+    with OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client:
+        with patch("onefinance.cli.app._make_client", return_value=client):
+            first = json.loads(CliRunner().invoke(app, args).output)
+            calls_after_first = provider.calls
+            second = json.loads(CliRunner().invoke(app, args).output)
+
+    rows = {row["symbol"]: row for row in first["data"]}
+    assert first["metadata"]["rows"] == 35 and first["metadata"]["failed"] == 1
+    assert rows["BAD"]["error"]["effective_code"] == "SYMBOL_NOT_FOUND"
+    assert rows["S0"]["data"]["ma200"] is not None
+    assert rows["NEW"]["data"]["ma50"] is None
+    assert {"ma50", "ma200"} <= set(rows["NEW"]["data"]["insufficient_fields"])
+    assert calls_after_first == 35
+    # Settled bars come from the cache; only the failed symbol is retried.
+    assert second["metadata"]["provider_calls"] == provider.calls - calls_after_first == 1

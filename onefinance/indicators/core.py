@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from onefinance.cache.manager import _has_trading_days_in_gap
+from onefinance.cache.manager import _has_trading_days_in_gap, missing_sessions
 from onefinance.core.models import PriceBar
 
 _EASTERN = ZoneInfo("America/New_York")
@@ -65,7 +65,9 @@ class TechnicalIndicators(BaseModel):
     ma5: float | None = None
     ma10: float | None = None
     ma20: float | None = None
+    ma50: float | None = None
     ma60: float | None = None
+    ma200: float | None = None  # needs 200 completed bars: request --range 1y or longer
 
     # Bias (deviation of close from MA, in %)
     bias_ma5: float | None = None
@@ -130,6 +132,9 @@ class TechnicalIndicators(BaseModel):
     # None rather than computed. Distinguishes "new listing, not enough
     # history yet" from "computation genuinely failed."
     insufficient_history: bool = False
+    # Indicator fields left null because the window has too few bars for them
+    # (or the series is degenerate, e.g. a zero high-low range).
+    insufficient_fields: list[str] = []
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +169,7 @@ def price_metadata(bars: list[PriceBar], *, adjusted: bool = False) -> dict[str,
                 or abs(before / after - ratio) < abs(before / after - 1)
             ):
                 unsafe_from = i
+    gaps = missing_sessions(bars)
     trailing = bars[-1].splits_after if bars else ()
     events.extend({"date": d.isoformat(), "ratio": r} for d, r in trailing)
     return {
@@ -182,6 +188,10 @@ def price_metadata(bars: list[PriceBar], *, adjusted: bool = False) -> dict[str,
         else "unknown",
         "unsafe_split_index": unsafe_from,
         "split_after_last_bar": bool(trailing),
+        # NYSE sessions with no bar inside the window; None = not an NYSE symbol.
+        "session_calendar": "NYSE" if gaps is not None else None,
+        "missing_sessions": [d.isoformat() for d in gaps] if gaps is not None else None,
+        "data_quality": "partial" if gaps else "complete" if gaps is not None else "unknown",
     }
 
 
@@ -242,7 +252,9 @@ def compute_indicators(
     ma5 = _sma(closes, 5)
     ma10 = _sma(closes, 10)
     ma20 = _sma(closes, 20)
+    ma50 = _sma(closes, 50)
     ma60 = _sma(closes, 60)
+    ma200 = _sma(closes, 200)
 
     # ── Bias ──────────────────────────────────────────────────────────
     bias_ma5 = _bias(last_close, ma5)
@@ -393,7 +405,44 @@ def compute_indicators(
     if cut is not None or metadata["split_after_last_bar"]:
         indicator_stale = True
         stale_reason = "unsafe_split_window" + (f", {stale_reason}" if stale_reason else "")
+    if metadata["missing_sessions"]:
+        # Averages over a series with a hole are not the published values.
+        indicator_stale = True
+        gap_reason = "missing_sessions: " + ", ".join(metadata["missing_sessions"])
+        stale_reason = gap_reason + (f", {stale_reason}" if stale_reason else "")
 
+    values: dict[str, Any] = {
+        "ma5": _r4(ma5),
+        "ma10": _r4(ma10),
+        "ma20": _r4(ma20),
+        "ma50": _r4(ma50),
+        "ma60": _r4(ma60),
+        "ma200": _r4(ma200),
+        "bias_ma5": bias_ma5,
+        "bias_ma10": bias_ma10,
+        "bias_ma20": bias_ma20,
+        "volume_ratio": volume_ratio,
+        "macd_dif": macd_dif,
+        "macd_dea": macd_dea,
+        "macd_bar": macd_bar,
+        "rsi14": rsi14,
+        "rsi14_prev": rsi14_prev,
+        "rsi14_change": rsi14_change,
+        "atr14": atr14,
+        "atr_pct": atr_pct,
+        "stoch_k": stoch_k,
+        "stoch_d": stoch_d,
+        "williams_r": williams_r,
+        "cci20": cci20,
+        "adx14": adx14,
+        "plus_di14": plus_di14,
+        "minus_di14": minus_di14,
+        "obv": obv,
+        "bb_upper": bb_upper,
+        "bb_lower": bb_lower,
+        "bb_pct_b": bb_pct_b,
+        "bb_bandwidth": bb_bandwidth,
+    }
     return TechnicalIndicators(
         price_metadata=metadata,
         as_of=as_of,
@@ -404,40 +453,14 @@ def compute_indicators(
         resistance_levels_current=resistance_levels_current,
         indicator_stale=indicator_stale,
         stale_reason=stale_reason,
-        ma5=_r4(ma5),
-        ma10=_r4(ma10),
-        ma20=_r4(ma20),
-        ma60=_r4(ma60),
-        bias_ma5=bias_ma5,
-        bias_ma10=bias_ma10,
-        bias_ma20=bias_ma20,
         bias_status=bias_status,
         ma_alignment=ma_alignment,
         trend_status=trend_status,
-        volume_ratio=volume_ratio,
-        macd_dif=macd_dif,
-        macd_dea=macd_dea,
-        macd_bar=macd_bar,
-        rsi14=rsi14,
-        rsi14_prev=rsi14_prev,
-        rsi14_change=rsi14_change,
         rsi_direction=rsi_direction,
-        atr14=atr14,
-        atr_pct=atr_pct,
-        stoch_k=stoch_k,
-        stoch_d=stoch_d,
-        williams_r=williams_r,
-        cci20=cci20,
-        adx14=adx14,
-        plus_di14=plus_di14,
-        minus_di14=minus_di14,
-        obv=obv,
         support_levels=support_levels,
         resistance_levels=resistance_levels,
-        bb_upper=bb_upper,
-        bb_lower=bb_lower,
-        bb_pct_b=bb_pct_b,
-        bb_bandwidth=bb_bandwidth,
+        insufficient_fields=[name for name, value in values.items() if value is None],
+        **values,
         insufficient_history=len(bars) < 5,
     )
 

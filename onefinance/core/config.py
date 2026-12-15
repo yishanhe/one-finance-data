@@ -158,7 +158,23 @@ class AugmentConfig:
     # fire filler calls down the rest of the tier chasing a bid nobody has.
     extra_fields: dict[str, list[str]] = field(
         default_factory=lambda: {
-            "quote": ["bid", "ask", "market_cap", "nav"],
+            "quote": [
+                "bid",
+                "ask",
+                "market_cap",
+                "nav",
+                # Session context only yfinance reports; merged when it fills volume.
+                "quote_type",
+                "market_state",
+                "exchange_timezone",
+                "data_delay_minutes",
+                "pre_market_price",
+                "pre_market_time",
+                "post_market_price",
+                "post_market_time",
+                "contract_expiry",
+                "underlying_contract",
+            ],
             "analyst_data": [
                 "rating_strong_buy",
                 "rating_hold",

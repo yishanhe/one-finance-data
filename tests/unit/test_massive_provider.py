@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -749,9 +749,11 @@ _SNAPSHOT_PAYLOAD = {
                 "strike_price": 150.0,
                 "ticker": "O:AAPL260619C00150000",
                 "expiration_date": "2026-06-19",
+                "shares_per_contract": 100,
             },
-            "last_quote": {"bid": 12.3, "ask": 12.5},
-            "last_trade": {"price": 12.4},
+            "last_quote": {"bid": 12.3, "ask": 12.5, "last_updated": 1_781_000_000_000_000_000},
+            "last_trade": {"price": 12.4, "sip_timestamp": 1_780_999_000_000_000_000},
+            "greeks": {"delta": 0.61, "gamma": 0.02, "theta": -0.05, "vega": 0.3},
             "day": {"volume": 1500},
             "open_interest": 4200,
             "implied_volatility": 0.28,
@@ -826,6 +828,13 @@ class TestGetOptionChain:
         assert call.volume == 1500
         assert call.open_interest == 4200
         assert call.implied_volatility == 0.28
+        assert (call.delta, call.gamma, call.theta, call.vega) == (0.61, 0.02, -0.05, 0.3)
+        assert call.multiplier == 100
+        assert call.quote_time == datetime.fromtimestamp(1_781_000_000, tz=UTC)
+        assert call.last_trade_time == datetime.fromtimestamp(1_780_999_000, tz=UTC)
+        assert (call.quote_quality, call.mid) == ("two_sided", 12.4)
+        put = chain.puts[0]
+        assert put.delta is None and put.quote_time is None
 
     def test_403_raises_not_supported(self, provider: MassiveProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response({}, 403)):

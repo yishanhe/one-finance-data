@@ -131,6 +131,7 @@ providers:
 | `OFCLIENT_NO_CACHE` | Set `1` to bypass cache on all calls |
 | `OFCLIENT_DRY_RUN` | Set `1` to dry-run all calls |
 | `OFCLIENT_CONFIG` | Path to a custom config YAML file |
+| `OFCLIENT_VERBOSE` | Set `1` to write provider and library logs to stderr (same as `--verbose`) |
 
 ## Python usage
 
@@ -240,8 +241,10 @@ ofclient mcp                  # run the MCP server over stdio (needs onefinance[
 
 # Market data
 ofclient price AAPL --range 1y
+ofclient price AAPL --range 5d              # 5 completed sessions + prior close (6 bars)
 ofclient price AAPL --start 2024-01-01 --end 2024-12-31
 ofclient quote AAPL
+ofclient quote NQ=F                         # futures and FX (EURUSD=X) symbols
 ofclient quotes AAPL MSFT GOOG              # batch quotes for multiple symbols
 ofclient quotes AAPL,MSFT,GOOG              # comma-separated symbols also accepted
 ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quote routes
@@ -255,7 +258,7 @@ ofclient earnings AAPL
 ofclient estimates AAPL                     # forward-looking analyst estimates
 
 # Technical analysis
-ofclient indicators AAPL                    # MA, MACD, RSI, ATR, bias, trend
+ofclient indicators AAPL                    # MA5-MA200, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
 ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
 ofclient indicators NVDA,AMD,AVGO --range 6m --no-quote
@@ -278,7 +281,7 @@ ofclient sentiment                          # market-wide put/call ratio
 
 # Options
 ofclient options AAPL                       # list available expiration dates
-ofclient options AAPL --expiration 2026-06-20   # full options chain
+ofclient options AAPL --expiration 2026-06-20   # full options chain (quote_quality, mid)
 
 # Market-wide
 ofclient screen "sector=Technology"
@@ -362,15 +365,31 @@ Unknown coverage may conceal additional splits. History and locally cached
 actions supply the evidence without extra actions requests. A known split
 on an unsafe basis limits indicators to the bars since that split. Check
 `bars_used`, `indicator_stale` and `stale_reason` for `unsafe_split_window`.
-The client rejects malformed Yahoo bars and refreshes the full range when
-a price extension reports a split. An announced split changes the cache
+Yahoo's empty placeholder row for an exchange closure (for example `^VIX`
+on Christmas) is dropped. A malformed bar on a trading day is skipped, never
+interpolated, and the request fails only when no valid bar remains. For NYSE
+symbols, `missing_sessions` lists trading days with no bar inside the window,
+and `data_quality` is `partial` when there are any (`unknown` for symbols on
+other calendars). A partial series is cached for at most 60 seconds, and
+indicators computed from it set `indicator_stale` with a `missing_sessions`
+reason. The client refreshes the full range when a price extension reports a split. An announced split changes the cache
 keys for all daily windows on its US/Eastern ex-date. When no completed bar
 covers the new basis, `split_after_last_bar` is true. The pre-split indicators
 remain available as historical values, and live comparisons return null.
 
-**Error handling.** Keep branching on `error.code`. For
-`ALL_PROVIDERS_FAILED`, inspect `error.cause`, `failures`, `retry_safe`
-and `retry_after_seconds`. A null delay means no exact wait is known.
+**Error handling.** Branch on `error.effective_code`: the most specific
+stable classification. `error.code` keeps the established aggregate value
+(`ALL_PROVIDERS_FAILED`) for existing readers. When the providers disagree,
+`effective_code` is `MIXED_FAILURES`; inspect `failures`. A provider that does
+not serve the endpoint does not decide the cause. `retry_after_seconds` is the
+earliest delay after which a route can be retried, rounded up; each cooling
+entry in `providers_skipped` has its own `retry_after_seconds`. A null delay
+means no exact wait is known. `error.by_symbol` and `metadata.error_details`
+carry the same fields per symbol.
+
+stdout always holds exactly one JSON document, also for an unexpected
+exception (`INTERNAL_ERROR`, exit 2). Library logs stay off stderr unless you
+pass `--verbose` or set `OFCLIENT_VERBOSE=1`. Read the two streams separately.
 
 | Cause | Caller action |
 |---|---|
@@ -391,6 +410,20 @@ the successful rows and expose per-symbol causes and retry delays under
 `metadata.error_details`. For a wholly failed multi-symbol request, use
 `error.by_symbol`. Enrichment attempts count toward provider activity and
 share cooldowns across clients using the same cache.
+
+**Sessions, futures and options.** A quote's `price` is always the regular
+session price. When yfinance answers or fills the quote, `market_state`,
+`pre_market_price`/`pre_market_time` and `post_market_price`/`post_market_time`
+report extended trading separately, with `exchange_timezone` and
+`data_delay_minutes`. Futures quotes (`NQ=F`) add `contract_expiry` and
+`underlying_contract` as Yahoo reports them; around a roll the two can refer
+to different contracts. Daily bars and indicators use regular-session data only.
+Each option contract has `quote_quality` (`two_sided`, `one_sided`, `zero`,
+`crossed`), a `mid` only for a valid two-sided market, `last_trade_time`, and
+`multiplier`. Massive also supplies `quote_time` and its published Greeks;
+Yahoo has no Greeks, so they stay null. Chain metadata has `market_session`
+and `quote_quality_counts`. Indicators list null fields in
+`insufficient_fields`; MA200 needs `--range 1y` or longer.
 
 `capabilities --availability` and `providers check` summarize the last four
 hours of local provider observations. One failed attempt or a successful

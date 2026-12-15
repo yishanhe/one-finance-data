@@ -257,6 +257,24 @@ class TestGetQuotes:
         assert isinstance(results, QuoteBatch)
         assert results.errors["FAKE"].code == "DATA_NOT_FOUND"
 
+    def test_unknown_symbol_in_batch_is_symbol_not_found(
+        self, provider: TwelveDataProvider
+    ) -> None:
+        data = {
+            **self._batch_data,
+            "FAKE": {
+                "code": 404,
+                "message": "**symbol** not found: FAKE. Please specify it correctly.",
+                "status": "error",
+            },
+        }
+        with patch.object(provider._client, "get", return_value=_mock_response(data)):
+            results = provider.get_quotes(["AAPL", "FAKE"])
+        assert [q.symbol for q in results] == ["AAPL"]
+        assert isinstance(results, QuoteBatch)
+        assert results.errors["FAKE"].code == "SYMBOL_NOT_FOUND"
+        assert results.errors["FAKE"].retry_safe is False
+
     def test_invalid_batch_response(self, provider: TwelveDataProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response([])):
             with pytest.raises(ProviderError) as exc_info:

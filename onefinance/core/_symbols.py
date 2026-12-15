@@ -15,5 +15,5 @@ def normalize_symbol(symbol: str) -> str:
     except ValidationError as exc:
         raise InvalidArgumentError(
             f"Invalid symbol {symbol!r}: expected one ticker of 1–20 characters "
-            "(letters, digits, dots, hyphens, and an optional leading ^)."
+            "(letters, digits, dots, hyphens, = for futures and FX, and an optional leading ^)."
         ) from exc

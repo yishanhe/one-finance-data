@@ -37,6 +37,23 @@ from onefinance.core.models import OptionChain, OptionContract
 # ---------------------------------------------------------------------------
 
 
+def chain_quote_summary(chain: OptionChain) -> dict[str, object]:
+    """Describe how usable a chain's bid/ask quotes are.
+
+    Zero and one-sided markets are normal after the close; the session flag
+    tells a consumer that the quotes are not live, not that the data is bad.
+    """
+    from onefinance.cache.manager import is_market_open_now
+
+    counts: dict[str, int] = defaultdict(int)
+    for contract in (*chain.calls, *chain.puts):
+        counts[contract.quote_quality or "unknown"] += 1
+    return {
+        "market_session": "open" if is_market_open_now() else "closed",
+        "quote_quality_counts": dict(sorted(counts.items())),
+    }
+
+
 class GEXStrike(BaseModel):
     """Net dealer gamma exposure at a single strike, aggregated across expirations."""
 

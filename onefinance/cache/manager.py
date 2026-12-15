@@ -92,11 +92,12 @@ _MARKET_CLOSE = time(16, 0)
 _ET = ZoneInfo("America/New_York")
 
 # NYSE holidays (static table — update yearly).
-# Sources: NYSE official holiday schedule for 2025–2026.
+# Sources: NYSE official holiday schedule for 2025–2027, plus unscheduled closures.
 _NYSE_HOLIDAYS: frozenset[date] = frozenset(
     [
         # 2025
         date(2025, 1, 1),  # New Year's Day
+        date(2025, 1, 9),  # National Day of Mourning (President Carter), unscheduled
         date(2025, 1, 20),  # MLK Day
         date(2025, 2, 17),  # Presidents' Day
         date(2025, 4, 18),  # Good Friday
@@ -117,6 +118,17 @@ _NYSE_HOLIDAYS: frozenset[date] = frozenset(
         date(2026, 9, 7),  # Labor Day
         date(2026, 11, 26),  # Thanksgiving
         date(2026, 12, 25),  # Christmas
+        # 2027
+        date(2027, 1, 1),  # New Year's Day
+        date(2027, 1, 18),  # MLK Day
+        date(2027, 2, 15),  # Presidents' Day
+        date(2027, 3, 26),  # Good Friday
+        date(2027, 5, 31),  # Memorial Day
+        date(2027, 6, 18),  # Juneteenth (observed)
+        date(2027, 7, 5),  # Independence Day (observed)
+        date(2027, 9, 6),  # Labor Day
+        date(2027, 11, 25),  # Thanksgiving
+        date(2027, 12, 24),  # Christmas (observed)
     ]
 )
 
@@ -188,6 +200,52 @@ def _has_trading_days_in_gap(after: date, up_to: date) -> bool:
             return True
         d += timedelta(days=1)
     return False
+
+
+def completed_sessions(count: int) -> list[date]:
+    """The last *count* completed NYSE sessions, oldest first.
+
+    Today counts only after the 16:00 US/Eastern close.
+    """
+    now = get_clock().now().astimezone(_ET)
+    day = now.date() if now.time() >= _MARKET_CLOSE else now.date() - timedelta(days=1)
+    sessions: list[date] = []
+    while len(sessions) < count:
+        if _is_trading_day(day):
+            sessions.append(day)
+        day -= timedelta(days=1)
+    return sessions[::-1]
+
+
+def uses_nyse_calendar(symbol: str) -> bool:
+    """Return True if *symbol* trades on the NYSE session calendar.
+
+    US equities, ETFs and ``^`` indices do. Exchange-suffixed listings
+    (``7203.T``), futures and FX (``=``) and crypto pairs (``-USD``) follow
+    other calendars, so the NYSE table cannot say which of their days are gaps.
+    """
+    sym = symbol.upper()
+    return "." not in sym and "=" not in sym and not sym.endswith(("-USD", "-USDT"))
+
+
+def missing_sessions(bars: Sequence[PriceBar]) -> list[date] | None:
+    """NYSE sessions absent between a daily series' first and last bar.
+
+    Only interior gaps count: a range can legitimately start before a listing
+    and end before today's bar is published. Returns None when the symbol does
+    not follow the NYSE calendar, so "unknown" is never reported as "complete".
+    """
+    if not bars or not uses_nyse_calendar(bars[0].symbol):
+        return None
+    present = {bar.date for bar in bars}
+    first, last = min(present), max(present)
+    gaps: list[date] = []
+    d = first + timedelta(days=1)
+    while d < last:
+        if _is_trading_day(d) and d not in present:
+            gaps.append(d)
+        d += timedelta(days=1)
+    return gaps
 
 
 def is_market_open_now() -> bool:
@@ -289,6 +347,10 @@ def ttl_for_price_bars(start: date, end: date, bars: list[PriceBar], ttl: int) -
     if expected >= start and (not completed or max(completed) < expected):
         # A delayed/missing close is not immutable history. Empty results also
         # retry promptly; they must never become reusable long-lived coverage.
+        ttl = min(ttl, _TTL_PRICE_MARKET_OPEN)
+    if missing_sessions(bars):
+        # A hole inside the series (a skipped invalid bar) is partial history:
+        # retry soon instead of caching it as complete.
         ttl = min(ttl, _TTL_PRICE_MARKET_OPEN)
 
     if end >= now.date():

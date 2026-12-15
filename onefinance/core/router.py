@@ -301,10 +301,9 @@ class ProviderRouter:
             failures=failures,
             fallback_providers_available=providers_in_cooldown,
             unavailable_providers=unavailable,
-            cooldown_seconds=min(
-                (math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown),
-                default=None,
-            ),
+            provider_cooldowns={
+                n: math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown
+            },
         )
 
     def dispatch_batch(
@@ -400,10 +399,9 @@ class ProviderRouter:
                 [*partial_errors.get(symbol, []), *failures],
                 fallback_providers_available=providers_in_cooldown,
                 unavailable_providers=unavailable,
-                cooldown_seconds=min(
-                    (math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown),
-                    default=None,
-                ),
+                provider_cooldowns={
+                    n: math.ceil(states[n].cooldown_remaining) for n in providers_in_cooldown
+                },
             )
 
         if pending and not results and not had_success:

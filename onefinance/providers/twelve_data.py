@@ -224,6 +224,17 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 retry_after_seconds=int(self.cooldown_for(data)),
                 http_status=429,
             )
+        if (
+            isinstance(data, dict)
+            and str(data.get("code")) == "404"
+            and "not found" in str(data.get("message", "")).lower()
+        ):
+            raise ProviderError(
+                "SYMBOL_NOT_FOUND",
+                f"Twelve Data does not know symbol {sym}",
+                provider=self.name,
+                retry_safe=False,
+            )
         if not isinstance(data, dict) or not data.get("close"):
             raise ProviderError(
                 "DATA_NOT_FOUND",

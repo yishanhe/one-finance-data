@@ -234,3 +234,94 @@ def test_old_statement_and_ratio_keys_do_not_match_new_records() -> None:
                 make_key(endpoint, **args)
                 != endpoint + ":" + hashlib.sha256(legacy.encode()).hexdigest()[:16]
             )
+
+
+def _income(**values: float | None) -> Any:
+    from onefinance.core.models import IncomeStatement
+
+    fields: dict[str, Any] = {
+        "revenue": None,
+        "cost_of_revenue": None,
+        "gross_profit": None,
+        "operating_income": None,
+        "net_income": None,
+        "eps_basic": None,
+        "eps_diluted": None,
+    }
+    fields.update(values)
+    return IncomeStatement(
+        symbol="GOOG",
+        period="2025-FY",
+        fiscal_date=date(2025, 12, 31),
+        currency="USD",
+        source="edgar",
+        fetched_at=datetime.now(UTC),
+        **fields,
+    )
+
+
+def test_statement_quality_offers_derived_gross_profit_separately() -> None:
+    from onefinance.core.quality import statement_quality
+
+    row = _income(revenue=400.0, cost_of_revenue=160.0)
+    quality = statement_quality([row])
+    assert row.gross_profit is None
+    assert quality["derived_candidates"] == [
+        {
+            "fiscal_date": "2025-12-31",
+            "period": "2025-FY",
+            "field": "gross_profit",
+            "value": 240.0,
+            "formula": "revenue - cost_of_revenue",
+            "inputs": ["revenue", "cost_of_revenue"],
+            "currency": "USD",
+            "scale": "units",
+            "sign_convention": "cost_of_revenue positive expense",
+            "source": "edgar",
+        }
+    ]
+    # The reported field is still missing; the candidate does not hide that.
+    assert "gross_profit" in quality["quality_issues"][0]["fields"]
+
+
+def test_statement_quality_derives_cost_and_flags_conflicts() -> None:
+    from onefinance.core.quality import statement_quality
+
+    derived = statement_quality([_income(revenue=400.0, gross_profit=240.0)])
+    assert [(c["field"], c["value"]) for c in derived["derived_candidates"]] == [
+        ("cost_of_revenue", 160.0)
+    ]
+    conflict = statement_quality(
+        [_income(revenue=400.0, cost_of_revenue=160.0, gross_profit=300.0)]
+    )
+    assert conflict["derived_candidates"] == []
+    assert any(issue["code"] == "conflict" for issue in conflict["quality_issues"])
+
+
+def test_statement_quality_never_derives_from_missing_or_zero_inputs() -> None:
+    from onefinance.core.quality import statement_quality
+
+    for row in (
+        _income(revenue=None, cost_of_revenue=160.0),
+        _income(revenue=400.0, cost_of_revenue=0.0),
+        _income(revenue=0.0, gross_profit=6.0),
+    ):
+        assert statement_quality([row])["derived_candidates"] == []
+
+
+@pytest.mark.parametrize(
+    "bid,ask,expected",
+    [
+        (1.0, 1.2, ("two_sided", 1.1)),
+        (0.0, 0.0, ("zero", None)),
+        (None, None, ("zero", None)),
+        (0.0, 1.2, ("one_sided", None)),
+        (1.3, 1.2, ("crossed", None)),
+    ],
+)
+def test_option_quote_quality(
+    bid: float | None, ask: float | None, expected: tuple[str, float | None]
+) -> None:
+    from onefinance.core.models import option_quote_quality
+
+    assert option_quote_quality(bid, ask) == expected

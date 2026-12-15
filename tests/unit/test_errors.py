@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from onefinance.core.errors import (
@@ -13,6 +15,7 @@ from onefinance.core.errors import (
     ProviderError,
     RateLimitError,
 )
+from onefinance.core.models import Quote
 
 
 class TestFinanceError:
@@ -128,3 +131,88 @@ def test_recoverable_provider_keeps_cooldown_advice() -> None:
     )
     assert error.retry_safe is True
     assert "Wait for cooldown" in (error.suggested_action or "")
+
+
+class TestEffectiveCode:
+    def test_plain_error_effective_code_is_its_code(self) -> None:
+        assert FinanceError("X", "msg").to_dict()["effective_code"] == "X"
+
+    def test_single_cause_is_promoted(self) -> None:
+        missing = ProviderError("SYMBOL_NOT_FOUND", "no such symbol", provider="yfinance")
+        err = AllProvidersFailedError("quote", [("yfinance", missing)])
+        payload = err.to_dict()
+        assert payload["code"] == "ALL_PROVIDERS_FAILED"
+        assert payload["effective_code"] == "SYMBOL_NOT_FOUND"
+
+    def test_mixed_causes_stay_distinct_from_the_aggregate_code(self) -> None:
+        err = AllProvidersFailedError(
+            "quote",
+            [
+                ("yfinance", ProviderError("SYMBOL_NOT_FOUND", "gone", provider="yfinance")),
+                ("fmp", ProviderError("PROVIDER_DOWN", "500", provider="fmp", retry_safe=True)),
+            ],
+        )
+        assert err.to_dict()["effective_code"] == "MIXED_FAILURES"
+
+    def test_not_supported_failures_do_not_dilute_the_cause(self) -> None:
+        err = AllProvidersFailedError(
+            "quotes",
+            [
+                ("finnhub", NotSupportedError("finnhub", "quote")),
+                ("yfinance", ProviderError("SYMBOL_NOT_FOUND", "gone", provider="yfinance")),
+            ],
+        )
+        assert err.effective_code == "SYMBOL_NOT_FOUND"
+
+
+class TestCooldownHints:
+    def test_earliest_route_sets_the_retry_delay_and_each_route_keeps_its_own(self) -> None:
+        err = AllProvidersFailedError(
+            "quote",
+            [],
+            fallback_providers_available=["yfinance", "fmp"],
+            unavailable_providers=[
+                ("yfinance", "cooldown, 58s remaining"),
+                ("fmp", "cooldown, 120s remaining"),
+                ("finnhub", "not supported"),
+            ],
+            provider_cooldowns={"yfinance": 58, "fmp": 120},
+        )
+        payload = err.to_dict()
+        assert payload["retry_safe"] is True
+        assert payload["retry_after_seconds"] == 58
+        assert {s["name"]: s["retry_after_seconds"] for s in payload["providers_skipped"]} == {
+            "yfinance": 58,
+            "fmp": 120,
+            "finnhub": None,
+        }
+
+    def test_all_cooling_batch_reports_the_remaining_cooldown(self, tmp_path: Path) -> None:
+        from onefinance.core.client import OneFinanceClient
+        from onefinance.providers.base import BaseProvider
+
+        class Down(BaseProvider):
+            name = "yfinance"
+
+            def is_rate_limited(self, response: object) -> bool:
+                return False
+
+            def cooldown_for(self, response: object) -> float:
+                return 0
+
+            def get_quote(self, symbol: str) -> Quote:
+                raise ProviderError("PROVIDER_DOWN", "down", provider=self.name, retry_safe=True)
+
+        with OneFinanceClient(Down(), cache_dir=tmp_path, audit=False) as client:
+            client.get_quotes(["AAPL", "MSFT"])  # fails and starts the cooldown
+            results = client.get_quotes(["AAPL", "MSFT"])
+        for result in results:
+            assert isinstance(result, AllProvidersFailedError)
+            payload = result.to_dict()
+            assert payload["effective_code"] == "COOLDOWN"
+            assert payload["retry_after_seconds"] is not None
+            assert 0 < payload["retry_after_seconds"] <= 60
+            assert (
+                payload["providers_skipped"][0]["retry_after_seconds"]
+                == (payload["retry_after_seconds"])
+            )

@@ -1028,6 +1028,25 @@ def test_capabilities_can_include_offline_availability() -> None:
         client.check_providers.assert_called_once_with()
 
 
+def test_capabilities_argument_types_come_from_annotations() -> None:
+    manifest = build_capabilities(app)
+    allowed_types = {"string", "integer", "number", "boolean", "date", "enum", "list[string]"}
+    arguments = {
+        (command["name"], argument["name"]): argument
+        for command in manifest["commands"]
+        for argument in command["arguments"]
+    }
+    assert {argument["type"] for argument in arguments.values()} <= allowed_types
+    assert arguments[("price", "--max-workers")]["type"] == "integer"
+    assert arguments[("price", "--no-cache")]["type"] == "boolean"
+    assert arguments[("quotes", "symbols")]["type"] == "list[string]"
+    assert arguments[("financials", "--statement")]["allowed"] == [
+        "income",
+        "balance",
+        "cashflow",
+    ]
+
+
 class TestDerivedAnalyticsErrors:
     def test_insufficient_data_keeps_its_code(self) -> None:
         with patch("onefinance.cli.app._make_client") as mock_client_fn:
@@ -1037,3 +1056,58 @@ class TestDerivedAnalyticsErrors:
             result = runner.invoke(app, ["maxpain", "AAPL", "--expiration", "2026-07-18"])
         assert result.exit_code == 2
         assert json.loads(result.output)["error"]["code"] == "INSUFFICIENT_DATA"
+
+
+class TestStreamContract:
+    def test_unexpected_exception_is_one_json_document_on_stdout(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from onefinance.cli.app import main
+
+        with (
+            patch("onefinance.cli.app._make_client") as make_client,
+            patch("sys.argv", ["ofclient", "quote", "AAPL"]),
+        ):
+            make_client.return_value.get_quote.side_effect = RuntimeError("token=secret")
+            make_client.return_value.__enter__.return_value.get_quote.side_effect = RuntimeError(
+                "token=secret"
+            )
+            with pytest.raises(SystemExit) as exit_info:
+                main()
+        out, err = capsys.readouterr()
+        assert exit_info.value.code == 2
+        envelope = json.loads(out)
+        assert envelope["command"] == "quote"
+        assert envelope["error"]["code"] == "INTERNAL_ERROR"
+        assert "secret" not in out
+        assert err == ""
+
+    def test_provider_logs_stay_off_stderr_by_default(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import logging
+
+        from onefinance.cli.app import _configure_logging
+
+        root = logging.getLogger()
+        saved = root.handlers[:]
+        root.handlers.clear()
+        try:
+            _configure_logging(verbose=False)
+            logging.getLogger("yfinance").error("HTTP Error 404: raw provider body")
+        finally:
+            root.handlers[:] = saved
+        assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("symbol", ["NQ=F", "ES=F", "EURUSD=X"])
+def test_futures_and_fx_symbols_pass_validation(symbol: str) -> None:
+    result = runner.invoke(app, ["quote", symbol, "--dry-run"])
+    assert result.exit_code == 0
+    assert json.loads(result.output)["status"] == "dry_run"
+
+
+def test_dry_run_rejects_what_the_real_call_rejects() -> None:
+    result = runner.invoke(app, ["info", "B@D", "--dry-run"])
+    assert result.exit_code == 1
+    assert json.loads(result.output)["error"]["code"] == "INVALID_ARGUMENT"

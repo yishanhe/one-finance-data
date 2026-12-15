@@ -1,29 +1,54 @@
 # OneFinance / ofclient Feedback
 
-Updated: 2026-10-27
+Updated: 2026-12-15
 
 Only unresolved items remain. Completed fixes and closed investigations have been
-removed. Review on 2026-10-27: 315 non-integration tests passed across routing,
-provider health, diagnostics, errors, and the Finnhub/FMP adapters.
+removed. Review on 2026-12-15: 1,566 non-integration tests passed. The CLI tests
+also passed on Typer 0.26.0, 0.27.2 and 0.29.3.
 
-## Open Issues
+## Muse follow-up · 2026-12-14 · open remainder
 
-- [ ] **Macro data availability requires an entitled provider**
+Muse reports 5,213 audit events and 1,499 requests from November 19 through
+December 14. The reported 1,485 successes imply 14 other requests, while the
+failure breakdown lists 13. Reconcile the remaining request before drawing
+conclusions from the failure counts. Count process launches, per-symbol provider
+attempts and user requests separately.
 
-  Live verification on 2026-10-27: direct provider calls for October 26–30,
-  bypassing the client cache, returned HTTP 403 from Finnhub and HTTP 402 from
-  FMP. Both API keys resolve in this session. The built-in economic-calendar
-  tier remains Finnhub followed by FMP; access remains blocked for the tested
-  credentials. Provider diagnostics and recovery guidance are already implemented.
+### P0 · Statement reconciliation
 
-  Next action: confirm economic-calendar access with the provider, configure an
-  entitled provider, and retry after cached restrictions expire (24 hours).
-  Changing dates or adding `--no-cache` does not resolve a plan restriction;
-  `--no-cache` also does not bypass cached provider restrictions.
+- [ ] **Expose attributable earnings and period-weighted share denominators.**
+  Derived gross profit and cost of revenue are now separate candidates in
+  `metadata.derived_candidates`, and conflicting totals are flagged. EPS is
+  always the reported value. `IncomeStatement` has no attributable net income
+  or weighted basic/diluted share fields. Adding them needs a model change and
+  a mapping in each of the six statement providers.
 
-  Prior fallback evaluation: no Forex Factory adapter was added. Revisit only
-  with an appropriate data-use agreement and defined date coverage and timezone
-  behavior.
+### P1 · Derivatives and overnight data
+
+- [ ] **Modeled Greeks and multi-leg pricing.** Contracts now carry
+  `quote_quality`, a valid-market `mid`, `last_trade_time` and `multiplier`.
+  Massive's published Greeks and `quote_time` are mapped. Still open:
+  - modeled Greeks for Yahoo chains, with model, spot and time, IV, rate,
+    dividend and units
+  - a multi-leg request with signed size, net bid/ask, midpoint, net Greeks,
+    missing legs and timestamp skew
+  - adjusted deliverables (Yahoo reports only `REGULAR`)
+  - per-contract quote age on Yahoo, which publishes no bid/ask time
+  These need a design decision on the rate and dividend sources.
+- [ ] **Futures roll convention and settlement basis.** `NQ=F` and `ES=F` now
+  validate and quote. Quotes report `contract_expiry` and `underlying_contract`
+  raw from Yahoo; on 2026-12-15 they disagreed (expiry 2026-12-18, contract
+  NQH27). Yahoo does not publish its roll rule or the settlement basis. Pre- and
+  post-market prices are separate quote fields. Daily bars stay regular-session
+  only, so there is no `--prepost` flag for `price`.
+- [ ] **Null retry hint with cooldown.** Not reproduced on the current code:
+  single, batch and all-cooling batch errors carry the rounded cooldown, and
+  each cooling route has its own `retry_after_seconds`. If it occurs again,
+  capture the command, the envelope and the matching audit rows.
+
+Muse also reported improvements in nullable fields, ratio units and mapping,
+split metadata, news availability and bad-symbol guidance. Keep those regression
+checks. A search fallback and the primary feed may share a provider.
 
 ## Deferred
 

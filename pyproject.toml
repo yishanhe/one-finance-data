@@ -40,7 +40,7 @@ dependencies = [
 Repository = "https://github.com/yishanhe/one-finance-data"
 
 [project.scripts]
-ofclient = "onefinance.cli.app:app"
+ofclient = "onefinance.cli.app:main"
 
 [project.optional-dependencies]
 mcp = [

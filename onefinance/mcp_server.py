@@ -27,6 +27,8 @@ from onefinance.audit._capture import capture_cache_activity
 from onefinance.cli.format import make_envelope, records
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError
+from onefinance.core.models import OptionChain
+from onefinance.options.core import chain_quote_summary
 
 _INSTRUCTIONS = """\
 Financial market data (US equities, ETFs, options, filings, macro) from several
@@ -280,7 +282,15 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     @tool
     def get_option_chain(symbol: str, expiration: date) -> dict[str, Any]:
         """Full option chain (calls and puts) for one expiration date."""
-        return _call("options", lambda: c().get_option_chain(symbol, expiration))
+        chains: list[OptionChain] = []
+
+        def fetch() -> OptionChain:
+            chains.append(c().get_option_chain(symbol, expiration))
+            return chains[0]
+
+        envelope = _call("options", fetch)
+        envelope["metadata"].update(chain_quote_summary(chains[0]))
+        return envelope
 
     @tool
     def get_options_analytics(symbol: str) -> dict[str, Any]:

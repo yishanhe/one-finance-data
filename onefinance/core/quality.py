@@ -34,10 +34,81 @@ def usable_statement(row: Statement) -> bool:
     return any(getattr(row, field) is not None for field in _CORE[type(row)])
 
 
+# Reported totals may differ from revenue - cost of revenue by rounding only.
+_GROSS_PROFIT_TOLERANCE = 0.005
+
+
+def _derivation(
+    row: IncomeStatement, field: str, value: float, formula: str, inputs: list[str]
+) -> dict[str, Any]:
+    return {
+        "fiscal_date": row.fiscal_date.isoformat(),
+        "period": row.period,
+        "field": field,
+        "value": value,
+        "formula": formula,
+        "inputs": inputs,
+        "currency": row.currency,
+        "scale": "units",
+        # Providers report cost of revenue as a positive expense.
+        "sign_convention": "cost_of_revenue positive expense",
+        "source": row.source,
+    }
+
+
+def _gross_profit_checks(
+    row: IncomeStatement,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return a derived candidate and a conflict issue for one income row.
+
+    A candidate is only offered on a comparable basis: same row (same period,
+    currency and source), revenue present and cost of revenue positive. The
+    reported fields are never changed.
+    """
+    revenue, cost, gross = row.revenue, row.cost_of_revenue, row.gross_profit
+    if revenue is None or revenue <= 0:
+        return None, None
+    if gross is None and cost is not None and cost > 0:
+        candidate = _derivation(
+            row,
+            "gross_profit",
+            revenue - cost,
+            "revenue - cost_of_revenue",
+            ["revenue", "cost_of_revenue"],
+        )
+        return candidate, None
+    if cost is None and gross is not None and 0 <= gross < revenue:
+        candidate = _derivation(
+            row,
+            "cost_of_revenue",
+            revenue - gross,
+            "revenue - gross_profit",
+            ["revenue", "gross_profit"],
+        )
+        return candidate, None
+    if cost is not None and gross is not None:
+        if abs(revenue - cost - gross) > _GROSS_PROFIT_TOLERANCE * revenue:
+            conflict = {
+                "fiscal_date": row.fiscal_date.isoformat(),
+                "code": "conflict",
+                "fields": ["revenue", "cost_of_revenue", "gross_profit"],
+                "detail": "reported gross_profit != revenue - cost_of_revenue",
+            }
+            return None, conflict
+    return None, None
+
+
 def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
     missing: set[str] = set()
     issues: list[dict[str, Any]] = []
+    derived: list[dict[str, Any]] = []
     for row in rows:
+        if isinstance(row, IncomeStatement):
+            candidate, conflict = _gross_profit_checks(row)
+            if candidate:
+                derived.append(candidate)
+            if conflict:
+                issues.append(conflict)
         absent = {key for key, value in row.model_dump().items() if value is None}
         missing.update(absent)
         if core := absent.intersection(_CORE[type(row)]):
@@ -60,6 +131,8 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
         "data_quality": "partial" if issues or not rows else "complete",
         "missing_fields": sorted(missing),
         "quality_issues": issues,
+        # Computed candidates, kept apart from the reported fields above.
+        "derived_candidates": derived,
     }
 
 

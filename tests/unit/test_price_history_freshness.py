@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Generator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -197,3 +197,87 @@ def test_daily_cache_does_not_span_premarket_or_open(
         start, end = date(2026, 9, 1), date(2026, 9, 21)
         bars = provider.get_price_history("QQQ", start, end)
         assert ttl_for_price_bars(start, end, bars, 86400) == 30
+
+
+def _daily(symbol: str, days: list[date]) -> list[PriceBar]:
+    return [
+        PriceBar(
+            symbol=symbol,
+            date=d,
+            open=10.0,
+            high=11.0,
+            low=9.0,
+            close=10.5,
+            adj_close=10.5,
+            volume=0,
+            source="test",
+            fetched_at=datetime(2026, 9, 22, tzinfo=UTC),
+        )
+        for d in days
+    ]
+
+
+@freeze_time("2026-09-22 21:00:00+00:00")
+def test_interior_session_gap_is_partial_and_short_lived() -> None:
+    from onefinance.indicators.core import compute_indicators, price_metadata
+
+    days = [date(2026, 9, 14), date(2026, 9, 15), date(2026, 9, 17), date(2026, 9, 18)]
+    bars = _daily("^VIX", days)
+    metadata = price_metadata(bars)
+    assert metadata["missing_sessions"] == ["2026-09-16"]
+    assert metadata["data_quality"] == "partial"
+    assert ttl_for_price_bars(date(2026, 9, 14), date(2026, 9, 18), bars, 86400) == 60
+    indicators = compute_indicators(bars)
+    assert indicators.indicator_stale is True
+    assert indicators.stale_reason is not None
+    assert indicators.stale_reason.startswith("missing_sessions: 2026-09-16")
+
+
+def test_session_gaps_are_unknown_off_the_nyse_calendar() -> None:
+    from onefinance.indicators.core import price_metadata
+
+    bars = _daily("7203.T", [date(2026, 9, 14), date(2026, 9, 18)])
+    metadata = price_metadata(bars)
+    assert metadata["missing_sessions"] is None
+    assert metadata["data_quality"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "instant,expected",
+    [
+        # Friday after Christmas, before the close: the 26th is not complete yet.
+        ("2025-12-26 20:00:00+00:00", [date(2025, 12, 23), date(2025, 12, 24)]),
+        # Same day after the close: the 26th counts, Christmas is skipped.
+        ("2025-12-26 21:30:00+00:00", [date(2025, 12, 24), date(2025, 12, 26)]),
+        # Monday morning: last completed sessions are Thursday and Friday.
+        ("2026-09-21 13:00:00+00:00", [date(2026, 9, 17), date(2026, 9, 18)]),
+    ],
+)
+def test_completed_sessions_skip_open_session_and_holidays(
+    instant: str, expected: list[date]
+) -> None:
+    from onefinance.cache.manager import completed_sessions
+
+    with freeze_time(instant):
+        assert completed_sessions(2) == expected
+
+
+@freeze_time("2026-09-22 21:00:00+00:00")
+def test_price_session_range_returns_n_plus_one_closes(
+    session_client: tuple[OneFinanceClient, SessionProvider],
+) -> None:
+    import json
+    from unittest.mock import patch
+
+    from typer.testing import CliRunner
+
+    from onefinance.cli.app import app
+
+    client, _ = session_client
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        result = CliRunner().invoke(app, ["price", "QQQ", "--range", "5d"])
+    envelope = json.loads(result.output)
+    dates = [bar["date"] for bar in envelope["data"]]
+    assert dates[0] == "2026-09-15" and dates[-1] == "2026-09-22"
+    assert envelope["metadata"]["bars_expected"] == 6
+    assert envelope["metadata"]["short_history"] is (len(dates) < 6)

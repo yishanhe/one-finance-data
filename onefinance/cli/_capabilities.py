@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import enum
+import types
+import typing
 from collections.abc import Iterator
 from typing import Any
 
@@ -71,7 +75,10 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
-    ("price", "--range"): {"type": "enum", "allowed": ["1m", "3m", "6m", "1y", "2y", "5y"]},
+    ("price", "--range"): {
+        "type": "enum",
+        "allowed": ["1d", "5d", "1m", "3m", "6m", "1y", "2y", "5y"],
+    },
     (
         "indicators",
         "--range",
@@ -122,11 +129,15 @@ def _leaf_commands(
 
 def _command_capability(name: str, command: Command) -> dict[str, Any]:
     description = " ".join((command.help or command.short_help or "").split())
+    hints = _callback_hints(command)
     capability: dict[str, Any] = {
         "name": name,
         "description": description,
         "freshness_type": _FRESHNESS.get(name, "N/A"),
-        "arguments": [_parameter_capability(name, parameter) for parameter in command.params],
+        "arguments": [
+            _parameter_capability(name, parameter, hints.get(parameter.name or ""))
+            for parameter in command.params
+        ],
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
@@ -135,22 +146,29 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     return capability
 
 
-def _parameter_capability(command_name: str, parameter: Parameter) -> dict[str, Any]:
+def _parameter_capability(
+    command_name: str, parameter: Parameter, annotation: Any
+) -> dict[str, Any]:
     name = _parameter_name(parameter)
+    type_name, allowed = _annotation_type(annotation)
+    if parameter.multiple or parameter.nargs != 1:
+        type_name = type_name if type_name.startswith("list[") else f"list[{type_name}]"
     capability: dict[str, Any] = {
         "name": name,
         "required": bool(parameter.required),
-        "type": _parameter_type(parameter),
+        "type": type_name,
     }
     default = parameter.default
+    if isinstance(default, enum.Enum):
+        default = default.value
     if default is not None and not callable(default):
         capability["default"] = default
     help_text = getattr(parameter, "help", None)
     if help_text:
         capability["description"] = help_text
-    if hasattr(parameter.type, "choices"):
-        capability["allowed"] = list(getattr(parameter.type, "choices"))
+    if allowed is not None:
         capability["type"] = "enum"
+        capability["allowed"] = allowed
     capability.update(_ARGUMENT_OVERLAYS.get((command_name, name), {}))
     return capability
 
@@ -162,21 +180,52 @@ def _parameter_name(parameter: Parameter) -> str:
         return str(long_options[0])
     if opts:
         return str(opts[0])
-    return str(parameter.human_readable_name)
+    return str(parameter.name)
 
 
-def _parameter_type(parameter: Parameter) -> str:
-    type_name = getattr(parameter.type, "name", None) or "string"
-    mapped = {
-        "text": "string",
-        "integer": "integer",
-        "float": "number",
-        "boolean": "boolean",
-        "datetime": "date",
-    }.get(type_name, type_name)
-    if parameter.multiple or parameter.nargs != 1:
-        return f"list[{mapped}]"
-    return mapped
+def _callback_hints(command: Command) -> dict[str, Any]:
+    """Return the Python annotations of a command callback, keyed by parameter name.
+
+    The manifest reads types from the callback signature, not from Click
+    parameter internals: Typer changed those (``Parameter.type`` is absent in
+    0.29), while the annotations are the stable source both versions use.
+    """
+    callback = command.callback
+    if callback is None:
+        return {}
+    try:
+        return typing.get_type_hints(callback)
+    except Exception:  # noqa: BLE001 - an unresolvable hint must not break discovery
+        return {}
+
+
+_SCALAR_TYPES: dict[Any, str] = {
+    str: "string",
+    int: "integer",
+    float: "number",
+    bool: "boolean",
+    dt.date: "date",
+    dt.datetime: "datetime",
+}
+
+
+def _annotation_type(annotation: Any) -> tuple[str, list[Any] | None]:
+    """Map a parameter annotation to a manifest type and its allowed values."""
+    origin = typing.get_origin(annotation)
+    args = typing.get_args(annotation)
+    if origin in (typing.Union, types.UnionType):
+        non_null = [arg for arg in args if arg is not type(None)]
+        if len(non_null) == 1:
+            return _annotation_type(non_null[0])
+        return "string", None
+    if origin in (list, tuple, set) and args:
+        inner, allowed = _annotation_type(args[0])
+        return f"list[{inner}]", allowed
+    if origin is typing.Literal:
+        return "enum", list(args)
+    if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+        return "enum", [member.value for member in annotation]
+    return _SCALAR_TYPES.get(annotation, "string"), None
 
 
 def _output_contract(name: str) -> dict[str, Any]:

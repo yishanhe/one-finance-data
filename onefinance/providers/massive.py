@@ -39,6 +39,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
     ScreenerResult,
+    option_quote_quality,
 )
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
@@ -74,6 +75,17 @@ _INTERVAL_MAP: dict[str, tuple[str, int]] = {
     "1wk": ("week", 1),
     "1mo": ("month", 1),
 }
+
+
+def _ns_datetime(value: Any) -> datetime | None:
+    """Massive's options snapshot times quotes and trades in Unix nanoseconds."""
+    ns = _safe_int(value)
+    if not ns:
+        return None
+    try:
+        return datetime.fromtimestamp(ns / 1_000_000_000, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 class MassiveProvider(HttpProviderMixin, BaseProvider):
@@ -532,15 +544,29 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
                 last_quote = item.get("last_quote") or {}
                 last_trade = item.get("last_trade") or {}
                 day = item.get("day") or {}
+                greeks = item.get("greeks") or {}
+                bid = _safe_float(last_quote.get("bid"))
+                ask = _safe_float(last_quote.get("ask"))
+                quality, mid = option_quote_quality(bid, ask)
                 contract = OptionContract(
                     contract_symbol=str(ticker),
                     strike=strike,
                     last_price=_safe_float(last_trade.get("price")),
-                    bid=_safe_float(last_quote.get("bid")),
-                    ask=_safe_float(last_quote.get("ask")),
+                    bid=bid,
+                    ask=ask,
                     volume=_safe_int(day.get("volume")),
                     open_interest=_safe_int(item.get("open_interest")),
                     implied_volatility=_safe_float(item.get("implied_volatility")),
+                    # Provider Greeks, as published (not modeled here).
+                    delta=_safe_float(greeks.get("delta")),
+                    gamma=_safe_float(greeks.get("gamma")),
+                    theta=_safe_float(greeks.get("theta")),
+                    vega=_safe_float(greeks.get("vega")),
+                    last_trade_time=_ns_datetime(last_trade.get("sip_timestamp")),
+                    quote_time=_ns_datetime(last_quote.get("last_updated")),
+                    multiplier=_safe_int(details.get("shares_per_contract")),
+                    quote_quality=quality,
+                    mid=mid,
                 )
                 if (details.get("contract_type") or "").lower() == "put":
                     puts.append(contract)

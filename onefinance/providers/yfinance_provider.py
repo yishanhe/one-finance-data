@@ -16,7 +16,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from onefinance.cache.manager import _has_trading_days_in_gap
+from onefinance.cache.manager import _has_trading_days_in_gap, _is_trading_day
 from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
 from onefinance.core.models import (
     AnalystData,
@@ -47,6 +47,7 @@ from onefinance.core.models import (
     ShortInterest,
     SplitCalendarEntry,
     SymbolMatch,
+    option_quote_quality,
 )
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._utils import (
@@ -72,6 +73,11 @@ yf: Any = LazyModule("yfinance")
 _SOURCE = "yfinance"
 
 
+def _ohlc_all_missing(row: Any) -> bool:
+    """True when a history row has no open, high, low or close (a keepna placeholder)."""
+    return all(_safe_float(row.get(column)) is None for column in ("Open", "High", "Low", "Close"))
+
+
 def _yahoo_error(exc: Exception, operation: str) -> ProviderError:
     message = str(exc).lower()
     if (
@@ -90,6 +96,26 @@ def _yahoo_error(exc: Exception, operation: str) -> ProviderError:
     return ProviderError(
         code, f"yfinance {operation} failed: {exc}", provider=_SOURCE, retry_safe=True
     )
+
+
+def _text(value: Any) -> str | None:
+    """A non-empty string from a Yahoo field; Yahoo uses False for some absent ones."""
+    return value if isinstance(value, str) and value else None
+
+
+def _epoch(value: Any) -> datetime | None:
+    """Yahoo epoch seconds to an aware UTC datetime."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(float(value), tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _epoch_date(value: Any) -> date | None:
+    moment = _epoch(value)
+    return moment.date() if moment else None
 
 
 def _market_time(info: dict[str, Any], fallback: datetime) -> datetime:
@@ -415,12 +441,17 @@ class YFinanceProvider(BaseProvider):
             )
 
         bars: list[PriceBar] = []
+        skipped: list[str] = []
         for idx, row in df.iterrows():
+            # idx is a pandas Timestamp. If tz-aware, it has intraday time.
+            bar_date = idx.date() if hasattr(idx, "date") else idx
+            if not start <= bar_date <= end:
+                continue
+            if interval == "1d" and not _is_trading_day(bar_date) and _ohlc_all_missing(row):
+                # keepna=True leaves an empty placeholder for an exchange
+                # closure (e.g. ^VIX on Christmas). No session, so no bar.
+                continue
             try:
-                # idx is a pandas Timestamp. If tz-aware, it has intraday time.
-                bar_date = idx.date() if hasattr(idx, "date") else idx
-                if not start <= bar_date <= end:
-                    continue
                 bar_ts = idx.to_pydatetime() if hasattr(idx, "to_pydatetime") else None
                 bars.append(
                     PriceBar(
@@ -441,13 +472,20 @@ class YFinanceProvider(BaseProvider):
                         fetched_at=now,
                     )
                 )
-            except Exception as exc:
+            except Exception:
+                # Never interpolate. The gap stays visible as a missing session
+                # in price metadata and keeps the cache entry short-lived.
+                skipped.append(str(bar_date))
+
+        if skipped:
+            if not bars:
                 raise ProviderError(
                     "INVALID_PRICE_BAR",
-                    f"Invalid OHLCV for {sym} on {idx}",
+                    f"Invalid OHLCV for {sym} on every row: {', '.join(skipped)}",
                     provider=self.name,
                     retry_safe=True,
-                ) from exc
+                )
+            logger.warning("Skipped invalid Yahoo bars for %s: %s", sym, ", ".join(skipped))
 
         return bars
 
@@ -506,6 +544,20 @@ class YFinanceProvider(BaseProvider):
             market_cap=_safe_float(info.get("marketCap")),
             source=_SOURCE,
             fetched_at=now,
+            quote_type=_text(info.get("quoteType")),
+            market_state=_text(info.get("marketState")),
+            exchange_timezone=_text(info.get("exchangeTimezoneName")),
+            data_delay_minutes=_safe_int(info.get("exchangeDataDelayedBy")),
+            pre_market_price=_safe_float(info.get("preMarketPrice")),
+            pre_market_time=_epoch(info.get("preMarketTime")),
+            post_market_price=_safe_float(info.get("postMarketPrice")),
+            post_market_time=_epoch(info.get("postMarketTime")),
+            contract_expiry=_epoch_date(info.get("expireDate"))
+            if info.get("quoteType") == "FUTURE"
+            else None,
+            underlying_contract=_text(info.get("underlyingSymbol"))
+            if info.get("quoteType") == "FUTURE"
+            else None,
         )
 
     # -------------------------------------------------------------------
@@ -892,16 +944,26 @@ class YFinanceProvider(BaseProvider):
             ) from exc
 
         def _parse_contract(row: Any) -> OptionContract:
+            bid, ask = _safe_float(row.get("bid")), _safe_float(row.get("ask"))
+            quality, mid = option_quote_quality(bid, ask)
+            traded = row.get("lastTradeDate")
+            traded_at = traded.to_pydatetime() if hasattr(traded, "to_pydatetime") else None
             return OptionContract(
                 contract_symbol=str(row.get("contractSymbol", "")),
                 strike=float(row.get("strike", 0.0)),
                 last_price=_safe_float(row.get("lastPrice")),
-                bid=_safe_float(row.get("bid")),
-                ask=_safe_float(row.get("ask")),
+                bid=bid,
+                ask=ask,
                 volume=_safe_int(row.get("volume")),
                 open_interest=_safe_int(row.get("openInterest")),
                 implied_volatility=_safe_float(row.get("impliedVolatility")),
                 in_the_money=bool(row.get("inTheMoney")) if "inTheMoney" in row else None,
+                last_trade_time=traded_at,
+                # Yahoo marks standard contracts REGULAR; it does not publish
+                # the deliverable of an adjusted contract.
+                multiplier=100 if row.get("contractSize") == "REGULAR" else None,
+                quote_quality=quality,
+                mid=mid,
             )
 
         calls = (

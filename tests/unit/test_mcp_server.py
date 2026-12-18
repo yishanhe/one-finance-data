@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,7 @@ from mcp.types import CallToolResult
 
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import NotSupportedError
-from onefinance.core.models import CompanyInfo, InstitutionalHolder, Quote
+from onefinance.core.models import CompanyInfo, InstitutionalHolder, PriceBar, Quote
 from onefinance.mcp_server import _keep_nearest, build_server
 from onefinance.providers.base import BaseProvider
 
@@ -48,6 +48,27 @@ class StubProvider(BaseProvider):
 
     def get_info(self, symbol: str) -> CompanyInfo:
         raise NotSupportedError(self.name, "info")
+
+    def get_price_history(
+        self, symbol: str, start: date, end: date, interval: str = "1d"
+    ) -> list[PriceBar]:
+        days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+        return [
+            PriceBar(
+                symbol=symbol,
+                date=d,
+                open=10.0,
+                high=11.0,
+                low=9.0,
+                close=10.0,
+                adj_close=9.5,
+                volume=100,
+                source="yfinance",
+                fetched_at=NOW,
+            )
+            for d in days
+            if d.weekday() < 5
+        ]
 
     def _holder(self, symbol: str, name: str) -> list[InstitutionalHolder]:
         return [
@@ -163,3 +184,22 @@ async def test_holders_tool_selects_holder_kind(
     assert isinstance(result, CallToolResult)
     assert result.structured_content is not None
     assert result.structured_content["data"][0]["holder_name"] == holder
+
+
+@pytest.mark.asyncio
+async def test_daily_price_history_carries_annotations(server: MCPServer) -> None:
+    # 2025-12-29..31 are NYSE sessions; NOW (2026-01-01) is after all of them closed.
+    result = await server.call_tool(
+        "get_price_history",
+        {"symbol": "AAPL", "start": "2025-12-29", "end": "2025-12-31", "adjusted": True},
+    )
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope is not None
+    rows = envelope["data"]
+    assert [r["close"] for r in rows] == [9.5, 9.5, 9.5]
+    assert {(r["missing_before"], r["stale"], r["close_basis"]) for r in rows} == {
+        (0, False, "adj_close")
+    }
+    meta = envelope["metadata"]
+    assert (meta["data_quality"], meta["stale"], meta["rows"]) == ("complete", False, 3)

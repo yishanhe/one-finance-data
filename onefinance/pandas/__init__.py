@@ -15,6 +15,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
 )
+from onefinance.core.series import PriceSeries
 from onefinance.indicators.core import TechnicalIndicators
 
 
@@ -42,6 +43,18 @@ def bars_to_df(bars: Sequence[PriceBar]) -> pd.DataFrame:
     df.set_index("date", inplace=True)
     df.sort_index(inplace=True)
     return df
+
+
+def series_to_df(series: PriceSeries) -> pd.DataFrame:
+    """Convert a ``PriceSeries`` to a DataFrame indexed by date, with the per-bar annotations.
+
+    ``DataFrame.attrs`` holds the series metadata (split basis, missing sessions, staleness).
+    """
+    df = pd.DataFrame.from_records(series.records(mode="python"))
+    if not df.empty:
+        df.set_index("date", inplace=True)
+    df.attrs = dict(series.metadata)
+    return cast(pd.DataFrame, df)
 
 
 def quotes_to_df(quotes: Sequence[Quote] | Quote) -> pd.DataFrame:
@@ -133,6 +146,8 @@ def to_df(data: Any) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]:
     """Generic DataFrame converter dispatcher for OneFinance models."""
     if isinstance(data, OptionChain):
         return options_to_df(data)
+    if isinstance(data, PriceSeries):
+        return series_to_df(data)
     if isinstance(data, TechnicalIndicators):
         return indicators_to_df(data)
     if isinstance(data, Quote):
@@ -161,6 +176,7 @@ def to_df(data: Any) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]:
 __all__ = [
     "bars_to_df",
     "quotes_to_df",
+    "series_to_df",
     "financials_to_df",
     "indicators_to_df",
     "options_to_df",

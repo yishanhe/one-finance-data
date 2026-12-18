@@ -6,6 +6,7 @@ See design doc §16 for CLI design conventions.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -214,9 +215,32 @@ def _emit(envelope: dict[str, Any], fmt: str) -> None:
         print_table(rows, envelope.get("command", ""))
     elif fmt == "csv":
         rows = data if isinstance(data, list) else [data]
-        print_csv(rows)
+        print_csv(_flatten_batch(rows))
     else:
         print_json(envelope)
+
+
+_BATCH_ROW_KEYS = {"symbol", "status", "data", "error", "metadata"}
+
+
+def _flatten_batch(rows: list[Any]) -> list[Any]:
+    """Turn per-symbol batch results into flat rows (long format) for CSV.
+
+    A CSV has no place for an error, so each failed symbol goes to stderr as one
+    JSON line; stdout keeps only the data rows.
+    """
+    if not rows or not all(isinstance(r, dict) and r.keys() == _BATCH_ROW_KEYS for r in rows):
+        return rows
+    flat: list[Any] = []
+    for row in rows:
+        if row["status"] != "success":
+            error = {"symbol": row["symbol"], "error": row["error"]}
+            print(json.dumps(error, default=str), file=sys.stderr)
+            continue
+        data = row["data"]
+        items = data if isinstance(data, list) else [data]
+        flat.extend({"symbol": row["symbol"], **item} for item in items)
+    return flat
 
 
 def _exit_code(error: FinanceError) -> int:
@@ -322,6 +346,16 @@ def price(
       ofclient price AAPL --range 5d     # 6 bars: five completed sessions + prior close
       ofclient price AAPL --start 2024-01-01 --end 2024-12-31
       ofclient price AAPL --range 1y --adjusted   # close = dividend-adjusted close
+      ofclient price AAPL,MSFT --range 5y --adjusted --format csv
+
+    QUALITY COLUMNS (every row, also in CSV)
+      missing_before  NYSE sessions missing before this bar (null: not NYSE)
+      stale           fetched before the session closed, or last bar with later
+                      completed sessions missing (null when unknown)
+      split_safe      false before an unverified split (different price basis)
+      close_basis     adj_close when --adjusted, else close
+    A multi-symbol CSV has one row per symbol and date; failed symbols go to
+    stderr as JSON lines. Series facts are in the JSON metadata.
     """
     effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")

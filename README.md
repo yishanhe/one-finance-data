@@ -216,6 +216,38 @@ with OneFinanceClient() as client:
     market_sentiment = client.get_market_sentiment()
 ```
 
+### Annotated price series (distribution and backtest work)
+
+`get_price_series` returns the same cached daily bars as `get_price_history`, with the
+quality facts kept. Use it in place of a direct provider call, so gaps, provisional
+bars and split breaks stay visible.
+
+```python
+from onefinance.pandas import series_to_df
+
+with OneFinanceClient() as client:
+    series = client.get_price_series("AAPL", "2021-01-01", adjusted=True)  # close = adj_close
+    series.metadata["data_quality"]  # complete | partial | unknown
+    series.metadata["stale"]  # True: a provisional bar or missing recent sessions
+    df = series_to_df(series)  # one row per bar; df.attrs = series.metadata
+    usable = df[df["split_safe"]]  # drop bars before an unverified split
+```
+
+Each row has the bar fields plus:
+
+| Column | Meaning |
+|---|---|
+| `missing_before` | NYSE sessions with no bar between the previous bar and this one (`null` off the NYSE calendar) |
+| `stale` | The bar was fetched before its session closed, or it is the last bar and later completed sessions are missing (`null` when unknown) |
+| `split_safe` | `false` for bars before an unverified split: they are on a different price basis |
+| `close_basis` | `adj_close` when `close` holds the adjusted close (`--adjusted` / `adjusted=True`), else `close` |
+
+The CLI writes the same rows: `ofclient price AAPL,MSFT --range 5y --adjusted --format csv`
+gives one row per symbol and date. In CSV mode, stdout has only the rows. Each failed
+symbol goes to stderr as one JSON line. Series facts (`missing_sessions`,
+`missing_trailing_sessions`, `unsettled_bars`, the split events) are in the JSON
+`metadata`, in `series.metadata`, and in the MCP `get_price_history` metadata.
+
 ### Per-call overrides
 
 ```python
@@ -301,6 +333,7 @@ ofclient calendar --start 2026-07-01 --end 2026-07-31
 # Output formats
 ofclient price AAPL --range 1m --format table
 ofclient price AAPL --range 1m --format csv
+ofclient price AAPL,MSFT --range 5y --adjusted --format csv   # long format + quality columns
 
 # Dry-run: see cache key and whether a fetch would happen, without fetching
 ofclient price AAPL --range 1y --dry-run

@@ -248,6 +248,38 @@ def missing_sessions(bars: Sequence[PriceBar]) -> list[date] | None:
     return gaps
 
 
+def last_expected_session(end: date) -> date:
+    """The last NYSE session on or before *end* that has closed.
+
+    Today counts only after the 16:00 US/Eastern close.
+    """
+    now = get_clock().now().astimezone(_ET)
+    expected = min(end, now.date())
+    if expected == now.date() and now.time() < _MARKET_CLOSE:
+        expected -= timedelta(days=1)
+    while not _is_trading_day(expected):
+        expected -= timedelta(days=1)
+    return expected
+
+
+def trailing_missing_sessions(bars: Sequence[PriceBar], end: date) -> list[date] | None:
+    """Completed NYSE sessions after the last bar that a window ending at *end* should hold.
+
+    Returns None when the symbol does not follow the NYSE calendar or there are no bars.
+    """
+    if not bars or not uses_nyse_calendar(bars[0].symbol):
+        return None
+    last = max(bar.date for bar in bars)
+    expected = last_expected_session(end)
+    missing: list[date] = []
+    d = last + timedelta(days=1)
+    while d <= expected:
+        if _is_trading_day(d):
+            missing.append(d)
+        d += timedelta(days=1)
+    return missing
+
+
 def is_market_open_now() -> bool:
     """Return True if US equities market (NYSE) is currently open.
 
@@ -337,11 +369,7 @@ def price_bar_is_settled(bar: PriceBar) -> bool:
 def ttl_for_price_bars(start: date, end: date, bars: list[PriceBar], ttl: int) -> int:
     """Bound a daily result's TTL by observed coverage and session boundaries."""
     now = get_clock().now().astimezone(_ET)
-    expected = min(end, now.date())
-    if expected == now.date() and now.time() < _MARKET_CLOSE:
-        expected -= timedelta(days=1)
-    while not _is_trading_day(expected):
-        expected -= timedelta(days=1)
+    expected = last_expected_session(end)
 
     completed = [bar.date for bar in bars if price_bar_is_settled(bar)]
     if expected >= start and (not completed or max(completed) < expected):

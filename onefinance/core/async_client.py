@@ -49,6 +49,7 @@ from onefinance.core.models import (
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.series import PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -126,6 +127,28 @@ class AsyncOneFinanceClient:
             start,
             end,
             interval,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_price_series(
+        self,
+        symbol: str,
+        start: date | str,
+        end: date | str | None = None,
+        *,
+        adjusted: bool = False,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> PriceSeries:
+        return await asyncio.to_thread(
+            self._client.get_price_series,
+            symbol,
+            start,
+            end,
+            adjusted=adjusted,
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,

@@ -28,6 +28,7 @@ from onefinance.cli.format import make_envelope, records
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError
 from onefinance.core.models import OptionChain
+from onefinance.core.series import PriceSeries
 from onefinance.options.core import chain_quote_summary
 
 _INSTRUCTIONS = """\
@@ -144,10 +145,29 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
     @tool
     def get_price_history(
-        symbol: str, start: date, end: date | None = None, interval: str = "1d"
+        symbol: str,
+        start: date,
+        end: date | None = None,
+        interval: str = "1d",
+        adjusted: bool = False,
     ) -> dict[str, Any]:
-        """OHLCV bars between start and end (inclusive). Use get_quote for the live price."""
-        return _call("price", lambda: c().get_price_history(symbol, start, end, interval))
+        """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
+
+        Daily bars carry missing_before, stale, split_safe and close_basis; metadata has
+        data_quality, missing_sessions, missing_trailing_sessions and the split basis.
+        adjusted=true puts adj_close in close (daily only).
+        """
+        if interval != "1d":
+            return _call("price", lambda: c().get_price_history(symbol, start, end, interval))
+        series: list[PriceSeries] = []
+
+        def fetch() -> list[dict[str, Any]]:
+            series.append(c().get_price_series(symbol, start, end, adjusted=adjusted))
+            return series[0].records()
+
+        envelope = _call("price", fetch)
+        envelope["metadata"].update(series[0].metadata)
+        return envelope
 
     @tool
     def get_company_info(symbol: str) -> dict[str, Any]:

@@ -14,7 +14,7 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.core.router import respect_cooldowns
-from onefinance.indicators.core import price_metadata
+from onefinance.core.series import build_price_series
 
 
 def history_response(
@@ -78,13 +78,11 @@ def history_response(
             bars = client.get_price_history(
                 sym, start=start, end=end, no_cache=no_cache, provider=provider, ttl=ttl
             )
-            if batch and not bars:
+            series = build_price_series(sym, bars, start, end, adjusted=adjusted)
+            if batch and not series.bars:
                 raise FinanceError("DATA_NOT_FOUND", f"No price bars for {sym} in this window")
-            rows = [bar.model_dump(mode="json") for bar in bars]
-            if adjusted:
-                for row in rows:
-                    row["close"] = row["adj_close"]
-            return rows, {"rows": len(rows), **price_metadata(bars, adjusted=adjusted)}
+            rows = series.records()
+            return rows, {"rows": len(rows), **series.metadata}
         try:
             ind = client.get_indicators(
                 sym,

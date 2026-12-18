@@ -39,6 +39,7 @@ from onefinance.core.models import (
     Symbol,
     TreasuryRate,
 )
+from onefinance.core.series import PriceSeries
 from onefinance.indicators import TechnicalIndicators, compute_indicators
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "AnalystData",
     "FinanceModel",
     "PriceBar",
+    "PriceSeries",
     "Quote",
     "IncomeStatement",
     "BalanceSheet",

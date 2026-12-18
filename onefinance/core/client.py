@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.series import PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
@@ -516,6 +517,34 @@ class OneFinanceClient:
             if pending:
                 result[-1] = result[-1].model_copy(update={"splits_after": tuple(pending)})
         return result
+
+    def get_price_series(
+        self,
+        symbol: str,
+        start: date | str,
+        end: date | str | None = None,
+        *,
+        adjusted: bool = False,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> PriceSeries:
+        """Daily bars with quality annotations, for distribution and backtest work.
+
+        Uses ``get_price_history`` (same cache and providers). The result keeps the
+        split basis, missing sessions and staleness: ``records()`` for rows,
+        ``onefinance.pandas.series_to_df`` for a DataFrame, ``metadata`` for series facts.
+        ``adjusted=True`` puts ``adj_close`` in ``close``.
+        """
+        from onefinance.core.series import build_price_series
+
+        start_d = _parse_date(start)
+        end_d = _parse_date(end)
+        sym = normalize_symbol(symbol)
+        bars = self.get_price_history(
+            sym, start_d, end_d, no_cache=no_cache, provider=provider, ttl=ttl
+        )
+        return build_price_series(sym, bars, start_d, end_d, adjusted=adjusted)
 
     def _try_extend_price_history(
         self,

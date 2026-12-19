@@ -34,6 +34,15 @@ def usable_statement(row: Statement) -> bool:
     return any(getattr(row, field) is not None for field in _CORE[type(row)])
 
 
+_RATIO_META = {"symbol", "period", "fiscal_date", "source_fields", "source", "fetched_at"}
+_RATIO_VALUES = tuple(f for f in FinancialRatios.model_fields if f not in _RATIO_META)
+
+
+def usable_ratios(row: FinancialRatios) -> bool:
+    """A ratios row with no value at all (e.g. an ETF) is not data."""
+    return any(getattr(row, field) is not None for field in _RATIO_VALUES)
+
+
 # Reported totals may differ from revenue - cost of revenue by rounding only.
 _GROSS_PROFIT_TOLERANCE = 0.005
 

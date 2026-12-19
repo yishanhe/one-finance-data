@@ -170,6 +170,7 @@ class _FakeProvider(BaseProvider):
                 symbol=symbol,
                 period="FY2023",
                 fiscal_date=date(2023, 9, 30),
+                pe_ratio=29.0,
                 source=self.name,
                 fetched_at=NOW,
             )
@@ -1180,6 +1181,36 @@ class TestGetRatios:
     def test_fresh_flag(self, client: OneFinanceClient) -> None:
         results = client.get_ratios("AAPL", fresh=True, no_cache=True)
         assert len(results) == 1
+
+    def test_empty_ratios_fall_through_to_next_provider(self, tmp_path: Path) -> None:
+        """An ETF (SPY) gets no rows or an all-null row; the next provider must serve it."""
+
+        class EmptyRatiosProvider(BaseProvider):
+            name = "empty"
+
+            def get_ratios(self, symbol: str, period: str) -> list[FinancialRatios]:
+                return [
+                    FinancialRatios(symbol=symbol, period="TTM", source=self.name, fetched_at=NOW)
+                ]
+
+            def is_rate_limited(self, response: Any) -> bool:
+                return False
+
+            def cooldown_for(self, response: Any) -> float:
+                return 0.0
+
+        tier = {"default": ["empty", "fake"], "fresh": ["empty", "fake"]}
+        c = OneFinanceClient(
+            providers=[EmptyRatiosProvider(), _FakeProvider()],
+            config=OneFinanceConfig(tiers={"ratios": tier}, fallback_order=[]),
+            cache_dir=tmp_path / "cache",
+            audit=False,
+        )
+        try:
+            assert [r.source for r in c.get_ratios("SPY", no_cache=True)] == ["fake"]
+            assert c.get_ratios("SPY", no_cache=True, provider="empty") == []  # forced: as is
+        finally:
+            c.close()
 
 
 class TestGetEarnings:

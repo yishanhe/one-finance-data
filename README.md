@@ -158,6 +158,8 @@ with OneFinanceClient() as client:
 
     # Ratios — cached once per trading day (date-keyed); use fresh=True for intraday refresh
     ratios = client.get_ratios("AAPL", period="annual", fresh=True)
+    # fiscal_date = end of the period the fundamentals cover (TTM: latest
+    # reported quarter), None if the provider does not say; fetched_at = snapshot time
 
     # Earnings history
     earnings = client.get_earnings("AAPL")
@@ -414,7 +416,10 @@ on Christmas) is dropped. A malformed bar on a trading day is skipped, never
 interpolated, and the request fails only when no valid bar remains. For NYSE
 symbols, `missing_sessions` lists trading days with no bar inside the window,
 and `data_quality` is `partial` when there are any (`unknown` for symbols on
-other calendars). A partial series is cached for at most 60 seconds, and
+other calendars). The annotated series (`price`, `get_price_series`) also lists
+completed sessions after the last bar that the window asks for in
+`missing_trailing_sessions` and sets `data_quality` to `partial`; holidays and
+a session that has not closed (16:00 ET) do not count. A partial series is cached for at most 60 seconds, and
 indicators computed from it set `indicator_stale` with a `missing_sessions`
 reason. The client refreshes the full range when a price extension reports a split. An announced split changes the cache
 keys for all daily windows on its US/Eastern ex-date. When no completed bar

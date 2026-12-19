@@ -527,7 +527,8 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             FinancialRatios(
                 symbol=sym,
                 period="current",
-                fiscal_date=date.today(),
+                # /stock/metric publishes no period end for the snapshot.
+                fiscal_date=None,
                 **normalize_ratios(_SOURCE, metric),
                 source=_SOURCE,
                 fetched_at=now,

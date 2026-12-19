@@ -201,11 +201,17 @@ class CompanyInfo(FinanceModel):
 
 
 class FinancialRatios(FinanceModel):
-    """Key financial ratios for a fiscal period."""
+    """Key financial ratios for a fiscal period.
+
+    ``fiscal_date`` is the end of the fiscal period the fundamentals cover (for a
+    TTM row, the latest reported quarter). It is None when the provider does not
+    publish it; it is never the retrieval date. ``fetched_at`` is the snapshot
+    time (UTC).
+    """
 
     symbol: Symbol
     period: str
-    fiscal_date: date
+    fiscal_date: date | None = None
     source_fields: dict[str, str] = Field(default_factory=dict)
     pe_ratio: float | None = None
     pb_ratio: float | None = None

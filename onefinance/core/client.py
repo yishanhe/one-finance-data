@@ -86,7 +86,7 @@ from onefinance.core.models import (
     SymbolMatch,
     TreasuryRate,
 )
-from onefinance.core.quality import usable_statement
+from onefinance.core.quality import usable_ratios, usable_statement
 from onefinance.core.router import ProviderRouter
 from onefinance.options.core import IVRankResult
 from onefinance.providers.base import BaseProvider, QuoteBatch
@@ -929,7 +929,14 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             fresh=fresh,
-            fetch_fn=lambda p, sym: p.get_ratios(sym, period),
+            # Providers answer an ETF with no rows (FMP) or an all-null row; let
+            # the next provider serve it.
+            fetch_fn=lambda p, sym: _require_rows(
+                [row for row in p.get_ratios(sym, period) if usable_ratios(row)],
+                forced=provider is not None,
+                provider=p,
+                what=f"ratios for {sym}",
+            ),
         )
 
     def get_earnings(

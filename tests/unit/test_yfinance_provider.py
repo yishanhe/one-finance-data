@@ -1138,6 +1138,32 @@ class TestGetRatios:
         assert r.quick_ratio == pytest.approx(0.9)
         assert r.source == "yfinance"
 
+    def test_fiscal_date_is_latest_quarter_not_retrieval_date(
+        self, provider: YFinanceProvider
+    ) -> None:
+        """At 20:00 ET the UTC date rolls over; fiscal_date must not follow it."""
+        from onefinance._clock import use_clock
+        from tests.unit.test_clock import FixedClock
+
+        instant = datetime(2026, 12, 19, 1, 0, tzinfo=UTC)  # 2026-12-18 20:00 ET
+        info = self._mock_info() | {"mostRecentQuarter": 1790380800}  # 2026-09-26
+        mock_ticker = MagicMock()
+        mock_ticker.info = info
+        with (
+            use_clock(FixedClock(instant=instant)),
+            patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker),
+        ):
+            (r,) = provider.get_ratios("AAPL", "annual")
+        assert r.fiscal_date == date(2026, 9, 26)
+        assert r.fetched_at == instant
+
+    def test_fiscal_date_unknown_is_null(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.info = self._mock_info()  # no mostRecentQuarter (e.g. an ETF)
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            (r,) = provider.get_ratios("SPY", "annual")
+        assert r.fiscal_date is None
+
     def test_quarterly_period_still_returns_ttm(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()
         mock_ticker.info = self._mock_info()

@@ -83,6 +83,17 @@ def _av_int(value: Any) -> int | None:
     return _safe_int(s)
 
 
+def _latest_quarter(value: Any) -> date | None:
+    """Parse OVERVIEW's ``LatestQuarter``; None when absent or malformed."""
+    s = _av_str(value)
+    if s is None:
+        return None
+    try:
+        return parse_iso_date(s)
+    except ValueError:
+        return None
+
+
 class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
     """Provider adapter for Alpha Vantage.
 
@@ -600,8 +611,8 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         Alpha Vantage's overview provides trailing-twelve-month figures.
         The ``period`` argument is accepted for interface compatibility but
         the returned values are always TTM regardless of what is passed.
-        ``fiscal_date`` is set to today as AV does not provide a period-end
-        date on this endpoint.
+        ``fiscal_date`` is the overview's ``LatestQuarter`` (the end of the
+        trailing period), or None when it is absent.
         """
         now = utc_now()
         sym = normalize_symbol(symbol)
@@ -620,7 +631,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             FinancialRatios(
                 symbol=sym,
                 period="TTM",
-                fiscal_date=date.today(),
+                fiscal_date=_latest_quarter(data.get("LatestQuarter")),
                 **normalize_ratios(_SOURCE, data),
                 source=_SOURCE,
                 fetched_at=now,

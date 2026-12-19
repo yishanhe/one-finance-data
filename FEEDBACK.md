@@ -8,19 +8,15 @@ also passed on Typer 0.26.0, 0.27.2 and 0.29.3.
 
 ## Invest Skills historical replay · 2026-12-18
 
-- [ ] **Verify historical NYSE closures outside the bundled calendar.** With
-  installed ofclient 0.4.1, run `ofclient price SPY --start 2014-01-01 --end 2026-11-30 --format json`.
-  The 3,247 rows matched every XNYS session in exchange-calendars 4.13.2.
-  All 101 `metadata.missing_sessions` dates were closures in 2014–2024
-  (including 2014-01-20 and 2014-04-18). The same issue marked all 15 US
-  histories partial and propagated to indicator staleness. Check historical
-  holidays and exceptional closures, flag unsupported calendar coverage
-  explicitly, and keep rejecting real missing sessions and skipped bars.
-  Regression cases should include one real gap beside a holiday.
-- [ ] **Disambiguate ratio dates.** AAPL, MSFT and NVDA `ratios` returned
-  TTM rows with `fiscal_date=2026-12-19` on the evening of December 18 ET,
-  matching the UTC retrieval date. Expose snapshot time separately and leave
-  an unknown fiscal period end null. Test the UTC date rollover.
+- [ ] **Cause of the missing final session near 20:00 ET (open).** On 0.4.1 at
+  20:01 ET on Dec 18, Yahoo returned AAPL bars through Dec 17 only, while
+  19:53 ET returned Dec 18. Not reproduced at 02:36 ET on Dec 19. Detection is
+  fixed after 0.5.0: the annotated series lists the session in
+  `missing_trailing_sessions`, sets `data_quality=partial` and `stale=true`,
+  and the result is cached for at most 60 seconds. Holidays and an open
+  session do not count. If it occurs again, run the command with `--verbose
+  --no-cache` and capture the UTC time and any skipped-row log line, to tell
+  an omitted row from a malformed row.
 
 ## Muse follow-up · 2026-12-14 · open remainder
 

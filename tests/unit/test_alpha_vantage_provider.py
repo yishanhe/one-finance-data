@@ -786,6 +786,7 @@ _OVERVIEW_PAYLOAD = {
     "DividendYield": "0.0058",
     "BookValue": "4.20",
     "RevenuePerShareTTM": "25.60",
+    "LatestQuarter": "2024-06-30",
 }
 
 
@@ -809,7 +810,7 @@ class TestGetRatios:
         assert r.dividend_yield == 0.0058
         assert r.book_value_per_share == 4.20
         assert r.revenue_per_share == 25.60
-        assert r.fiscal_date == date.today()
+        assert r.fiscal_date == date(2024, 6, 30)  # LatestQuarter, not today
 
     def test_raises_on_empty_response(self, provider: AlphaVantageProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response({})):
@@ -824,6 +825,7 @@ class TestGetRatios:
         r = ratios[0]
         assert r.pe_ratio is None
         assert r.pb_ratio is None
+        assert r.fiscal_date is None  # no LatestQuarter → unknown, not today
 
 
 # -----------------------------------------------------------------------

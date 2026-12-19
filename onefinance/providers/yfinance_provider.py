@@ -1533,7 +1533,8 @@ class YFinanceProvider(BaseProvider):
             FinancialRatios(
                 symbol=sym,
                 period="TTM",
-                fiscal_date=now.date(),
+                # TTM fundamentals end at the latest reported quarter.
+                fiscal_date=_epoch_date(info.get("mostRecentQuarter")),
                 **normalize_ratios(_SOURCE, info),
                 source=_SOURCE,
                 fetched_at=now,

@@ -377,6 +377,7 @@ class TestGetRatios:
         assert r.pe_ratio == 29.5
         assert r.pb_ratio == 47.3
         assert r.source == "finnhub"
+        assert r.fiscal_date is None  # /stock/metric has no period end
 
     def test_empty_metric_returns_empty(self, provider: FinnhubProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response({"metric": {}})):

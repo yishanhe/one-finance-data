@@ -74,6 +74,35 @@ class TestAnnotations:
         assert series.metadata["missing_trailing_sessions"] == ["2026-12-15", "2026-12-16"]
         assert series.metadata["stale"] is True
         assert [r["stale"] for r in series.records()] == [False, False, False, True]
+        assert series.metadata["data_quality"] == "partial"  # no interior gap, but truncated
+
+    def test_missing_final_session_after_rollover_is_partial(self) -> None:
+        """Feedback 2026-12-18: at 20:01 ET Yahoo returned bars through the prior day."""
+        with freeze_time(datetime(2026, 12, 17, 1, 1, tzinfo=UTC)):  # 12-16 20:01 ET
+            series = build_price_series(
+                "AAPL", [_bar(d) for d in SESSIONS[:-1]], SESSIONS[0], SESSIONS[-1]
+            )
+        assert series.metadata["missing_trailing_sessions"] == ["2026-12-16"]
+        assert series.metadata["data_quality"] == "partial"
+
+    def test_open_session_and_holiday_are_not_missing(self) -> None:
+        with freeze_time(datetime(2026, 12, 16, 18, 0, tzinfo=UTC)):  # 13:00 ET, open
+            open_day = build_price_series(
+                "AAPL", [_bar(d) for d in SESSIONS[:-1]], SESSIONS[0], SESSIONS[-1]
+            )
+        assert open_day.metadata["data_quality"] == "complete"
+        with freeze_time(datetime(2026, 12, 28, 1, 0, tzinfo=UTC)):
+            # Window ends on Christmas (Friday); the last bar is 12-24.
+            days = [date(2026, 12, 22), date(2026, 12, 23), date(2026, 12, 24)]
+            holiday = build_price_series(
+                "AAPL",
+                [_bar(d, fetched_at=datetime(2026, 12, 28, 1, 0, tzinfo=UTC)) for d in days],
+                days[0],
+                date(2026, 12, 25),
+            )
+        assert holiday.metadata["missing_trailing_sessions"] == []
+        assert holiday.metadata["data_quality"] == "complete"
+        assert holiday.metadata["stale"] is False
 
     def test_bar_fetched_before_close_is_stale(self) -> None:
         early = datetime(2026, 12, 16, 18, 0, tzinfo=UTC)  # 13:00 ET

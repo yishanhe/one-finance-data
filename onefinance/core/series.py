@@ -115,6 +115,10 @@ def build_price_series(
         stale=True if unsettled or trailing else None if trailing is None else False,
         cross_check=cross_check_closes(bars, reference) if reference is not None else None,
     )
+    if trailing:
+        # A completed session the window asks for has no bar: the series is
+        # truncated, not complete. Holidays and an open session never count.
+        metadata["data_quality"] = "partial"
     return PriceSeries(
         symbol=symbol, start=start, end=end, adjusted=adjusted, bars=bars, metadata=metadata
     )

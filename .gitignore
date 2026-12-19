@@ -259,3 +259,6 @@ onefinance/_version.py
 
 # Local one-off experiments (see Development Guidelines)
 scripts/scratch*.py
+
+# Claude Code personal settings (team settings live in .claude/settings.json)
+.claude/settings.local.json

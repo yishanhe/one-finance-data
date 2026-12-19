@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f *)",
+      "Bash(git push *--delete*)",
+      "Bash(git push * :refs/*)",
+      "Bash(git tag -d *)",
+      "Bash(git tag --delete *)",
+      "Bash(git commit *--no-verify*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh release delete *)",
+      "Bash(uv publish*)",
+      "Bash(twine upload*)",
+      "Bash(*ofclient audit truncate*)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Edit(/onefinance/_version.py)",
+      "Edit(/scripts/check.sh)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.github/workflows/**)"
+    ],
+    "ask": [
+      "Bash(git push * v*)",
+      "Bash(git push *--tags*)",
+      "Bash(gh workflow run *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

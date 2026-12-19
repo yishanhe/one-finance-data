@@ -29,14 +29,6 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --all-extras --dev
 
-      - name: Lint (ruff)
-        run: uv run ruff check onefinance tests
-
-      - name: Format check (ruff)
-        run: uv run ruff format --check onefinance tests
-
-      - name: Type check (mypy)
-        run: uv run mypy onefinance tests
-
-      - name: Test (pytest, exclude integration)
-        run: uv run pytest tests -m "not integration"
+      # The same checks the Claude Code Stop hook and developers run.
+      - name: Checks (lockfile, ruff, format, mypy, pytest)
+        run: scripts/check.sh

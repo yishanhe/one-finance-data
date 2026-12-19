@@ -1,6 +1,6 @@
 ---
 name: add-data-provider
-description: Add a new financial data provider (new API source like Alpha Vantage, Polygon, Tiingo, IEX) to onefinance. Use whenever the user asks to "add a provider", "integrate <some financial API>", "wire up a new data source", or wants onefinance to pull from an API not already in onefinance/providers/ (currently fmp, finnhub, twelve_data, yfinance). Also use when extending an *existing* provider with a new endpoint method, since the registration/test/doc touch points overlap.
+description: Add a new financial data provider (new API source like Alpha Vantage, Polygon, Tiingo, IEX) to onefinance. Use whenever the user asks to "add a provider", "integrate <some financial API>", "wire up a new data source", or wants onefinance to pull from an API not already in onefinance/providers/. Also use when extending an *existing* provider with a new endpoint method, since the registration/test/doc touch points overlap.
 ---
 
 # Add a data provider to onefinance

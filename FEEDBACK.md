@@ -1,10 +1,26 @@
 # OneFinance / ofclient Feedback
 
-Updated: 2026-12-15
+Updated: 2026-12-18
 
 Only unresolved items remain. Completed fixes and closed investigations have been
 removed. Review on 2026-12-15: 1,566 non-integration tests passed. The CLI tests
 also passed on Typer 0.26.0, 0.27.2 and 0.29.3.
+
+## Invest Skills historical replay · 2026-12-18
+
+- [ ] **Verify historical NYSE closures outside the bundled calendar.** With
+  installed ofclient 0.4.1, run `ofclient price SPY --start 2014-01-01 --end 2026-11-30 --format json`.
+  The 3,247 rows matched every XNYS session in exchange-calendars 4.13.2.
+  All 101 `metadata.missing_sessions` dates were closures in 2014–2024
+  (including 2014-01-20 and 2014-04-18). The same issue marked all 15 US
+  histories partial and propagated to indicator staleness. Check historical
+  holidays and exceptional closures, flag unsupported calendar coverage
+  explicitly, and keep rejecting real missing sessions and skipped bars.
+  Regression cases should include one real gap beside a holiday.
+- [ ] **Disambiguate ratio dates.** AAPL, MSFT and NVDA `ratios` returned
+  TTM rows with `fiscal_date=2026-12-19` on the evening of December 18 ET,
+  matching the UTC retrieval date. Expose snapshot time separately and leave
+  an unknown fiscal period end null. Test the UTC date rollover.
 
 ## Muse follow-up · 2026-12-14 · open remainder
 

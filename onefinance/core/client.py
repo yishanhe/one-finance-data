@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
-    from onefinance.core.series import PriceSeries
+    from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
@@ -525,6 +525,7 @@ class OneFinanceClient:
         end: date | str | None = None,
         *,
         adjusted: bool = False,
+        cross_check: bool = False,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
@@ -534,7 +535,9 @@ class OneFinanceClient:
         Uses ``get_price_history`` (same cache and providers). The result keeps the
         split basis, missing sessions and staleness: ``records()`` for rows,
         ``onefinance.pandas.series_to_df`` for a DataFrame, ``metadata`` for series facts.
-        ``adjusted=True`` puts ``adj_close`` in ``close``.
+        ``adjusted=True`` puts ``adj_close`` in ``close``. ``cross_check=True`` also
+        fetches the window from a second provider (``get_reference_price_history``)
+        and compares the closes.
         """
         from onefinance.core.series import build_price_series
 
@@ -544,7 +547,59 @@ class OneFinanceClient:
         bars = self.get_price_history(
             sym, start_d, end_d, no_cache=no_cache, provider=provider, ttl=ttl
         )
-        return build_price_series(sym, bars, start_d, end_d, adjusted=adjusted)
+        reference = (
+            self.get_reference_price_history(
+                sym, start_d, end_d, exclude={b.source for b in bars}, no_cache=no_cache
+            )
+            if cross_check and bars
+            else None
+        )
+        return build_price_series(sym, bars, start_d, end_d, adjusted=adjusted, reference=reference)
+
+    def get_reference_price_history(
+        self,
+        symbol: str,
+        start: date | str,
+        end: date | str | None = None,
+        *,
+        exclude: set[str],
+        no_cache: bool = False,
+        max_providers: int = 2,
+    ) -> PriceReference:
+        """Daily bars for the same window from a provider not in *exclude*.
+
+        Tries up to *max_providers* configured price-history providers in tier
+        order. Each result is cached under its own provider-specific key, so it
+        never mixes with the shared price-history cache. Failures are returned in
+        ``PriceReference.failures``, never raised.
+        """
+        from onefinance.core.series import PriceReference
+
+        start_d = _parse_date(start)
+        end_d = _parse_date(end)
+        sym = normalize_symbol(symbol)
+        failures: list[dict[str, str]] = []
+        candidates = [n for n in self._router.candidates("price_history") if n not in exclude]
+        for name in candidates[:max_providers]:
+            key = make_key("price_reference", provider=name, symbol=sym, start=start_d, end=end_d)
+            try:
+                bars = self._cached_fetch(
+                    cache_key=key,
+                    endpoint="price_history",
+                    ttl=ttl_for_price_history(start_d, end_d),
+                    no_cache=no_cache,
+                    provider_name=name,
+                    symbol=sym,
+                    fetch_fn=lambda p: p.get_price_history(sym, start_d, end_d, "1d"),
+                    result_ttl=lambda bars, ttl: ttl_for_price_bars(start_d, end_d, bars, ttl),
+                )
+            except FinanceError as exc:
+                failures.append({"provider": name, "error": exc.effective_code})
+                continue
+            if bars:
+                return PriceReference(source=name, bars=bars, failures=failures)
+            failures.append({"provider": name, "error": "DATA_NOT_FOUND"})
+        return PriceReference(source=None, failures=failures)
 
     def _try_extend_price_history(
         self,

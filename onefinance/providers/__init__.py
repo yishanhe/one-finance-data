@@ -85,10 +85,11 @@ def _build_cboe(cfg: ProviderConfig, http_client: httpx.Client | None) -> BasePr
 
 
 def _build_nasdaq(cfg: ProviderConfig, http_client: httpx.Client | None) -> BaseProvider | None:
-    # Nasdaq's news RSS feed needs no API key.
+    # Nasdaq news and daily history need no API key. They use curl_cffi, not the
+    # shared httpx client: Nasdaq stalls plain HTTP clients.
     from onefinance.providers.nasdaq import NasdaqProvider
 
-    return NasdaqProvider(timeout=cfg.timeout_s, http_client=http_client)
+    return NasdaqProvider(timeout=cfg.timeout_s)
 
 
 def _build_treasury(cfg: ProviderConfig, http_client: httpx.Client | None) -> BaseProvider | None:

@@ -32,7 +32,17 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     # fallbacks (and move to the front automatically for anyone whose keys actually work,
     # via a config override). See audit-driven rationale.
     # Type A
-    "price_history": ["yfinance", "fmp", "massive", "alpha_vantage", "twelve_data", "finnhub"],
+    # Nasdaq is keyless but has no split events, no dividend adjustment and only 10 years,
+    # so it is the last fallback and the default cross-check reference for yfinance bars.
+    "price_history": [
+        "yfinance",
+        "fmp",
+        "massive",
+        "alpha_vantage",
+        "twelve_data",
+        "finnhub",
+        "nasdaq",
+    ],
     # EDGAR is keyless + SEC-authoritative; it NotSupporteds cleanly for ETFs/foreign
     # filers and falls through to fmp, so it is safe to lead with for free users.
     "financials": ["edgar", "fmp", "finnhub", "alpha_vantage", "yfinance"],

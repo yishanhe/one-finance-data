@@ -16,7 +16,7 @@ from onefinance.cli.app import app
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import ProviderError
 from onefinance.core.models import PriceBar
-from onefinance.core.series import build_price_series
+from onefinance.core.series import PriceReference, PriceSeries, build_price_series
 from onefinance.pandas import series_to_df, to_df
 from tests.unit.test_client import _RangeProvider
 
@@ -170,3 +170,134 @@ def test_cli_json_rows_carry_annotations() -> None:
     envelope = json.loads(result.stdout)
     assert envelope["metadata"]["missing_trailing_sessions"] == ["2026-12-16"]
     assert envelope["data"][-1]["stale"] is True
+
+
+@freeze_time(AFTER_CLOSE)
+class TestCrossCheck:
+    def _series(self, reference: PriceReference) -> PriceSeries:
+        bars = [_bar(d) for d in SESSIONS]
+        return build_price_series("AAPL", bars, SESSIONS[0], SESSIONS[-1], reference=reference)
+
+    def test_agree_within_tolerance(self) -> None:
+        ref = PriceReference("nasdaq", [_bar(d, close=100.05) for d in SESSIONS])
+        series = self._series(ref)
+        check = series.metadata["cross_check"]
+        assert (check["status"], check["compared"], check["matched"]) == ("agree", 6, 6)
+        assert check["reference_source"] == "nasdaq"
+        assert {r["cross_check"] for r in series.records()} == {"match"}
+
+    def test_mismatch_missing_and_unchecked(self) -> None:
+        early = datetime(2026, 12, 16, 18, 0, tzinfo=UTC)  # before the 16th closed
+        ref_bars = [_bar(SESSIONS[0])]  # 12/09 matches
+        ref_bars.append(_bar(SESSIONS[1], close=101.0))  # 12/10 is 1% off
+        # 12/11 absent from the reference; 12/14 and 12/15 match
+        ref_bars += [_bar(d) for d in SESSIONS[3:5]]
+        ref_bars.append(_bar(SESSIONS[5], fetched_at=early))  # provisional: not compared
+        series = self._series(PriceReference("nasdaq", ref_bars))
+        check = series.metadata["cross_check"]
+        assert check["status"] == "disagree"
+        assert check["mismatches"] == [
+            {"date": "2026-12-10", "close": 100.0, "reference_close": 101.0, "diff_pct": 0.9901}
+        ]
+        assert check["missing_in_reference"] == ["2026-12-11"]
+        # The reference's last settled bar is 12/15, so 12/16 is outside its range.
+        assert (check["compared"], check["unchecked"]) == (4, 1)
+        assert [r["cross_check"] for r in series.records()] == [
+            "match",
+            "mismatch",
+            "missing",
+            "match",
+            "match",
+            None,
+        ]
+
+    def test_unavailable_reference(self) -> None:
+        failures = [{"provider": "nasdaq", "error": "NOT_SUPPORTED"}]
+        series = self._series(PriceReference(None, failures=failures))
+        check = series.metadata["cross_check"]
+        assert (check["status"], check["reference_range"], check["unchecked"]) == (
+            "unavailable",
+            None,
+            6,
+        )
+        assert check["reference_failures"] == failures
+        assert {r["cross_check"] for r in series.records()} == {None}
+
+    def test_not_requested(self) -> None:
+        series = build_price_series("AAPL", [_bar(d) for d in SESSIONS], SESSIONS[0], SESSIONS[-1])
+        assert series.metadata["cross_check"] is None
+        assert {r["cross_check"] for r in series.records()} == {None}
+
+
+class _Primary(_RangeProvider):
+    name = "primary"
+
+
+class _Reference(_RangeProvider):
+    name = "reference"
+    fail = False
+
+    def get_price_history(
+        self, symbol: str, start: date, end: date, interval: str = "1d"
+    ) -> list[PriceBar]:
+        if self.fail:
+            self.calls += 1
+            raise ProviderError("NETWORK_ERROR", "down", provider=self.name)
+        bars = super().get_price_history(symbol, start, end, interval)
+        # One wrong close, so the comparison provably used this provider's bars.
+        return [b.model_copy(update={"close": 150.0}) if b.date == end else b for b in bars]
+
+
+@freeze_time(AFTER_CLOSE)
+def test_client_cross_check_uses_its_own_cache(tmp_path: Path) -> None:
+    primary, reference = _Primary(), _Reference()
+    with OneFinanceClient(
+        providers=[primary, reference],
+        fallback_order=["primary", "reference"],
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    ) as client:
+        client.get_price_history("AAPL", "2026-12-09", "2026-12-16")  # warm the shared cache
+        series = client.get_price_series("AAPL", "2026-12-09", "2026-12-16", cross_check=True)
+        again = client.get_price_series("AAPL", "2026-12-09", "2026-12-16", cross_check=True)
+    check = series.metadata["cross_check"]
+    assert check["reference_source"] == "reference"
+    assert [m["date"] for m in check["mismatches"]] == ["2026-12-16"]
+    assert again.metadata["cross_check"] == check
+    assert (primary.calls, reference.calls) == (1, 1)
+
+
+@freeze_time(AFTER_CLOSE)
+def test_client_cross_check_reports_reference_failure(tmp_path: Path) -> None:
+    reference = _Reference()
+    reference.fail = True
+    with OneFinanceClient(
+        providers=[_Primary(), reference],
+        fallback_order=["primary", "reference"],
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    ) as client:
+        series = client.get_price_series("AAPL", "2026-12-09", "2026-12-16", cross_check=True)
+    check = series.metadata["cross_check"]
+    assert check["status"] == "unavailable"
+    assert check["reference_failures"] == [{"provider": "reference", "error": "NETWORK_ERROR"}]
+    assert series.bars  # the primary series is still returned
+
+
+@freeze_time(AFTER_CLOSE)
+def test_cli_cross_check_flag() -> None:
+    client = MagicMock()
+    client.get_price_history.return_value = [_bar(d) for d in SESSIONS]
+    client.get_reference_price_history.return_value = PriceReference(
+        "nasdaq", [_bar(d) for d in SESSIONS]
+    )
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        result = CliRunner().invoke(
+            app,
+            ["price", "AAPL", "--start", "2026-12-09", "--end", "2026-12-16", "--cross-check"],
+        )
+    envelope = json.loads(result.stdout)
+    assert envelope["metadata"]["cross_check"]["status"] == "agree"
+    assert {r["cross_check"] for r in envelope["data"]} == {"match"}
+    kwargs = client.get_reference_price_history.call_args.kwargs
+    assert kwargs["exclude"] == {"yfinance"}

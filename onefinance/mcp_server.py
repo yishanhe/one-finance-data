@@ -150,19 +150,23 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         end: date | None = None,
         interval: str = "1d",
         adjusted: bool = False,
+        cross_check: bool = False,
     ) -> dict[str, Any]:
         """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
 
-        Daily bars carry missing_before, stale, split_safe and close_basis; metadata has
-        data_quality, missing_sessions, missing_trailing_sessions and the split basis.
-        adjusted=true puts adj_close in close (daily only).
+        Daily bars carry missing_before, stale, split_safe, close_basis and cross_check;
+        metadata has data_quality, missing_sessions, missing_trailing_sessions and the
+        split basis. adjusted=true puts adj_close in close (daily only). cross_check=true
+        compares each settled close with a second provider (metadata.cross_check).
         """
         if interval != "1d":
             return _call("price", lambda: c().get_price_history(symbol, start, end, interval))
         series: list[PriceSeries] = []
 
         def fetch() -> list[dict[str, Any]]:
-            series.append(c().get_price_series(symbol, start, end, adjusted=adjusted))
+            series.append(
+                c().get_price_series(symbol, start, end, adjusted=adjusted, cross_check=cross_check)
+            )
             return series[0].records()
 
         envelope = _call("price", fetch)

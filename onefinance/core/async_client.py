@@ -49,7 +49,7 @@ from onefinance.core.models import (
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
-    from onefinance.core.series import PriceSeries
+    from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -139,6 +139,7 @@ class AsyncOneFinanceClient:
         end: date | str | None = None,
         *,
         adjusted: bool = False,
+        cross_check: bool = False,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
@@ -149,9 +150,30 @@ class AsyncOneFinanceClient:
             start,
             end,
             adjusted=adjusted,
+            cross_check=cross_check,
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_reference_price_history(
+        self,
+        symbol: str,
+        start: date | str,
+        end: date | str | None = None,
+        *,
+        exclude: set[str],
+        no_cache: bool = False,
+        max_providers: int = 2,
+    ) -> PriceReference:
+        return await asyncio.to_thread(
+            self._client.get_reference_price_history,
+            symbol,
+            start,
+            end,
+            exclude=exclude,
+            no_cache=no_cache,
+            max_providers=max_providers,
         )
 
     async def get_quote(

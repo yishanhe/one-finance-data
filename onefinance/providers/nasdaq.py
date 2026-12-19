@@ -1,25 +1,37 @@
-"""Nasdaq provider: keyless per-symbol news from Nasdaq's public RSS feed.
+"""Nasdaq provider: keyless news (RSS) and daily price history (nasdaq.com API).
 
-The feed answers every symbol, even an unknown one, with general market
+Both hosts stall plain HTTP clients (httpx, curl) whatever the User-Agent, so
+every request goes through ``curl_cffi`` with a browser TLS profile (the same
+transport yfinance uses for Yahoo), one session per call for thread safety.
+
+News: the feed answers every symbol, even an unknown one, with general market
 news. Each item carries a ``nasdaq:tickers`` list, so only items tagged with
-the requested symbol are returned. Nasdaq stalls requests that carry a
-generic client User-Agent (``python-httpx``, ``curl``), so a named one is sent.
+the requested symbol are returned.
+
+Daily history: ``api.nasdaq.com/api/quote/{symbol}/historical``. Observed behavior:
+
+- ``fromdate`` is honored only when ``todate`` is today; older windows can come
+  back empty or cut. The provider asks through today and filters locally.
+- At most the last 10 years are served; older bars are absent.
+- Closes are split-adjusted, not dividend-adjusted (Yahoo's ``Close`` basis),
+  so ``adj_close`` equals ``close``.
+- Stocks and ETFs need different ``assetclass`` values; an unknown symbol
+  answers ``Symbol not exists.`` (code 1001). Class shares use a dot (BRK.B).
 """
 
 from __future__ import annotations
 
+import logging
 import re
-from datetime import datetime
+from collections.abc import Callable
+from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo
 
-import httpx
-
-from onefinance import __version__
-from onefinance.core.errors import ProviderError
-from onefinance.core.models import NewsArticle
-from onefinance.providers._http import HttpProviderMixin
+from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
+from onefinance.core.models import NewsArticle, PriceBar
 from onefinance.providers._utils import normalize_symbol, utc_now
 from onefinance.providers.base import BaseProvider
 
@@ -28,31 +40,138 @@ _RSS_URL = "https://www.nasdaq.com/feed/rssoutbound"
 _DC_CREATOR = "{http://purl.org/dc/elements/1.1/}creator"
 _TICKERS = "{http://nasdaq.com/reference/feeds/1.0}tickers"
 _SPACES = re.compile(r"\s+")
-_HEADERS = {"User-Agent": f"onefinance/{__version__}"}
+_HISTORY_URL = "https://api.nasdaq.com/api/quote/{symbol}/historical"
+_ASSET_CLASSES = ("stocks", "etf")
+_SYMBOL_NOT_FOUND = 1001
+_CLASS_SHARE = re.compile(r"([A-Z]+)[-.]([A-Z])")
+_EASTERN = ZoneInfo("America/New_York")
+_RATE_LIMIT_COOLDOWN_S = 60
+
+logger = logging.getLogger(__name__)
+
+Get = Callable[..., Any]
 
 
-class NasdaqProvider(HttpProviderMixin, BaseProvider):
-    """Provider adapter for Nasdaq's per-symbol news RSS feed."""
+def _curl_get(url: str, *, params: dict[str, Any], timeout: float) -> Any:
+    # Lazy import: curl_cffi loads native code. One session per call keeps
+    # concurrent batch fetches thread-safe.
+    from curl_cffi import requests
+
+    return requests.get(url, params=params, timeout=timeout, impersonate="chrome")
+
+
+class NasdaqProvider(BaseProvider):
+    """Provider adapter for Nasdaq's news RSS feed and daily price history."""
 
     name = _SOURCE
-    _default_rate_limit_cooldown_s = 60.0
 
     def __init__(
-        self,
-        *,
-        timeout: float = 10.0,
-        http_client: httpx.Client | None = None,
-        rss_url: str = _RSS_URL,
+        self, *, timeout: float = 10.0, rss_url: str = _RSS_URL, get: Get | None = None
     ) -> None:
-        super().__init__(timeout=timeout, http_client=http_client)
+        super().__init__()
         self._rss_url = rss_url
+        self._timeout = timeout
+        self._get_fn = get or _curl_get
+        self._asset_class: dict[str, str] = {}
+
+    def _get(self, url: str, params: dict[str, Any]) -> Any:
+        """One GET with uniform error mapping; returns a 200 response."""
+        try:
+            response = self._get_fn(url, params=params, timeout=self._timeout)
+        except Exception as exc:  # curl_cffi raises its own RequestException tree
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"nasdaq request failed: {type(exc).__name__}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+        status = response.status_code
+        if status == 429:
+            raise RateLimitError(
+                self.name,
+                "Nasdaq rate limit",
+                retry_after_seconds=_RATE_LIMIT_COOLDOWN_S,
+                http_status=status,
+            )
+        if status != 200:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"nasdaq HTTP {status}",
+                provider=self.name,
+                retry_safe=status >= 500,
+                http_status=status,
+            )
+        return response
+
+    def get_price_history(
+        self, symbol: str, start: date, end: date, interval: str = "1d"
+    ) -> list[PriceBar]:
+        """Daily bars for *symbol* in ``[start, end]``, oldest first."""
+        if interval != "1d":
+            raise NotSupportedError(self.name, "price_history")
+        sym = normalize_symbol(symbol)
+        nasdaq_symbol = _nasdaq_symbol(sym)
+        if nasdaq_symbol is None:
+            raise NotSupportedError(self.name, "price_history")
+        today = datetime.now(_EASTERN).date()
+        known = self._asset_class.get(sym)
+        for asset_class in (known,) if known else _ASSET_CLASSES:
+            payload = self._history_payload(nasdaq_symbol, asset_class, start, today)
+            codes = {m.get("code") for m in (payload.get("status") or {}).get("bCodeMessage") or []}
+            if _SYMBOL_NOT_FOUND in codes:
+                continue
+            if codes:
+                raise ProviderError(
+                    code="PROVIDER_ERROR",
+                    message=f"Nasdaq history error for {sym}: {_messages(payload)}",
+                    provider=self.name,
+                    retry_safe=False,
+                )
+            self._asset_class[sym] = asset_class
+            return _bars(sym, payload, start, end, utc_now())
+        raise ProviderError(
+            code="SYMBOL_NOT_FOUND",
+            message=f"Nasdaq has no stock or ETF named {sym}",
+            provider=self.name,
+            retry_safe=False,
+        )
+
+    def _history_payload(
+        self, symbol: str, asset_class: str, start: date, today: date
+    ) -> dict[str, Any]:
+        params = {
+            "assetclass": asset_class,
+            "fromdate": start.isoformat(),
+            "todate": today.isoformat(),
+            "limit": 9999,
+        }
+        response = self._get(_HISTORY_URL.format(symbol=symbol), params)
+        status = response.status_code
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message="Nasdaq returned invalid JSON",
+                provider=self.name,
+                retry_safe=True,
+                http_status=status,
+            ) from exc
+        if not isinstance(payload, dict):
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message="Nasdaq returned an unexpected payload",
+                provider=self.name,
+                retry_safe=True,
+                http_status=status,
+            )
+        return payload
 
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news tagged with *symbol*, newest first."""
         now = utc_now()
         sym = normalize_symbol(symbol)
-        response = self._request("GET", self._rss_url, params={"symbol": sym}, headers=_HEADERS)
-        self._raise_for_status(response)
+        response = self._get(self._rss_url, {"symbol": sym})
         try:
             root = ElementTree.fromstring(response.content)
         except ElementTree.ParseError as exc:
@@ -61,7 +180,7 @@ class NasdaqProvider(HttpProviderMixin, BaseProvider):
                 message=f"Nasdaq returned invalid RSS: {exc}",
                 provider=self.name,
                 retry_safe=True,
-                http_status=response.status_code,
+                http_status=200,
             ) from exc
 
         articles: list[NewsArticle] = []
@@ -74,10 +193,80 @@ class NasdaqProvider(HttpProviderMixin, BaseProvider):
         return articles[:limit]
 
     def is_rate_limited(self, response: Any) -> bool:
-        return isinstance(response, httpx.Response) and response.status_code == 429
+        return getattr(response, "status_code", None) == 429
 
     def cooldown_for(self, response: Any) -> float:
-        return 60.0
+        return float(_RATE_LIMIT_COOLDOWN_S)
+
+
+def _nasdaq_symbol(symbol: str) -> str | None:
+    """Nasdaq's name for *symbol*, or None for symbols it does not list here.
+
+    Indices (``^``), futures and FX (``=``), crypto pairs and exchange-suffixed
+    listings are not served. A class share (BRK-B or BRK.B) becomes BRK.B.
+    """
+    if symbol.startswith("^") or "=" in symbol:
+        return None
+    if match := _CLASS_SHARE.fullmatch(symbol):
+        return f"{match[1]}.{match[2]}"
+    if "." in symbol or "-" in symbol:
+        return None
+    return symbol
+
+
+def _messages(payload: dict[str, Any]) -> str:
+    messages = (payload.get("status") or {}).get("bCodeMessage") or []
+    return "; ".join(str(m.get("errorMessage")) for m in messages)
+
+
+def _number(value: Any) -> float | None:
+    text = str(value or "").replace("$", "").replace(",", "").strip()
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _bars(
+    symbol: str, payload: dict[str, Any], start: date, end: date, now: datetime
+) -> list[PriceBar]:
+    table = (payload.get("data") or {}).get("tradesTable") or {}
+    bars: list[PriceBar] = []
+    skipped: list[str] = []
+    for row in table.get("rows") or []:
+        try:
+            day = datetime.strptime(str(row.get("date")), "%m/%d/%Y").date()
+        except ValueError:
+            skipped.append(str(row.get("date")))
+            continue
+        if not start <= day <= end:
+            continue
+        prices = [_number(row.get(k)) for k in ("open", "high", "low", "close")]
+        if any(p is None or p <= 0 for p in prices):
+            skipped.append(day.isoformat())
+            continue
+        open_, high, low, close = (float(p) for p in prices if p is not None)
+        volume = _number(row.get("volume"))
+        bars.append(
+            PriceBar(
+                symbol=symbol,
+                date=day,
+                split_ratio=None,  # no event feed: split coverage is unknown
+                split_adjusted=True,
+                open=open_,
+                high=high,
+                low=low,
+                close=close,
+                adj_close=close,
+                volume=int(volume) if volume is not None and volume >= 0 else 0,
+                source=_SOURCE,
+                fetched_at=now,
+            )
+        )
+    if skipped:
+        logger.warning("Nasdaq: skipped %d invalid rows for %s: %s", len(skipped), symbol, skipped)
+    bars.sort(key=lambda b: b.date)
+    return bars
 
 
 def _article(item: ElementTree.Element, symbol: str, now: datetime) -> NewsArticle | None:

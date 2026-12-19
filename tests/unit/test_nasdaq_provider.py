@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Any
 
-import httpx
 import pytest
+from freezegun import freeze_time
 
-from onefinance.core.errors import ProviderError
+from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
 from onefinance.providers.nasdaq import NasdaqProvider
 
 _FEED = """<?xml version="1.0" encoding="UTF-8"?>
@@ -40,25 +41,36 @@ _FEED = """<?xml version="1.0" encoding="UTF-8"?>
 </rss>"""
 
 
-def _provider(
-    body: str, status_code: int = 200, seen: list[httpx.Request] | None = None
-) -> NasdaqProvider:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if seen is not None:
-            seen.append(request)
-        return httpx.Response(status_code, request=request, text=body)
+class _Response:
+    def __init__(self, status_code: int, payload: Any = None, content: bytes = b"") -> None:
+        self.status_code = status_code
+        self._payload = payload
+        self.content = content
 
-    return NasdaqProvider(http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    def json(self) -> Any:
+        if isinstance(self._payload, Exception):
+            raise self._payload
+        return self._payload
+
+
+def _provider(
+    body: str, status_code: int = 200, seen: list[dict[str, Any]] | None = None
+) -> NasdaqProvider:
+    def get(url: str, *, params: dict[str, Any], timeout: float) -> _Response:
+        if seen is not None:
+            seen.append({"url": url, **params})
+        return _Response(status_code, content=body.encode())
+
+    return NasdaqProvider(get=get)
 
 
 class TestGetNews:
     def test_keeps_only_items_tagged_with_symbol_newest_first(self) -> None:
-        seen: list[httpx.Request] = []
+        seen: list[dict[str, Any]] = []
         articles = _provider(_FEED, seen=seen).get_news("aapl")
 
         assert [a.title for a in articles] == ["Newer Apple story", "Older Apple story"]
-        assert seen[0].url.params["symbol"] == "AAPL"
-        assert seen[0].headers["User-Agent"].startswith("onefinance/")
+        assert seen[0]["symbol"] == "AAPL"
         older = articles[1]
         assert older.symbol == "AAPL"
         assert older.publisher == "Zacks"
@@ -81,5 +93,131 @@ class TestGetNews:
         with pytest.raises(ProviderError):
             _provider("down", status_code=503).get_news("AAPL")
 
-    def test_supports_only_news(self) -> None:
-        assert _provider(_FEED).supported_endpoints == ["news"]
+    def test_supports_news_and_daily_history(self) -> None:
+        assert sorted(_provider(_FEED).supported_endpoints) == ["news", "price_history"]
+
+
+def _history(rows: list[dict[str, str]]) -> dict[str, Any]:
+    return {
+        "data": {"symbol": "AAPL", "totalRecords": len(rows), "tradesTable": {"rows": rows}},
+        "status": {"rCode": 200, "bCodeMessage": None},
+    }
+
+
+_NOT_FOUND = {
+    "data": None,
+    "status": {
+        "rCode": 400,
+        "bCodeMessage": [{"code": 1001, "errorMessage": "Symbol not exists."}],
+    },
+}
+
+_ROWS = [
+    {"date": "12/16/2026", "close": "$326.57", "volume": "55,218,730", "open": "$326.58",
+     "high": "$328.50", "low": "$323.20"},
+    {"date": "12/15/2026", "close": "$327.68", "volume": "--", "open": "$332.21",
+     "high": "$333.38", "low": "$327.63"},
+    {"date": "12/14/2026", "close": "N/A", "volume": "1", "open": "$1", "high": "$1", "low": "$1"},
+    {"date": "12/11/2026", "close": "$338.65", "volume": "41,328,810", "open": "$341.42",
+     "high": "$342.3525", "low": "$338.15"},
+]  # fmt: skip
+
+
+def _history_provider(*responses: Any, calls: list[dict[str, Any]] | None = None) -> NasdaqProvider:
+    queue = list(responses)
+
+    def get(url: str, *, params: dict[str, Any], timeout: float) -> Any:
+        if calls is not None:
+            calls.append({"url": url, **params})
+        item = queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    return NasdaqProvider(get=get)
+
+
+class TestGetPriceHistory:
+    @freeze_time("2026-12-17 18:00:00", tz_offset=0)
+    def test_parses_filters_and_sorts(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = _history_provider(_Response(200, _history(_ROWS)), calls=calls)
+        bars = provider.get_price_history("aapl", date(2026, 12, 12), date(2026, 12, 16))
+
+        assert [(b.date.day, b.close, b.volume) for b in bars] == [
+            (15, 327.68, 0),
+            (16, 326.57, 55_218_730),
+        ]  # 12/11 is before start; 12/14 has no valid close
+        bar = bars[-1]
+        assert (bar.adj_close, bar.split_adjusted, bar.split_ratio, bar.source) == (
+            326.57,
+            True,
+            None,
+            "nasdaq",
+        )
+        # Asks through today (US/Eastern) and filters locally.
+        assert calls[0]["url"].endswith("/AAPL/historical")
+        assert (calls[0]["fromdate"], calls[0]["todate"], calls[0]["assetclass"]) == (
+            "2026-12-12",
+            "2026-12-17",
+            "stocks",
+        )
+
+    def test_etf_falls_back_and_asset_class_is_remembered(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = _history_provider(
+            _Response(200, _NOT_FOUND),
+            _Response(200, _history(_ROWS)),
+            _Response(200, _history(_ROWS)),
+            calls=calls,
+        )
+        provider.get_price_history("QQQ", date(2026, 12, 1), date(2026, 12, 16))
+        provider.get_price_history("QQQ", date(2026, 12, 1), date(2026, 12, 16))
+        assert [c["assetclass"] for c in calls] == ["stocks", "etf", "etf"]
+
+    def test_unknown_symbol(self) -> None:
+        provider = _history_provider(_Response(200, _NOT_FOUND), _Response(200, _NOT_FOUND))
+        with pytest.raises(ProviderError) as exc:
+            provider.get_price_history("ZZZZQ", date(2026, 12, 1), date(2026, 12, 16))
+        assert (exc.value.code, exc.value.retry_safe) == ("SYMBOL_NOT_FOUND", False)
+
+    @pytest.mark.parametrize("symbol", ["^VIX", "NQ=F", "BTC-USD", "7203.T"])
+    def test_unlisted_symbols_are_not_supported(self, symbol: str) -> None:
+        with pytest.raises(NotSupportedError):
+            _history_provider().get_price_history(symbol, date(2026, 12, 1), date(2026, 12, 16))
+
+    def test_intraday_is_not_supported(self) -> None:
+        with pytest.raises(NotSupportedError):
+            _history_provider().get_price_history(
+                "AAPL", date(2026, 12, 1), date(2026, 12, 16), "1h"
+            )
+
+    def test_class_share_uses_dot(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = _history_provider(_Response(200, _history(_ROWS)), calls=calls)
+        bars = provider.get_price_history("BRK-B", date(2026, 12, 1), date(2026, 12, 16))
+        assert calls[0]["url"].endswith("/BRK.B/historical")
+        assert bars[0].symbol == "BRK-B"
+
+    def test_rate_limit(self) -> None:
+        with pytest.raises(RateLimitError) as exc:
+            _history_provider(_Response(429, {})).get_price_history(
+                "AAPL", date(2026, 12, 1), date(2026, 12, 16)
+            )
+        assert exc.value.retry_after_seconds == 60
+
+    @pytest.mark.parametrize(
+        ("response", "code", "retry_safe"),
+        [
+            (_Response(503, {}), "NETWORK_ERROR", True),
+            (_Response(403, {}), "NETWORK_ERROR", False),
+            (_Response(200, ValueError("bad json")), "PROVIDER_ERROR", True),
+            (TimeoutError("stalled"), "NETWORK_ERROR", True),
+        ],
+    )
+    def test_failures(self, response: Any, code: str, retry_safe: bool) -> None:
+        with pytest.raises(ProviderError) as exc:
+            _history_provider(response).get_price_history(
+                "AAPL", date(2026, 12, 1), date(2026, 12, 16)
+            )
+        assert (exc.value.code, exc.value.retry_safe) == (code, retry_safe)

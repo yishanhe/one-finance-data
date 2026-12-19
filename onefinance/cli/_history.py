@@ -30,6 +30,7 @@ def history_response(
     max_workers: int,
     dry_run: bool,
     adjusted: bool = False,
+    cross_check: bool = False,
     with_quote: bool = True,
 ) -> dict[str, Any]:
     """Run each distinct ticker once, preserving first-seen order and partial results."""
@@ -78,7 +79,16 @@ def history_response(
             bars = client.get_price_history(
                 sym, start=start, end=end, no_cache=no_cache, provider=provider, ttl=ttl
             )
-            series = build_price_series(sym, bars, start, end, adjusted=adjusted)
+            reference = (
+                client.get_reference_price_history(
+                    sym, start, end, exclude={b.source for b in bars}, no_cache=no_cache
+                )
+                if cross_check and bars
+                else None
+            )
+            series = build_price_series(
+                sym, bars, start, end, adjusted=adjusted, reference=reference
+            )
             if batch and not series.bars:
                 raise FinanceError("DATA_NOT_FOUND", f"No price bars for {sym} in this window")
             rows = series.records()

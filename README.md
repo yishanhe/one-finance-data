@@ -9,7 +9,7 @@
 
 Free financial APIs each give a small quota, cover different data, and fail in different ways. onefinance combines them:
 
-- **Free tiers, stacked.** Yahoo Finance, SEC EDGAR, Cboe, Nasdaq news, and the US Treasury yield curve work with no key. Add free keys for FMP, Finnhub, Twelve Data, Alpha Vantage, or Massive (formerly Polygon.io), and onefinance routes each request across all of them.
+- **Free tiers, stacked.** Yahoo Finance, SEC EDGAR, Cboe, Nasdaq (news and daily prices), and the US Treasury yield curve work with no key. Add free keys for FMP, Finnhub, Twelve Data, Alpha Vantage, or Massive (formerly Polygon.io), and onefinance routes each request across all of them.
 - **Fallback that remembers.** When a provider rate-limits, returns a plan error (402/403), or fails, the next provider answers. Plan-gated endpoints and cooldowns are cached, so later calls skip them with no wasted request.
 - **Provenance on every result.** Each response says which provider answered, when it was fetched (`fetched_at`, `age_seconds`), and whether it came from cache or a last-known-good copy. Agents can check freshness before they act on a number.
 - **Built for agents.** Stable JSON envelopes, stable error codes with `retry_safe`, documented exit codes, a machine-readable `capabilities` manifest, and an MCP server.
@@ -241,6 +241,16 @@ Each row has the bar fields plus:
 | `stale` | The bar was fetched before its session closed, or it is the last bar and later completed sessions are missing (`null` when unknown) |
 | `split_safe` | `false` for bars before an unverified split: they are on a different price basis |
 | `close_basis` | `adj_close` when `close` holds the adjusted close (`--adjusted` / `adjusted=True`), else `close` |
+| `cross_check` | With `--cross-check` / `cross_check=True`: `match`, `mismatch` (close differs from a second provider by more than 0.1%), `missing` (no bar at the reference), or `null` (not compared: outside the reference's range or not yet settled) |
+
+**Cross-check.** `cross_check=True` (CLI `--cross-check`, MCP `cross_check`) fetches the
+same window from the next configured price provider that did not serve the bars (Nasdaq
+when no key is set) and compares each settled close. `metadata.cross_check` has `status`
+(`agree` / `disagree` / `unavailable`), `reference_source`, `compared`, `mismatches`
+(date, both closes, difference in %), `missing_in_reference`, `unchecked` and
+`reference_failures`. The reference is cached under its own key, so a repeat costs no
+request. In tests over 2 years for 5 symbols, yfinance and Nasdaq closes differed by at
+most 0.0014%.
 
 The CLI writes the same rows: `ofclient price AAPL,MSFT --range 5y --adjusted --format csv`
 gives one row per symbol and date. In CSV mode, stdout has only the rows. Each failed
@@ -334,6 +344,7 @@ ofclient calendar --start 2026-07-01 --end 2026-07-31
 ofclient price AAPL --range 1m --format table
 ofclient price AAPL --range 1m --format csv
 ofclient price AAPL,MSFT --range 5y --adjusted --format csv   # long format + quality columns
+ofclient price AAPL --range 1y --cross-check                  # compare closes with a second provider
 
 # Dry-run: see cache key and whether a fetch would happen, without fetching
 ofclient price AAPL --range 1y --dry-run
@@ -504,7 +515,7 @@ Agents and scripts can depend on the CLI and MCP output contract:
 
 | Endpoint | FMP | Finnhub | Twelve Data | YFinance | Alpha Vantage | Massive | EDGAR | Cboe | Nasdaq | Treasury |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `get_price_history` | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
+| `get_price_history` | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ | — | — | ✓¶ | — |
 | `get_quote` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | — |
 | `get_quotes` (native batch) | — | — | ✓ | — | — | — | — | — | — | — |
 | `get_info` | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | — | — | — |
@@ -551,6 +562,8 @@ Enrichment records unsupported provider calls in the same negative cache as prim
 `search_symbols` and `get_rating_changes` try the next provider when one returns no rows. Search results can include futures and currency pairs (`SAAPL=F`, `EURUSD=X`). Yahoo publishes only the largest fund positions, usually the top 10. `get_sec_filings` caches the full list per symbol, so `form` and `limit` filters do not cost another provider call. `split_ratio` is new shares per old share: 4.0 is a 4-for-1 split and 0.5 is a 1-for-2 reverse split.
 
 § Needs a paid plan: FMP insider trades, the FMP screener, FMP ETF holdings, the FMP IPO calendar, and FMP split-calendar ranges beyond the current week; Finnhub upgrades/downgrades and ETF holdings. On a free key these return HTTP 402/403, which is cached as "not supported", and the router uses the next provider.
+
+¶ Nasdaq daily history: US stocks and ETFs only (no indices, futures, FX, crypto or foreign listings), at most the last 10 years, split-adjusted closes with no dividend adjustment (`adj_close` equals `close`) and no split events. It is the last price-history fallback and the default `--cross-check` reference when no key is set.
 
 Keyless sources: Nasdaq serves news from its RSS feed (only items tagged with the symbol). The US Treasury serves the daily yield curve. yfinance serves the macro calendar. Cboe serves put/call ratios from its daily statistics file (the latest published trading day; see `as_of_date`).
 

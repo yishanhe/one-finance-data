@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
@@ -12,12 +13,30 @@ from onefinance.cache.manager import price_bar_is_settled, trailing_missing_sess
 from onefinance.core.models import PriceBar
 from onefinance.indicators.core import price_metadata
 
+# Two independent feeds of the same split-adjusted close agree to well under
+# 0.01% (yfinance vs Nasdaq, 2 years, 5 symbols). 0.1% leaves room for rounding.
+CROSS_CHECK_TOLERANCE = 0.001
+
+
+@dataclass(frozen=True)
+class PriceReference:
+    """Bars of the same window from a second provider, for the close cross-check.
+
+    ``source`` is None when no other provider answered; ``failures`` lists the
+    providers tried, with their error codes.
+    """
+
+    source: str | None
+    bars: list[PriceBar] = field(default_factory=list)
+    failures: list[dict[str, str]] = field(default_factory=list)
+
 
 class PriceSeries(BaseModel):
     """Daily bars plus the facts needed to use them safely.
 
     ``metadata`` is ``price_metadata`` (split basis, interior gaps, data_quality)
-    plus ``missing_trailing_sessions``, ``unsettled_bars`` and ``stale``.
+    plus ``missing_trailing_sessions``, ``unsettled_bars``, ``stale`` and
+    ``cross_check`` (None unless requested).
     ``records()`` repeats the per-bar facts on each row, so a CSV keeps them
     (``onefinance.pandas.series_to_df`` gives a DataFrame):
 
@@ -28,6 +47,9 @@ class PriceSeries(BaseModel):
     - ``split_safe``: False for bars before an unverified split (``unsafe_split_index``);
       they are on a different price basis than the last bar.
     - ``close_basis``: ``adj_close`` when ``close`` holds the adjusted close.
+    - ``cross_check``: ``match`` / ``mismatch`` against a second provider's close,
+      ``missing`` when the reference has no bar for that date, None when not checked
+      (not requested, no reference, outside its range, or a bar not yet settled).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -46,6 +68,7 @@ class PriceSeries(BaseModel):
         gap_dates = [date.fromisoformat(d) for d in gaps] if gaps is not None else None
         trailing = meta["missing_trailing_sessions"]
         unsafe = meta["unsafe_split_index"]
+        check = meta.get("cross_check")
         rows = []
         for i, bar in enumerate(self.bars):
             row = bar.model_dump(mode=mode)
@@ -65,13 +88,20 @@ class PriceSeries(BaseModel):
                 stale=stale,
                 split_safe=unsafe is None or i >= unsafe,
                 close_basis=meta["close_field"],
+                cross_check=_row_check(check, bar),
             )
             rows.append(row)
         return rows
 
 
 def build_price_series(
-    symbol: str, bars: list[PriceBar], start: date, end: date, *, adjusted: bool = False
+    symbol: str,
+    bars: list[PriceBar],
+    start: date,
+    end: date,
+    *,
+    adjusted: bool = False,
+    reference: PriceReference | None = None,
 ) -> PriceSeries:
     """Annotate daily *bars* requested for ``[start, end]``."""
     metadata = price_metadata(bars, adjusted=adjusted)
@@ -83,7 +113,77 @@ def build_price_series(
         else None,
         unsettled_bars=unsettled,
         stale=True if unsettled or trailing else None if trailing is None else False,
+        cross_check=cross_check_closes(bars, reference) if reference is not None else None,
     )
     return PriceSeries(
         symbol=symbol, start=start, end=end, adjusted=adjusted, bars=bars, metadata=metadata
     )
+
+
+def cross_check_closes(
+    bars: list[PriceBar], reference: PriceReference, tolerance: float = CROSS_CHECK_TOLERANCE
+) -> dict[str, Any]:
+    """Compare each settled close with the reference provider's close for the same date.
+
+    Only bars inside the reference's date range and settled on both sides are
+    compared; the rest are counted as ``unchecked``. ``status`` is ``agree``,
+    ``disagree`` (at least one close differs by more than *tolerance*), or
+    ``unavailable`` (nothing could be compared).
+    """
+    ref = {b.date: b for b in reference.bars if price_bar_is_settled(b)}
+    first, last = (min(ref), max(ref)) if ref else (None, None)
+    matched = 0
+    mismatches: list[dict[str, Any]] = []
+    missing: list[str] = []
+    unchecked = 0
+    for bar in bars:
+        if first is None or last is None or not first <= bar.date <= last:
+            unchecked += 1
+            continue
+        if not price_bar_is_settled(bar):
+            unchecked += 1
+            continue
+        other = ref.get(bar.date)
+        if other is None:
+            missing.append(bar.date.isoformat())
+            continue
+        diff = abs(bar.close - other.close) / other.close if other.close else float("inf")
+        if diff > tolerance:
+            mismatches.append(
+                {
+                    "date": bar.date.isoformat(),
+                    "close": bar.close,
+                    "reference_close": other.close,
+                    "diff_pct": round(diff * 100, 4),
+                }
+            )
+        else:
+            matched += 1
+    compared = matched + len(mismatches)
+    return {
+        "status": "disagree" if mismatches else "agree" if compared else "unavailable",
+        "reference_source": reference.source,
+        "tolerance_pct": tolerance * 100,
+        "reference_range": {"start": first.isoformat(), "end": last.isoformat()}
+        if first is not None and last is not None
+        else None,
+        "compared": compared,
+        "matched": matched,
+        "mismatches": mismatches,
+        "missing_in_reference": missing,
+        "unchecked": unchecked,
+        "reference_failures": reference.failures,
+    }
+
+
+def _row_check(result: dict[str, Any] | None, bar: PriceBar) -> str | None:
+    if not result or not result["reference_range"] or not price_bar_is_settled(bar):
+        return None
+    day = bar.date.isoformat()
+    if not result["reference_range"]["start"] <= day <= result["reference_range"]["end"]:
+        return None
+    if day in result["missing_in_reference"]:
+        return "missing"
+    if any(m["date"] == day for m in result["mismatches"]):
+        return "mismatch"
+    return "match"

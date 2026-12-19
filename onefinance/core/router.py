@@ -137,6 +137,10 @@ class ProviderRouter:
     # Public API
     # -------------------------------------------------------------------
 
+    def candidates(self, endpoint: str) -> list[str]:
+        """Configured provider names for *endpoint*, in tier order (no API call)."""
+        return [p.name for p in self._select_providers(endpoint)]
+
     def endpoint_availability(self, endpoint: str, *, fresh: bool = False) -> dict[str, Any]:
         """Report routable candidates and observed restrictions without an API call."""
         candidates = self._select_providers(endpoint, fresh=fresh, provider_name=None)

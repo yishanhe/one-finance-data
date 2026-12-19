@@ -1186,6 +1186,7 @@ wheels = [
 name = "onefinance"
 source = { editable = "." }
 dependencies = [
+    { name = "curl-cffi" },
     { name = "diskcache" },
     { name = "httpx" },
     { name = "lxml" },
@@ -1215,6 +1216,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "curl-cffi", specifier = ">=0.17" },
     { name = "diskcache", specifier = ">=5.6" },
     { name = "httpx" },
     { name = "lxml", specifier = ">=5" },

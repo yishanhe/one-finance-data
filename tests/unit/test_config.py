@@ -158,6 +158,7 @@ class TestDefaultConfig:
             "alpha_vantage",
             "twelve_data",
             "finnhub",
+            "nasdaq",
         ]
         # EDGAR (keyless, SEC-authoritative) leads; falls through for non-filers
         assert config.get_tier_list("financials") == [
@@ -267,6 +268,7 @@ class TestLoadConfig:
             "alpha_vantage",
             "twelve_data",
             "finnhub",
+            "nasdaq",
         ]
 
     def test_nonexistent_path_returns_defaults(self, tmp_path: Path) -> None:

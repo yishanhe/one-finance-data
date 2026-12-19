@@ -320,6 +320,11 @@ def price(
         ),
     ),
     adjusted: bool = typer.Option(False, "--adjusted", help="Replace close with adj_close"),
+    cross_check: bool = typer.Option(
+        False,
+        "--cross-check",
+        help="Compare each settled close with a second provider (one extra request, cached).",
+    ),
     no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     ttl: int | None = typer.Option(None, "--ttl", help=_HELP_TTL),
@@ -347,6 +352,7 @@ def price(
       ofclient price AAPL --start 2024-01-01 --end 2024-12-31
       ofclient price AAPL --range 1y --adjusted   # close = dividend-adjusted close
       ofclient price AAPL,MSFT --range 5y --adjusted --format csv
+      ofclient price AAPL --range 1y --cross-check   # yfinance closes vs Nasdaq
 
     QUALITY COLUMNS (every row, also in CSV)
       missing_before  NYSE sessions missing before this bar (null: not NYSE)
@@ -354,6 +360,8 @@ def price(
                       completed sessions missing (null when unknown)
       split_safe      false before an unverified split (different price basis)
       close_basis     adj_close when --adjusted, else close
+      cross_check     with --cross-check: match | mismatch | missing (no bar at the
+                      reference), null when not compared
     A multi-symbol CSV has one row per symbol and date; failed symbols go to
     stderr as JSON lines. Series facts are in the JSON metadata.
     """
@@ -378,6 +386,7 @@ def price(
             max_workers=max_workers,
             dry_run=effective_dry_run,
             adjusted=adjusted,
+            cross_check=cross_check,
         )
         if range_ in _SESSION_RANGES and response["status"] == "success":
             sessions = _SESSION_RANGES[range_]

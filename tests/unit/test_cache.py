@@ -422,7 +422,10 @@ class TestSecondsUntilNextMarketOpen:
         instant = datetime(2026, 5, 15, 21, 0, 0, tzinfo=UTC)
         with (
             use_clock(FixedClock(instant=instant)),
-            patch("onefinance.cache.manager._NYSE_HOLIDAYS", frozenset({date(2026, 5, 18)})),
+            patch(
+                "onefinance.cache.manager._is_trading_day",
+                lambda d: d.weekday() < 5 and d != date(2026, 5, 18),
+            ),
         ):
             assert seconds_until_next_market_open() == 3 * 24 * 3600
 
@@ -677,7 +680,7 @@ class TestDeltaFetch:
 
 
 # ---------------------------------------------------------------------------
-# NYSE holiday table and holiday-aware helpers
+# NYSE session calendar and holiday-aware helpers
 # ---------------------------------------------------------------------------
 
 
@@ -685,9 +688,8 @@ class TestNYSEHolidays:
     """Test that NYSE holidays are recognised correctly."""
 
     def test_independence_day_2025_is_holiday(self) -> None:
-        from onefinance.cache.manager import _NYSE_HOLIDAYS, _is_trading_day
+        from onefinance.cache.manager import _is_trading_day
 
-        assert date(2025, 7, 4) in _NYSE_HOLIDAYS
         assert not _is_trading_day(date(2025, 7, 4))
 
     def test_regular_weekday_is_trading_day(self) -> None:
@@ -712,6 +714,43 @@ class TestNYSEHolidays:
 
         # Jul 4 (holiday) + Jul 7 (Monday) → Jul 7 is a trading day
         assert _has_trading_days_in_gap(date(2025, 7, 3), date(2025, 7, 7))
+
+    @pytest.mark.parametrize(
+        "closed",
+        [
+            date(2018, 12, 5),  # President G. H. W. Bush mourning
+            date(2012, 10, 29),  # Hurricane Sandy
+            date(2012, 10, 30),
+            date(2001, 9, 11),
+            date(2004, 6, 11),  # President Reagan funeral
+            date(2016, 12, 26),  # Christmas observed
+        ],
+    )
+    def test_historical_closures_are_not_trading_days(self, closed: date) -> None:
+        from onefinance.cache.manager import _is_trading_day
+
+        assert not _is_trading_day(closed)
+
+    def test_multi_year_series_with_only_holidays_has_no_gaps(self) -> None:
+        from onefinance.cache.manager import _is_trading_day, missing_sessions
+
+        days = [date(2014, 1, 2) + timedelta(days=i) for i in range(365 * 5)]
+        bars = [_make_bar("SPY", d) for d in days if _is_trading_day(d)]
+        assert missing_sessions(bars) == []
+
+    def test_genuine_deleted_session_is_reported_next_to_closures(self) -> None:
+        from onefinance.cache.manager import _is_trading_day, missing_sessions
+
+        days = [date(2018, 12, 3) + timedelta(days=i) for i in range(5)]  # Mon..Fri
+        bars = [_make_bar("SPY", d) for d in days if _is_trading_day(d)]
+        bars = [b for b in bars if b.date != date(2018, 12, 6)]  # drop a real session
+        assert missing_sessions(bars) == [date(2018, 12, 6)]  # 12-05 closure not flagged
+
+    def test_series_outside_calendar_range_is_unknown(self) -> None:
+        from onefinance.cache.manager import missing_sessions
+
+        bars = [_make_bar("SPY", date(1880, 1, 5)), _make_bar("SPY", date(1880, 1, 8))]
+        assert missing_sessions(bars) is None
 
     def test_is_market_open_returns_false_on_holiday(self) -> None:
         # Christmas 2025 is a Thursday — should be closed

@@ -35,6 +35,7 @@ dependencies = [
     "rich",
     "lxml>=5",
     "curl-cffi>=0.17",
+    "exchange-calendars>=4.13",
 ]
 
 [project.urls]

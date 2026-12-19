@@ -9,6 +9,7 @@ See design doc §10 for the full specification.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import operator
@@ -78,7 +79,7 @@ _TTL_PRICE_MARKET_CLOSED = 6 * 3600  # market closed, bar settled — floor, see
 # a static price cannot change until the next session prints, so expiring at 6h
 # (price history) or 30 min (weekend quote) just re-fetches identical bytes —
 # audit showed 18 exact-key price_history refetches with the market closed.
-# Bounded so a stale holiday table can only over-hold by ~3 days.
+# Bounded so an unannounced closure can only over-hold by ~3 days.
 _TTL_CLOSED_MAX = 3 * 24 * 3600
 
 # Option chain — market-aware TTL
@@ -91,46 +92,28 @@ _MARKET_OPEN = time(9, 30)
 _MARKET_CLOSE = time(16, 0)
 _ET = ZoneInfo("America/New_York")
 
-# NYSE holidays (static table — update yearly).
-# Sources: NYSE official holiday schedule for 2025–2027, plus unscheduled closures.
-_NYSE_HOLIDAYS: frozenset[date] = frozenset(
-    [
-        # 2025
-        date(2025, 1, 1),  # New Year's Day
-        date(2025, 1, 9),  # National Day of Mourning (President Carter), unscheduled
-        date(2025, 1, 20),  # MLK Day
-        date(2025, 2, 17),  # Presidents' Day
-        date(2025, 4, 18),  # Good Friday
-        date(2025, 5, 26),  # Memorial Day
-        date(2025, 6, 19),  # Juneteenth
-        date(2025, 7, 4),  # Independence Day
-        date(2025, 9, 1),  # Labor Day
-        date(2025, 11, 27),  # Thanksgiving
-        date(2025, 12, 25),  # Christmas
-        # 2026
-        date(2026, 1, 1),  # New Year's Day
-        date(2026, 1, 19),  # MLK Day
-        date(2026, 2, 16),  # Presidents' Day
-        date(2026, 4, 3),  # Good Friday
-        date(2026, 5, 25),  # Memorial Day
-        date(2026, 6, 19),  # Juneteenth
-        date(2026, 7, 3),  # Independence Day (observed)
-        date(2026, 9, 7),  # Labor Day
-        date(2026, 11, 26),  # Thanksgiving
-        date(2026, 12, 25),  # Christmas
-        # 2027
-        date(2027, 1, 1),  # New Year's Day
-        date(2027, 1, 18),  # MLK Day
-        date(2027, 2, 15),  # Presidents' Day
-        date(2027, 3, 26),  # Good Friday
-        date(2027, 5, 31),  # Memorial Day
-        date(2027, 6, 18),  # Juneteenth (observed)
-        date(2027, 7, 5),  # Independence Day (observed)
-        date(2027, 9, 6),  # Labor Day
-        date(2027, 11, 25),  # Thanksgiving
-        date(2027, 12, 24),  # Christmas (observed)
-    ]
-)
+# NYSE session calendar: exchange_calendars' XNYS, which includes every
+# historical holiday and unscheduled closure (e.g. 2018-12-05, 2012-10-29/30).
+# It is built on first use (about 0.2 s) and covers 1885 through one year ahead.
+_XNYS_START = "1885-01-01"
+
+
+@functools.cache
+def _xnys_sessions() -> tuple[date, date, frozenset[date]]:
+    """First session, last session and every session date of the XNYS calendar."""
+    # pandas-heavy; import only when needed
+    import exchange_calendars as xc  # type: ignore[import-untyped]
+
+    cal = xc.get_calendar("XNYS", start=_XNYS_START)
+    sessions = frozenset(ts.date() for ts in cal.sessions)
+    return cal.first_session.date(), cal.last_session.date(), sessions
+
+
+def _calendar_covers(first: date, last: date) -> bool:
+    """Return True if the XNYS calendar knows every day in ``[first, last]``."""
+    cal_first, cal_last, _ = _xnys_sessions()
+    return cal_first <= first and last <= cal_last
+
 
 # Default cache directory and size
 _DEFAULT_CACHE_DIR = "~/.one_finance_data/cache"
@@ -183,8 +166,15 @@ class _RangeIndexEntry:
 
 
 def _is_trading_day(d: date) -> bool:
-    """Return True if *d* is a NYSE trading day (not weekend or NYSE holiday)."""
-    return d.weekday() < 5 and d not in _NYSE_HOLIDAYS
+    """Return True if *d* is a NYSE session.
+
+    Outside the calendar's range only weekends count as closed; callers that
+    report completeness check ``_calendar_covers`` first.
+    """
+    first, last, sessions = _xnys_sessions()
+    if first <= d <= last:
+        return d in sessions
+    return d.weekday() < 5
 
 
 def _has_trading_days_in_gap(after: date, up_to: date) -> bool:
@@ -233,12 +223,15 @@ def missing_sessions(bars: Sequence[PriceBar]) -> list[date] | None:
 
     Only interior gaps count: a range can legitimately start before a listing
     and end before today's bar is published. Returns None when the symbol does
-    not follow the NYSE calendar, so "unknown" is never reported as "complete".
+    not follow the NYSE calendar or the series runs outside the calendar's range,
+    so "unknown" is never reported as "complete".
     """
     if not bars or not uses_nyse_calendar(bars[0].symbol):
         return None
     present = {bar.date for bar in bars}
     first, last = min(present), max(present)
+    if not _calendar_covers(first, last):
+        return None
     gaps: list[date] = []
     d = first + timedelta(days=1)
     while d < last:
@@ -284,13 +277,11 @@ def is_market_open_now() -> bool:
     """Return True if US equities market (NYSE) is currently open.
 
     Uses DST-correct Eastern Time via ``zoneinfo`` (stdlib on Python 3.9+).
-    Accounts for weekends and the NYSE holiday schedule.
+    Uses the XNYS session calendar (weekends, holidays, unscheduled closures).
     """
     now_et = get_clock().now().astimezone(_ET)
 
-    if now_et.weekday() >= 5:  # Saturday=5, Sunday=6
-        return False
-    if now_et.date() in _NYSE_HOLIDAYS:
+    if not _is_trading_day(now_et.date()):
         return False
 
     return _MARKET_OPEN <= now_et.time() < _MARKET_CLOSE
@@ -310,14 +301,14 @@ def seconds_until_next_market_open() -> int:
     silently throws every indicator computed off it. Inside the pre-market
     window the next boundary is that day's bell, so an entry written at 05:00
     cannot span the session it precedes. Capped at ``_TTL_CLOSED_MAX`` so a
-    stale holiday table can only ever over-hold by a bounded amount.
+    closure missing from the calendar can only over-hold by a bounded amount.
     """
     if is_market_open_now():
         return 0
 
     now_et = get_clock().now().astimezone(_ET)
     today = now_et.date()
-    today_trades = today.weekday() < 5 and today not in _NYSE_HOLIDAYS
+    today_trades = _is_trading_day(today)
 
     if today_trades and now_et.time() < _PREMARKET_OPEN:
         boundary = datetime.combine(today, _PREMARKET_OPEN, tzinfo=_ET)
@@ -325,7 +316,7 @@ def seconds_until_next_market_open() -> int:
         boundary = datetime.combine(today, _MARKET_OPEN, tzinfo=_ET)
     else:
         probe = today + timedelta(days=1)
-        while probe.weekday() >= 5 or probe in _NYSE_HOLIDAYS:
+        while not _is_trading_day(probe):
             probe += timedelta(days=1)
         boundary = datetime.combine(probe, _PREMARKET_OPEN, tzinfo=_ET)
 
@@ -400,7 +391,7 @@ def ttl_for_quote() -> int:
       price is static, and there is no extended session to tick it
     """
     now_et = get_clock().now().astimezone(_ET)
-    is_closed_day = now_et.weekday() >= 5 or now_et.date() in _NYSE_HOLIDAYS
+    is_closed_day = not _is_trading_day(now_et.date())
     if is_closed_day:
         return max(_TTL_QUOTE_WEEKEND, seconds_until_next_market_open())
     if is_market_open_now():

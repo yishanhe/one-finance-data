@@ -163,6 +163,24 @@ class TestGetPriceHistory:
             "stocks",
         )
 
+    @freeze_time("2026-12-17 18:00:00", tz_offset=0)
+    def test_placeholder_row_and_volume_sentinel(self) -> None:
+        """SPY 2026-04-20: a flat N/A-volume row repeated the prior close (708.72 was real)."""
+        rows = [
+            {"date": "04/21/2026", "close": "704.08", "volume": "58,941,380", "open": "710.28",
+             "high": "711.275", "low": "702.64"},
+            {"date": "04/20/2026", "close": "710.14", "volume": "N/A", "open": "710.14",
+             "high": "710.14", "low": "710.14"},
+            {"date": "04/17/2026", "close": "710.14", "volume": "9,999,999", "open": "706.14",
+             "high": "712.39", "low": "705.76"},
+        ]  # fmt: skip
+        provider = _history_provider(_Response(200, _history(rows)))
+        bars = provider.get_price_history("SPY", date(2026, 4, 17), date(2026, 4, 21))
+        assert [(b.date.day, b.close, b.volume) for b in bars] == [
+            (17, 710.14, 0),  # real close; the sentinel volume becomes unknown (0)
+            (21, 704.08, 58_941_380),
+        ]  # 04-20 dropped: the series reports it as a missing session instead
+
     def test_etf_falls_back_and_asset_class_is_remembered(self) -> None:
         calls: list[dict[str, Any]] = []
         provider = _history_provider(

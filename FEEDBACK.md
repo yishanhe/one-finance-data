@@ -1,6 +1,6 @@
 # OneFinance / ofclient Feedback
 
-Updated: 2026-12-18
+Updated: 2026-12-19
 
 Only unresolved items remain. Completed fixes and closed investigations have been
 removed. Review on 2026-12-15: 1,566 non-integration tests passed. The CLI tests

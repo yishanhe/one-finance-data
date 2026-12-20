@@ -91,6 +91,9 @@ These are observed API facts, not visible from the code alone.
   uses `curl_cffi` with `impersonate="chrome"`. `fromdate` is honored only when
   `todate` is today; at most 10 years are served; closes are split-adjusted, not
   dividend-adjusted; ETFs need `assetclass=etf`; class shares use a dot (BRK.B).
+  Its history has held a placeholder row (no volume, flat bar at the previous
+  close: SPY 2026-04-20) and a 9,999,999 volume sentinel; the provider drops the
+  first and treats the second as unknown volume.
   The RSS feed returns general news for any symbol, so filter on `nasdaq:tickers`.
 - **Cboe** serves delayed quotes for volatility indices only. Its daily
   statistics file answers 403 on a day with no file, so the provider looks back

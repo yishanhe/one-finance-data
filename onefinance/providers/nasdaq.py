@@ -46,6 +46,9 @@ _SYMBOL_NOT_FOUND = 1001
 _CLASS_SHARE = re.compile(r"([A-Z]+)[-.]([A-Z])")
 _EASTERN = ZoneInfo("America/New_York")
 _RATE_LIMIT_COOLDOWN_S = 60
+# Nasdaq writes 9,999,999 in place of a real volume (SPY on 2026-04-17; the
+# true volume was 70.7M). Treat it as unknown, like "N/A".
+_VOLUME_SENTINEL = 9_999_999
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +236,7 @@ def _bars(
     table = (payload.get("data") or {}).get("tradesTable") or {}
     bars: list[PriceBar] = []
     skipped: list[str] = []
+    placeholders: list[str] = []
     for row in table.get("rows") or []:
         try:
             day = datetime.strptime(str(row.get("date")), "%m/%d/%Y").date()
@@ -247,6 +251,14 @@ def _bars(
             continue
         open_, high, low, close = (float(p) for p in prices if p is not None)
         volume = _number(row.get("volume"))
+        if volume is None and open_ == high == low == close:
+            # A placeholder, not a session: no volume and a flat bar at the
+            # previous close (SPY 2026-04-20 repeated 04-17's 710.14; the real
+            # close was 708.72). Keeping it would report a false close.
+            placeholders.append(day.isoformat())
+            continue
+        if volume == _VOLUME_SENTINEL:
+            volume = None
         bars.append(
             PriceBar(
                 symbol=symbol,
@@ -265,6 +277,13 @@ def _bars(
         )
     if skipped:
         logger.warning("Nasdaq: skipped %d invalid rows for %s: %s", len(skipped), symbol, skipped)
+    if placeholders:
+        logger.warning(
+            "Nasdaq: skipped %d placeholder rows for %s: %s",
+            len(placeholders),
+            symbol,
+            placeholders,
+        )
     bars.sort(key=lambda b: b.date)
     return bars
 

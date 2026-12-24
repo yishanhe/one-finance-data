@@ -850,7 +850,12 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         }
         upcoming = [e for e in self._earnings_calendar(params) if e.symbol == sym]
         if not upcoming:
-            raise NotSupportedError(self.name, "next_earnings")
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No upcoming earnings date announced for {sym}",
+                provider=self.name,
+                retry_safe=False,
+            )
         return min(upcoming, key=lambda entry: entry.report_date)
 
     def _earnings_calendar(self, params: dict[str, Any]) -> list[EarningsCalendarEntry]:

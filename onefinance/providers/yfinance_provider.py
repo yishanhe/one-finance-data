@@ -1677,8 +1677,9 @@ class YFinanceProvider(BaseProvider):
         """Next earnings date and estimates from ``Ticker.calendar`` (one request).
 
         Yahoo gives one date, or two when the date is an estimated window; the
-        earliest date from today on is used. No upcoming date (ETFs, funds)
-        raises ``NotSupportedError``.
+        earliest date from today on is used. No announced date (ETFs, funds, a
+        new listing before its first date) raises ``DATA_NOT_FOUND``: Yahoo
+        covers the symbol, but has no date yet.
         """
         now = utc_now()
         sym = normalize_symbol(symbol)
@@ -1698,7 +1699,12 @@ class YFinanceProvider(BaseProvider):
             d for d in (_cell_date(v) for v in raw_dates) if d is not None and d >= today
         )
         if not upcoming:
-            raise NotSupportedError(self.name, "next_earnings")
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No upcoming earnings date announced for {sym}",
+                provider=self.name,
+                retry_safe=False,
+            )
         return EarningsCalendarEntry(
             symbol=sym,
             report_date=upcoming[0],

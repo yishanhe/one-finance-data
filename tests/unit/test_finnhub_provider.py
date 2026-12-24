@@ -909,11 +909,12 @@ class TestGetNextEarnings:
         )
         assert get.call_args.kwargs["params"]["symbol"] == "AAPL"
 
-    def test_no_upcoming_report_not_supported(self, provider: FinnhubProvider) -> None:
+    def test_no_upcoming_report_is_data_not_found(self, provider: FinnhubProvider) -> None:
         empty = _mock_response({"earningsCalendar": []})
         with patch.object(provider._client, "get", return_value=empty):
-            with pytest.raises(NotSupportedError):
+            with pytest.raises(ProviderError) as exc_info:
                 provider.get_next_earnings("SPY")
+        assert exc_info.value.code == "DATA_NOT_FOUND"
 
 
 class TestGetEarningsCalendar:

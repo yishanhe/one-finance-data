@@ -1655,16 +1655,17 @@ class TestGetNextEarnings:
     @pytest.mark.parametrize(
         "calendar", [{}, {"Earnings Date": [date(2020, 1, 30)]}], ids=["etf", "only_past"]
     )
-    def test_no_upcoming_date_not_supported(
+    def test_no_upcoming_date_is_data_not_found(
         self, provider: YFinanceProvider, calendar: dict[str, Any]
     ) -> None:
         ticker = MagicMock()
         ticker.calendar = calendar
         with (
             patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker),
-            pytest.raises(NotSupportedError),
+            pytest.raises(ProviderError) as exc_info,
         ):
             provider.get_next_earnings("SPY")
+        assert exc_info.value.code == "DATA_NOT_FOUND"
 
 
 def test_client_construction_does_not_import_yfinance() -> None:

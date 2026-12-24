@@ -1929,7 +1929,8 @@ class OneFinanceClient:
 
         One per-symbol request (yfinance ``Ticker.calendar``, then Finnhub),
         not a scan of the market-wide calendar. Cached 12 hours. Symbols with
-        no upcoming report (ETFs, funds) raise ``AllProvidersFailedError``.
+        no announced report date (ETFs, funds, new listings) raise
+        ``AllProvidersFailedError`` with the effective code ``DATA_NOT_FOUND``.
         """
         return self._cached_symbol_fetch(
             symbol,

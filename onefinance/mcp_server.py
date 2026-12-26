@@ -155,8 +155,9 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
 
         Daily bars carry missing_before, stale, split_safe, close_basis and cross_check;
-        metadata has data_quality, missing_sessions, missing_trailing_sessions and the
-        split basis. adjusted=true puts adj_close in close (daily only). cross_check=true
+        metadata has data_quality, missing_sessions, missing_trailing_sessions,
+        filled_sessions (days taken from a second provider) and the split basis.
+        adjusted=true puts adj_close in close (daily only). cross_check=true
         compares each settled close with a second provider (metadata.cross_check).
         """
         if interval != "1d":

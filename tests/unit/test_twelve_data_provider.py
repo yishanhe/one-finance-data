@@ -119,6 +119,7 @@ class TestGetPriceHistory:
         assert all(isinstance(b, PriceBar) for b in bars)
         assert bars[0].close == 184.25
         assert bars[0].source == "twelve_data"
+        assert {b.split_adjusted for b in bars} == {True}
 
     def test_empty_values_returns_empty(self, provider: TwelveDataProvider) -> None:
         with patch.object(

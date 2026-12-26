@@ -1646,11 +1646,19 @@ class TestGetNextEarnings:
             "Earnings Date": [today + timedelta(days=40), today + timedelta(days=30)],
             "Earnings Average": 2.9,
             "Revenue Average": 156_000_000_000,
+            "Is Earnings Date Estimate": False,
         }
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
             entry = provider.get_next_earnings("aapl")
         assert (entry.symbol, entry.report_date) == ("AAPL", today + timedelta(days=30))
         assert (entry.eps_estimate, entry.revenue_estimate) == (2.9, 156e9)
+        assert entry.date_is_estimate is False
+
+    def test_estimate_flag_absent_is_none(self, provider: YFinanceProvider) -> None:
+        ticker = MagicMock()
+        ticker.calendar = {"Earnings Date": [date.today() + timedelta(days=5)]}
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
+            assert provider.get_next_earnings("aapl").date_is_estimate is None
 
     @pytest.mark.parametrize(
         "calendar", [{}, {"Earnings Date": [date(2020, 1, 30)]}], ids=["etf", "only_past"]

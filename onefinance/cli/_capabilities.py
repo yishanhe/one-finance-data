@@ -333,7 +333,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     custom = {
         "earnings-date": (
-            "symbol report_date year quarter time_of_day eps_estimate revenue_estimate"
+            "symbol report_date year quarter time_of_day date_is_estimate "
+            "eps_estimate revenue_estimate"
         ),
         "warm": "warmed tasks failed total_ms endpoints_requested symbols",
         "providers check": (

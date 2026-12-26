@@ -193,6 +193,9 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                         close=float(item["close"]),
                         adj_close=float(item.get("adjusted_close", item["close"])),
                         volume=int(float(item.get("volume", 0))),
+                        # Daily bars are split-adjusted (AAPL 2020-08-28: 124.81,
+                        # not ~499); intraday bars are not verified.
+                        split_adjusted=True if bar_ts is None else None,
                         source=_SOURCE,
                         fetched_at=now,
                     )

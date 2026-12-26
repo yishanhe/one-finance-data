@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -61,12 +62,15 @@ class TestGetOptionsAnalytics:
     def test_reports_partial_option_chain_coverage(self) -> None:
         client = OneFinanceClient.__new__(OneFinanceClient)
         expirations = [date(2026, 7, 18), date(2026, 8, 15)]
+
+        # Chains are fetched in parallel, so answer by expiration, not call order.
+        def chain_for(symbol: str, expiration: date, **_: Any) -> OptionChain:
+            if expiration == date(2026, 8, 15):
+                raise RuntimeError("temporary failure")
+            return _chain(100, 80, 500, 400)
+
         with patch.object(OneFinanceClient, "get_options_expirations", return_value=expirations):
-            with patch.object(
-                OneFinanceClient,
-                "get_option_chain",
-                side_effect=[_chain(100, 80, 500, 400), RuntimeError("temporary failure")],
-            ):
+            with patch.object(OneFinanceClient, "get_option_chain", side_effect=chain_for):
                 result = client.get_options_analytics("AAPL")
 
         assert result.expirations_requested == 2

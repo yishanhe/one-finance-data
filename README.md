@@ -339,7 +339,7 @@ ofclient treasury --format table            # US Treasury yield curve, no key ne
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
-ofclient earnings-date AAPL                 # next report date + EPS/revenue estimates for one symbol
+ofclient earnings-date AAPL                 # next report date (date_is_estimate: Yahoo's estimate vs confirmed) + EPS/revenue estimates
 ofclient calendar --start 2026-07-01 --end 2026-07-31
 
 # Output formats
@@ -414,9 +414,14 @@ on an unsafe basis limits indicators to the bars since that split. Check
 Yahoo's empty placeholder row for an exchange closure (for example `^VIX`
 on Christmas) is dropped. A malformed bar on a trading day is skipped, never
 interpolated, and the request fails only when no valid bar remains. For NYSE
-symbols, `missing_sessions` lists trading days with no bar inside the window,
-and `data_quality` is `partial` when there are any (`unknown` for symbols on
-other calendars). The annotated series (`price`, `get_price_series`) also lists
+symbols, a daily request without `--provider` fills a trading day that the
+first provider lacks with the next provider's real bar (Yahoo once dropped a
+full session). The filled bar keeps its own `source`, `metadata.filled_sessions`
+lists it, and its `adj_close` uses the adjustment factor of the bars on both
+sides; next to a dividend ex-date that factor is unknown, so the day stays
+missing. `missing_sessions` lists trading days that still have no bar inside
+the window, and `data_quality` is `partial` when there are any (`unknown` for
+symbols on other calendars). The annotated series (`price`, `get_price_series`) also lists
 completed sessions after the last bar that the window asks for in
 `missing_trailing_sessions` and sets `data_quality` to `partial`; holidays and
 a session that has not closed (16:00 ET) do not count. A partial series is cached for at most 60 seconds, and

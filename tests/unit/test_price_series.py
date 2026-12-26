@@ -330,3 +330,83 @@ def test_cli_cross_check_flag() -> None:
     assert {r["cross_check"] for r in envelope["data"]} == {"match"}
     kwargs = client.get_reference_price_history.call_args.kwargs
     assert kwargs["exclude"] == {"yfinance"}
+
+
+GAP = date(2026, 12, 14)  # a Monday session the primary feed lacks
+
+
+class _GappyPrimary(_RangeProvider):
+    """Drops GAP, like Yahoo's all-NaN row on 2026-12-22. Adj factor 0.98."""
+
+    name = "primary"
+    factor_after_gap = 0.98
+
+    def get_price_history(
+        self, symbol: str, start: date, end: date, interval: str = "1d"
+    ) -> list[PriceBar]:
+        bars = super().get_price_history(symbol, start, end, interval)
+        return [
+            b.model_copy(
+                update={"adj_close": b.close * (0.98 if b.date < GAP else self.factor_after_gap)}
+            )
+            for b in bars
+            if b.date != GAP
+        ]
+
+
+class _Filler(_RangeProvider):
+    name = "reference"
+
+    def get_price_history(
+        self, symbol: str, start: date, end: date, interval: str = "1d"
+    ) -> list[PriceBar]:
+        bars = super().get_price_history(symbol, start, end, interval)
+        return [b.model_copy(update={"close": 120.0, "adj_close": 120.0}) for b in bars]
+
+
+def _gap_client(
+    tmp_path: Path, primary: _RangeProvider, filler: _RangeProvider
+) -> OneFinanceClient:
+    return OneFinanceClient(
+        providers=[primary, filler],
+        fallback_order=["primary", "reference"],
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    )
+
+
+@freeze_time(AFTER_CLOSE)
+def test_missing_session_filled_from_next_provider(tmp_path: Path) -> None:
+    filler = _Filler()
+    with _gap_client(tmp_path, _GappyPrimary(), filler) as client:
+        series = client.get_price_series("AAPL", "2026-12-09", "2026-12-16")
+    fill = next(b for b in series.bars if b.date == GAP)
+    assert (fill.source, fill.close) == ("reference", 120.0)
+    assert abs(fill.adj_close - 120.0 * 0.98) < 1e-9  # the primary's factor, not the filler's
+    meta = series.metadata
+    assert (meta["missing_sessions"], meta["data_quality"], meta["source"]) == (
+        [],
+        "complete",
+        "mixed",
+    )
+    assert meta["filled_sessions"] == [{"date": "2026-12-14", "source": "reference"}]
+    assert filler.requests == [(GAP, GAP, "1d")]
+
+
+@freeze_time(AFTER_CLOSE)
+def test_gap_next_to_a_dividend_stays_missing(tmp_path: Path) -> None:
+    primary = _GappyPrimary()
+    primary.factor_after_gap = 0.99  # an ex-date at or after the gap: factor unknown
+    with _gap_client(tmp_path, primary, _Filler()) as client:
+        series = client.get_price_series("AAPL", "2026-12-09", "2026-12-16")
+    assert GAP not in {b.date for b in series.bars}
+    assert series.metadata["missing_sessions"] == ["2026-12-14"]
+
+
+@freeze_time(AFTER_CLOSE)
+def test_forced_provider_is_not_filled(tmp_path: Path) -> None:
+    filler = _Filler()
+    with _gap_client(tmp_path, _GappyPrimary(), filler) as client:
+        bars = client.get_price_history("AAPL", "2026-12-09", "2026-12-16", provider="primary")
+    assert GAP not in {b.date for b in bars}
+    assert filler.calls == 0

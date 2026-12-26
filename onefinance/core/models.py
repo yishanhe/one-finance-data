@@ -461,6 +461,9 @@ class EarningsCalendarEntry(FinanceModel):
     revenue_estimate: float | None = None
     revenue_actual: float | None = None
     time_of_day: str | None = None  # "bmo", "amc", "dmh", or None
+    # True when report_date is the provider's estimate, False when the company
+    # confirmed it, None when the provider does not say.
+    date_is_estimate: bool | None = None
     source: str
     fetched_at: datetime
 

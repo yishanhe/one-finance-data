@@ -113,6 +113,7 @@ class TestGetPriceHistory:
         assert bars[0].date == date(2024, 1, 2)
         assert bars[1].date == date(2024, 1, 3)
         assert bars[0].source == "fmp"
+        assert {b.split_adjusted for b in bars} == {True}
 
     def test_empty_response(self, provider: FMPProvider) -> None:
         resp = _mock_response([])
@@ -873,6 +874,7 @@ class TestFmpEdgeCases:
             bars = provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 2), "5m")
         assert len(bars) == 1
         assert bars[0].timestamp is not None
+        assert bars[0].split_adjusted is None
 
     def test_bad_price_bar_skipped(self, provider: FMPProvider) -> None:
         mock_data = [

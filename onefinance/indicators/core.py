@@ -170,6 +170,9 @@ def price_metadata(bars: list[PriceBar], *, adjusted: bool = False) -> dict[str,
             ):
                 unsafe_from = i
     gaps = missing_sessions(bars)
+    # Bars from a provider other than the main one fill sessions it lacked.
+    main = max(sources, key=lambda s: sum(b.source == s for b in bars)) if sources else None
+    filled = [{"date": b.date.isoformat(), "source": b.source} for b in bars if b.source != main]
     trailing = bars[-1].splits_after if bars else ()
     events.extend({"date": d.isoformat(), "ratio": r} for d, r in trailing)
     return {
@@ -191,6 +194,7 @@ def price_metadata(bars: list[PriceBar], *, adjusted: bool = False) -> dict[str,
         # NYSE sessions with no bar inside the window; None = not an NYSE symbol.
         "session_calendar": "NYSE" if gaps is not None else None,
         "missing_sessions": [d.isoformat() for d in gaps] if gaps is not None else None,
+        "filled_sessions": filled,
         "data_quality": "partial" if gaps else "complete" if gaps is not None else "unknown",
     }
 

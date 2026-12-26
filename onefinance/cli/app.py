@@ -2406,6 +2406,7 @@ def earnings_date(
             "year": next_entry.year,
             "quarter": next_entry.quarter,
             "time_of_day": next_entry.time_of_day,
+            "date_is_estimate": next_entry.date_is_estimate,
             "eps_estimate": next_entry.eps_estimate,
             "revenue_estimate": next_entry.revenue_estimate,
             "source": next_entry.source,

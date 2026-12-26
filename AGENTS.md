@@ -79,7 +79,10 @@ These are observed API facts, not visible from the code alone.
 - **Yahoo (yfinance)**:
   - It returns an all-NaN placeholder row for an exchange closure (`^VIX` on
     Christmas). Drop it; never interpolate a bad bar on a trading day.
-  - It has briefly omitted the just-closed session around 20:00 ET.
+  - It has briefly omitted the just-closed session around 20:00 ET, and has
+    served an all-NaN row for a full trading day for every symbol (2026-12-22,
+    restored by 2026-12-24). `get_price_history` fills such interior gaps
+    from the next provider (`_fill_session_gaps`).
   - The earnings calendar stops at 20 pages × 100 rows, and its query runs one
     day past `end`. It has returned no rows for long ranges, so an empty
     calendar result is never cached as covering a range.

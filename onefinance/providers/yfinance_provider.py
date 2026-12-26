@@ -1705,9 +1705,11 @@ class YFinanceProvider(BaseProvider):
                 provider=self.name,
                 retry_safe=False,
             )
+        is_estimate = calendar.get("Is Earnings Date Estimate")
         return EarningsCalendarEntry(
             symbol=sym,
             report_date=upcoming[0],
+            date_is_estimate=is_estimate if isinstance(is_estimate, bool) else None,
             eps_estimate=_safe_float(calendar.get("Earnings Average")),
             revenue_estimate=_safe_float(calendar.get("Revenue Average")),
             source=_SOURCE,

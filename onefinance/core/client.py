@@ -32,6 +32,7 @@ from onefinance.cache.keys import make_key
 from onefinance.cache.manager import (
     CacheManager,
     default_ttl,
+    missing_sessions,
     price_bar_is_settled,
     ttl_for_option_chain,
     ttl_for_price_bars,
@@ -499,6 +500,8 @@ class OneFinanceClient:
         # Enforce [start, end] boundary regardless of provider or cache source.
         # Prevents out-of-range bars from causing date misalignment across symbols.
         result = [b for b in bars if start_d <= b.date <= end_d]
+        if interval == "1d" and provider is None:
+            result = self._fill_session_gaps(sym, result, no_cache=no_cache)
         if splits and result:
             pending = sorted((d, r) for d, r in splits.items() if start_d <= d <= end_d)
             for i, bar in enumerate(result):
@@ -600,6 +603,44 @@ class OneFinanceClient:
                 return PriceReference(source=name, bars=bars, failures=failures)
             failures.append({"provider": name, "error": "DATA_NOT_FOUND"})
         return PriceReference(source=None, failures=failures)
+
+    def _fill_session_gaps(
+        self, symbol: str, bars: list[PriceBar], *, no_cache: bool
+    ) -> list[PriceBar]:
+        """Fill interior NYSE sessions that *bars* lack with another provider's bars.
+
+        Yahoo has dropped a full session for every symbol (2026-12-22) while
+        other feeds had it. A filled bar keeps its own ``source``. Its
+        ``adj_close`` uses the adjustment factor of the bars on both sides; when
+        they differ (a dividend ex-date at or after the gap) the gap stays, so
+        an adjusted series never gets a wrong factor.
+        """
+        gaps = missing_sessions(bars)
+        if not gaps:
+            return bars
+        reference = self.get_reference_price_history(
+            symbol, gaps[0], gaps[-1], exclude={b.source for b in bars}, no_cache=no_cache
+        )
+        by_date = {b.date: b for b in reference.bars}
+        result = list(bars)
+        for day in gaps:
+            fill = by_date.get(day)
+            if fill is None or fill.close <= 0:
+                continue
+            i = next(j for j, b in enumerate(result) if b.date > day)
+            before, after = result[i - 1], result[i]
+            if before.close <= 0 or after.close <= 0:
+                continue
+            factor = before.adj_close / before.close
+            if abs(after.adj_close / after.close - factor) > 1e-6 * factor:
+                continue
+            result.insert(i, fill.model_copy(update={"adj_close": fill.close * factor}))
+        filled = len(result) - len(bars)
+        if filled:
+            logger.info(
+                "Filled %d missing sessions for %s from %s", filled, symbol, reference.source
+            )
+        return result
 
     def _try_extend_price_history(
         self,

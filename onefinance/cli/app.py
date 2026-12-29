@@ -23,6 +23,7 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
+from onefinance.cli._technicals import analyze
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -1389,6 +1390,95 @@ def options_analytics(
         )
     except FinanceError as exc:
         _error_exit("options-analytics", exc)
+
+
+@app.command()
+def structure(
+    symbol: str = typer.Argument(...),
+    benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps."""
+    data, meta = analyze(
+        _make_client(config),
+        "structure",
+        symbol,
+        as_of,
+        provider,
+        no_cache,
+        benchmark=benchmark,
+        width=pivot_width,
+    )
+    _emit(make_envelope("structure", data, meta), fmt)
+
+
+@app.command()
+def ftd(
+    symbol: str = typer.Argument("^GSPC"),
+    gain_pct: float = typer.Option(1.25, help="Minimum follow-through gain in percent."),
+    first_day: int = typer.Option(4, help="First eligible rally day."),
+    last_day: int = typer.Option(10, help="Last eligible rally day."),
+    as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Follow-through and distribution days for one index or ETF."""
+    data, meta = analyze(
+        _make_client(config),
+        "ftd",
+        symbol,
+        as_of,
+        provider,
+        no_cache,
+        gain_pct=gain_pct,
+        first=first_day,
+        last=last_day,
+    )
+    _emit(make_envelope("ftd", data, meta), fmt)
+
+
+@app.command()
+def vcp(
+    symbol: str = typer.Argument(...),
+    benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    min_contractions: int = typer.Option(2, help="Minimum successive contracting legs."),
+    max_final_depth_pct: float = typer.Option(
+        10.0, help="Maximum final pullback depth in percent."
+    ),
+    as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Successive shallower pullbacks with higher lows and a confirmed pivot."""
+    data, meta = analyze(
+        _make_client(config),
+        "vcp",
+        symbol,
+        as_of,
+        provider,
+        no_cache,
+        width=pivot_width,
+        benchmark=benchmark,
+        minimum=min_contractions,
+        max_depth=max_final_depth_pct,
+    )
+    _emit(make_envelope("vcp", data, meta), fmt)
 
 
 @app.command()

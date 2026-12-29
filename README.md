@@ -33,6 +33,62 @@ These are computed locally from free data, so they work with no API key:
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
+### Daily technical analysis in the CLI
+
+```bash
+ofclient structure AAPL --benchmark SPY --as-of 2026-12-18
+ofclient ftd '^GSPC' --gain-pct 1.25 --first-day 4 --last-day 10
+ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
+```
+
+The commands use up to 400 calendar days of daily OHLCV ending at the last
+completed NYSE session on or before `--as-of` (default today). Each returns the
+actual session, bar count, parameters, warnings and price-series metadata. A
+missing session, unsettled bar or detected unsafe split returns
+`INSUFFICIENT_DATA`. A short history yields null for unavailable rolling
+metrics. Zero volume makes the affected volume ratios unknown. Historical
+runs use the provider's current revision of the price history.
+
+- **structure** reports MA50/150/200, the 20-session percentage change in MA200,
+  252-session highs/lows and distances, and ADR20 (mean daily high/low minus
+  one, in percent). Volume measures compare the last 5 sessions with the
+  preceding 50 and sum up-day versus down-day volume over 50 sessions.
+  Relative strength divides the two closing prices on matching dates, showing
+  the ratio line, its 63/126/252-session percentage changes and a 252-session
+  high flag. An unavailable benchmark only affects relative strength.
+  Strict swing extrema include the date the right-hand window confirmed them.
+  Open gaps list original high/low boundaries until fully filled.
+
+  Additional primitives in `structure` use the same settled window:
+
+  | JSON field | Measurement |
+  |---|---|
+  | `session` | Opening gap and close-to-close change versus the previous close (%), and close location within today's low–high range (0–100%, null for a flat bar). |
+  | `trend.from_ma{20,50,150,200}_pct` | Signed percentage distance from each simple moving average. |
+  | `atr14_pct`, `tightness_pct` | Wilder ATR14 as a percentage of close, and the 5/10-session high-to-low span as a percentage of the window low. |
+  | `prior_channels` | High, low and signed close distances (%) for the preceding 20/55 sessions. A positive distance from the prior high identifies a close above the channel. Today's bar is excluded from the boundaries. |
+  | `volume_to_prior_mean` | Latest volume divided by the mean of the preceding 5/20/50 sessions. |
+  | `relative_strength.excess_return_pp` | Symbol price return less benchmark price return over 63/126/252 sessions, in percentage points, using matched endpoints. |
+
+
+- **ftd** evaluates one index or ETF per call (default `^GSPC`). A correction
+  requires a 3% decline from a closing high in the prior 40 sessions and
+  three down closes. After a correction low, an up close or an upper-half
+  close starts the rally. A close below day one's low ends the attempt.
+  Defaults qualify days 4–10 on a gain of at least 1.25% and higher volume
+  than the prior session. Events record invalidation on a close below the
+  FTD low or supersession by a fresh correction. The last 25 sessions include
+  distribution days (loss of at least 0.2% on higher volume) and stalling
+  candidates (0–0.4% gain on higher volume, closing in the lower half).
+- **vcp** reports the latest consecutive high-to-low legs with decreasing
+  depths and rising lows. The final leg's high is the pivot. By default two
+  legs and a final depth at most 10% qualify. Subsequent closes above the pivot
+  flag a breakout, and a breach of the final low flags invalidation. The
+  report includes each leg's dates, depth, duration and volume relative to
+  its preceding 50 sessions. Trend checks, relative strength versus
+  `--benchmark`, 5/10-session tightness and volume dry-up are available as
+  separate evidence for the caller's filters.
+
 ## Quick start (no API keys)
 
 ```bash

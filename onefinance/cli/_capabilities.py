@@ -14,6 +14,9 @@ from typer._click.core import Command, Parameter
 from typer.core import TyperGroup
 
 _FRESHNESS: dict[str, str] = {
+    "structure": "A",
+    "ftd": "A",
+    "vcp": "A",
     "price": "A",
     "financials": "A",
     "info": "A",
@@ -62,6 +65,9 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient indicators AAPL --range 1y",
         "ofclient indicators NVDA,AMD --no-quote",
     ],
+    "structure": ["ofclient structure AAPL"],
+    "ftd": ["ofclient ftd SPY"],
+    "vcp": ["ofclient vcp NVDA"],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
     "financials": ["ofclient financials AAPL --statement income --period annual"],
@@ -331,7 +337,24 @@ def _output_contract(name: str) -> dict[str, Any]:
             "envelope": False,
             "fields": list(audit_stats_json(AuditStats(), period_days=1)),
         }
+    technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "vcp": technical_fields
+        + (
+            "state contractions pivot_price from_pivot_pct "
+            "tightness_pct volume_5_to_prior_50 trend trend_checks relative_strength"
+        ),
+        "ftd": technical_fields
+        + (
+            "state rally_day rally_start rally_low events "
+            "distribution_days_25 stalling_candidates_25"
+        ),
+        "structure": technical_fields
+        + (
+            "trend adr20_pct up_down_volume_50 volume_5_to_prior_50 "
+            "relative_strength pivots open_gaps session atr14_pct tightness_pct "
+            "prior_channels volume_to_prior_mean"
+        ),
         "earnings-date": (
             "symbol report_date year quarter time_of_day date_is_estimate "
             "eps_estimate revenue_estimate"
@@ -354,7 +377,16 @@ def _output_contract(name: str) -> dict[str, Any]:
     return {
         "data_shape": "dict",
         "fields": custom[name].split(),
-        "envelope": name in {"warm", "providers check", "earnings-date", "providers budget"},
+        "envelope": name
+        in {
+            "warm",
+            "providers check",
+            "earnings-date",
+            "providers budget",
+            "structure",
+            "ftd",
+            "vcp",
+        },
     }
 
 

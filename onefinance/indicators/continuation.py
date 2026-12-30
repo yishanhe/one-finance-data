@@ -215,12 +215,21 @@ _REQUIRED = {
 }
 
 
-def scan_continuation(bars: list[PriceBar], selected: list[str]) -> dict[str, Any]:
+def scan_continuation(
+    bars: list[PriceBar], selected: list[str], *, weekly: bool = False
+) -> dict[str, Any]:
     results: dict[str, Any] = {}
     closes = [b.close for b in bars]
     tr = _true_range([b.high for b in bars], [b.low for b in bars], closes)
     for name in selected:
         if name not in _REQUIRED:
+            continue
+        if weekly and name == "inside-week":
+            results[name] = (
+                _inside(bars[-1:], bars[-2:-1])
+                if len(bars) >= 2
+                else dict(state="insufficient_data", required_weeks=2)
+            )
             continue
         needed = _REQUIRED[name]
         if len(bars) < needed:

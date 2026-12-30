@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from onefinance.cli.app import app
 from onefinance.core.models import PriceBar
-from onefinance.core.series import build_price_series
+from onefinance.core.series import PriceSeries, build_price_series
 from onefinance.indicators.bases import BASE_RULES, scan_base
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import pivots, structure
@@ -902,6 +902,93 @@ def test_pattern_documentation_matches_cli_manifest() -> None:
     assert set().union(*documented.values()) == set(patterns["default"]) | set(patterns["optional"])
     assert f"runs {len(patterns['default'])} detectors" in readme
     help_text = runner.invoke(app, ["patterns", "--help"], terminal_width=200).stdout
+    weekly = patterns["weekly"]
+    assert set(weekly["default"]) == set(patterns["default"]) - set(weekly["excluded"])
+    assert f"Weekly mode runs {len(weekly['default'])} detectors" in readme
+    assert "weekly" in help_text and "weekly" in runner.invoke(app, ["--help"]).stdout
     assert "matched_on" in help_text and "current_state" in help_text
     for key in patterns["within"]["fields"]:
         assert key in readme and key in help_text
+
+
+def test_weekly_aggregation_holidays_and_incomplete_edges() -> None:
+    from onefinance.indicators.weekly import week_end, weekly_bars
+
+    assert week_end(date(2024, 3, 28)) == date(2024, 3, 28)
+    assert week_end(date(2024, 3, 27)) == date(2024, 3, 22)
+    days = [11, 12, 16, 17, 18, 19, 22]
+    rows = [
+        b.model_copy(update={"date": date(2024, 1, d)})
+        for b, d in zip(bars([200, 200, 100, 110, 95, 104, 250]), days, strict=True)
+    ]
+    (week,) = weekly_bars(rows, 4)
+    assert week.date == date(2024, 1, 19)
+    assert (week.open, week.high, week.low, week.close) == (100, 110.1, 94.9, 104)
+    assert week.volume == sum(b.volume for b in rows[2:6])
+    rows[3] = rows[3].model_copy(update={"volume": 0})
+    assert weekly_bars(rows, 4)[0].volume == 0
+
+
+def test_weekly_cli_replay_matches_standalone_and_skips_open_week() -> None:
+    days = [2, 3, 4, 5, 8, 9, 10, 11, 12, 16, 17, 18, 19, 22, 23, 24, 25, 26]
+    values = [90, 110, 100, 100, 95, 105, 101, 100, 100, 97, 102, 101, 101, 110, 120, 110, 115, 120]
+    rows = [
+        b.model_copy(update={"date": date(2024, 1, d)})
+        for b, d in zip(bars(values), days, strict=True)
+    ]
+    client = Mock()
+
+    def fetch(symbol: str, start: date, end: date, **kwargs: object) -> PriceSeries:
+        return build_price_series(symbol, [b for b in rows if b.date <= end], rows[0].date, end)
+
+    client.get_price_series.side_effect = fetch
+    runner = CliRunner()
+    args = [
+        "patterns",
+        "SPY",
+        "--timeframe",
+        "weekly",
+        "--include",
+        "inside-week,three-weeks-tight",
+    ]
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        replay = json.loads(
+            runner.invoke(app, [*args, "--as-of", "2024-01-31", "--within", "2"]).stdout
+        )
+        assert client.get_price_series.call_count == 1
+        assert replay["data"]["as_of"] == "2024-01-26"
+        assert replay["data"]["bars_used"] == 4
+        assert replay["metadata"]["daily_bars_used"] == 18
+        assert replay["data"]["params"]["timeframe"] == "weekly"
+        single = json.loads(runner.invoke(app, [*args, "--as-of", "2024-01-19"]).stdout)
+        for name, match in replay["data"]["patterns"].items():
+            assert match["matched_on"] == "2024-01-19"
+            assert match["current_state"] == "no_pattern"
+            assert single["data"]["patterns"][name].items() <= match.items()
+
+
+def test_weekly_rejects_daily_only_inputs_and_wrong_anchors() -> None:
+    client = Mock()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        for extra in [
+            ["--include", "inside-day"],
+            ["--category", "earnings"],
+            ["--anchor", "2024-01-17"],
+            ["--earnings-session", "2024-01-17"],
+        ]:
+            r = CliRunner().invoke(
+                app, ["patterns", "SPY", "--timeframe", "weekly", "--as-of", "2024-01-19", *extra]
+            )
+            assert json.loads(r.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()
+
+
+def test_weekly_annual_windows() -> None:
+    from onefinance.indicators.events import anchored_vwap
+    from onefinance.indicators.momentum import scan_momentum
+
+    rows = bars([140] + [100] * 52 + [120])
+    name = "52-week-high"
+    assert scan_momentum(rows, [name], weekly=True)[name]["state"] == "matched"
+    assert scan_momentum(rows, [name])[name]["state"] == "insufficient_data"
+    assert anchored_vwap(rows, "high", year_bars=52)["anchor_date"] == rows[-1].date

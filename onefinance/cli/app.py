@@ -135,6 +135,7 @@ app = typer.Typer(
       vcp for contractions, or patterns for multiple detectors on one symbol.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
       Try patterns NVDA --within 5 --matched-only for recent matches.
+      Use patterns NVDA --timeframe weekly for completed NYSE weeks.
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -1402,7 +1403,7 @@ def options_analytics(
 def structure(
     symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
+    pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = typer.Option(
@@ -1471,7 +1472,7 @@ def ftd(
 def vcp(
     symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
+    pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
     pivot_basis: str = typer.Option(
         "last", help="VCP pivot: final leg high (last) or consolidation high (range)."
     ),
@@ -1517,8 +1518,12 @@ def patterns(
         None,
         help="Restrict --include or the default scan to one category: " + ", ".join(CATEGORIES),
     ),
+    timeframe: str = typer.Option(
+        "daily",
+        help="daily or weekly. Complete NYSE weeks exclude inside-day and earnings.",
+    ),
     within: int = typer.Option(
-        1, help="Latest match in the last 1–60 completed sessions, including --as-of."
+        1, help="Latest match in the last 1–60 completed bars through --as-of."
     ),
     matched_only: bool = typer.Option(
         False,
@@ -1547,7 +1552,7 @@ def patterns(
         + ", ".join(CATEGORIES["earnings"]),
     ),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
+    pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
     pivot_basis: str = typer.Option(
         "last", help="VCP pivot: final leg high (last) or consolidation high (range)."
     ),
@@ -1567,9 +1572,13 @@ def patterns(
 ) -> None:
     """Scan one symbol and read each result under data.patterns[NAME].
 
-    Swing confirmation uses --pivot-width sessions on each side. VCP, relative
+    Swing confirmation uses --pivot-width bars on each side. VCP, relative
     strength and PEAD use --benchmark. Use --category earnings with
     --earnings-session to include the EPS and drift screens.
+
+    Weekly scans count --within and lookbacks in weeks. Use the final trading
+    date of a completed week for a dated --anchor. Try
+    ofclient patterns NVDA --timeframe weekly --category base --within 4
 
     Growth scans include three-weeks-tight (completed NYSE weeks only).
     Channel breakouts use boundaries confirmed before the latest session.
@@ -1592,6 +1601,7 @@ def patterns(
         category=category,
         matched_only=matched_only,
         within=within,
+        timeframe=timeframe,
         earnings_session=earnings_session,
         level=level,
         anchor=anchor,

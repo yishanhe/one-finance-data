@@ -109,15 +109,14 @@ def _failure(bars: list[PriceBar]) -> dict[str, Any]:
     )
 
 
-def _scan(bars: list[PriceBar], name: str, width: int) -> dict[str, Any]:
+def _scan(bars: list[PriceBar], name: str, width: int, weekly: bool) -> dict[str, Any]:
     required = _MINIMUM.get(name, 4 * width + 3)
     if len(bars) < required:
         return dict(state="insufficient_data", required_bars=required)
     if name == "three-weeks-tight":
-        weeks = completed_weeks(bars, 3)
-        if len(weeks) < 3:
+        ends = bars[-3:] if weekly else [w[-1] for w in reversed(completed_weeks(bars, 3))]
+        if len(ends) < 3:
             return dict(state="insufficient_data", required_weeks=3)
-        ends = [w[-1] for w in reversed(weeks)]
         moves = [change(b.close, a.close) for a, b in zip(ends, ends[1:], strict=False)]
         return _signal(
             all(abs(v) <= 1.5 for v in moves),
@@ -186,7 +185,11 @@ def _scan(bars: list[PriceBar], name: str, width: int) -> dict[str, Any]:
     )
 
 
-def scan_growth(bars: list[PriceBar], selected: list[str], width: int) -> dict[str, Any]:
+def scan_growth(
+    bars: list[PriceBar], selected: list[str], width: int, *, weekly: bool = False
+) -> dict[str, Any]:
     return {
-        name: _scan(bars, name, width) for name in selected if name in (*GROWTH, "volume-climax")
+        name: _scan(bars, name, width, weekly)
+        for name in selected
+        if name in (*GROWTH, "volume-climax")
     }

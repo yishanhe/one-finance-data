@@ -43,7 +43,9 @@ from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
+from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
 
+DAILY_ONLY = ("inside-day", *EARNINGS)
 PATTERN_NAMES = (
     "vcp",
     *BASE_RULES,
@@ -123,6 +125,7 @@ def analyze(
     category: str | None = None,
     matched_only: bool = False,
     within: int = 1,
+    timeframe: str = "daily",
     earnings_session: str | None = None,
     level: float | None = None,
     anchor: str | None = None,
@@ -136,8 +139,11 @@ def analyze(
     first: int = 4,
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    if timeframe not in ("daily", "weekly"):
+        raise InvalidArgumentError("Choose --timeframe daily or weekly.")
+    weekly = timeframe == "weekly"
     if not 1 <= within <= 60:
-        raise InvalidArgumentError("--within must be between 1 and 60 completed sessions.")
+        raise InvalidArgumentError("--within must be between 1 and 60 completed bars.")
     selected = list(EARNINGS if category == "earnings" else PATTERN_NAMES)
     if level is not None and category in (None, "levels"):
         selected.append("level-hold")
@@ -155,6 +161,16 @@ def analyze(
             raise InvalidArgumentError("No selected patterns belong to this category.")
     if earnings_session is not None and include is None and category is None:
         selected.append("earnings-gap")
+    if weekly:
+        if (
+            earnings_session is not None
+            or category == "earnings"
+            or (include is not None and set(selected).intersection(DAILY_ONLY))
+        ):
+            raise InvalidArgumentError(
+                "Use daily bars for earnings and inside-day. Weekly scans support inside-week."
+            )
+        selected = [name for name in selected if name not in DAILY_ONLY]
     if level is None and "level-hold" in selected:
         raise InvalidArgumentError("level-hold requires --level.")
     if level is not None and (
@@ -207,11 +223,18 @@ def analyze(
     try:
         cutoff = date.fromisoformat(as_of) if as_of else None
         end = last_expected_session(cutoff or date.max)
-        start = end - timedelta(days=400)
-        earliest = end
-        for _ in range(within - 1):
-            earliest = last_expected_session(earliest - timedelta(days=1))
-        fetch_start = earliest - timedelta(days=400)
+        if weekly:
+            end = week_end(end)
+            monday = end - timedelta(days=end.weekday())
+            start = monday - timedelta(weeks=WEEK_COUNT - 1)
+            earliest = monday - timedelta(weeks=within - 1)
+            fetch_start = start - timedelta(weeks=within - 1)
+        else:
+            start = end - timedelta(days=400)
+            earliest = end
+            for _ in range(within - 1):
+                earliest = last_expected_session(earliest - timedelta(days=1))
+            fetch_start = earliest - timedelta(days=400)
     except (ValueError, OverflowError) as exc:
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
     if cutoff and cutoff > get_clock().now().astimezone(ZoneInfo("America/New_York")).date():
@@ -225,9 +248,13 @@ def analyze(
         )
 
     if isinstance(anchor_value, date) and (
-        not start <= anchor_value <= end or last_expected_session(anchor_value) != anchor_value
+        not start <= anchor_value <= end
+        or last_expected_session(anchor_value) != anchor_value
+        or (weekly and week_end(anchor_value) != anchor_value)
     ):
-        raise InvalidArgumentError("Choose a completed anchor session in the price window.")
+        raise InvalidArgumentError(
+            "Choose a completed bar date in the price window (week end for weekly scans)."
+        )
     if (
         reaction
         and report_day
@@ -246,7 +273,7 @@ def analyze(
         return series
 
     series = fetch(symbol)
-    bars = series.bars
+    bars = weekly_bars(series.bars, WEEK_COUNT + within - 1) if weekly else series.bars
     warnings = []
     if any(not b.volume for b in bars):
         warnings.append(
@@ -257,6 +284,8 @@ def analyze(
     if len({b.source for b in bars}) > 1:
         warnings.append("Mixed providers may report volume on different bases.")
     meta = dict(series.metadata)
+    if weekly:
+        meta["daily_bars_used"] = len(series.bars)
     oldest = min(b.fetched_at for b in bars)
     params: dict[str, Any]
     comparison = []
@@ -267,7 +296,9 @@ def analyze(
         benchmark = normalize_symbol(benchmark)
         try:
             ref = series if series.symbol == benchmark else fetch(benchmark)
-            comparison = ref.bars
+            comparison = bars if ref is series else ref.bars
+            if weekly and ref is not series:
+                comparison = weekly_bars(ref.bars, WEEK_COUNT + within - 1)
             oldest = min(oldest, min(b.fetched_at for b in comparison))
             meta["benchmark"] = dict(symbol=ref.symbol, **ref.metadata)
         except FinanceError as exc:
@@ -291,7 +322,7 @@ def analyze(
         )
         result = ftd(bars, gain_pct, first, last)
     else:
-        params = {}
+        params = {"timeframe": "weekly"} if weekly else {}
         reports: list[EarningsCalendarEntry] = []
         if needs_report and reaction is not None:
             params["report_date"] = report_day
@@ -344,7 +375,7 @@ def analyze(
             if command != "vcp":
                 params.update(include=selected, category=category, matched_only=matched_only)
                 if set(selected).intersection((*PULLBACKS, *TREND_EVENTS, *COMPRESSION)):
-                    detections.update(scan_continuation(bars, selected))
+                    detections.update(scan_continuation(bars, selected, weekly=weekly))
                 if set(selected).intersection(SWING_PATTERNS):
                     params["pivot_width"] = width
                     detections.update(scan_swings(bars, width, selected))
@@ -359,9 +390,9 @@ def analyze(
                 detections.update(scan_levels(bars, selected, width, level))
                 if "ascending-base" in selected:
                     params["pivot_width"] = width
-                detections.update(scan_growth(bars, selected, width))
+                detections.update(scan_growth(bars, selected, width, weekly=weekly))
                 detections.update(scan_candles(bars, selected))
-                detections.update(scan_momentum(bars, selected))
+                detections.update(scan_momentum(bars, selected, weekly=weekly))
                 for name in ("double-bottom", "double-top"):
                     if name in selected:
                         params["pivot_width"] = width
@@ -381,7 +412,9 @@ def analyze(
                         resolved_anchor: str | date = reaction
                     else:
                         resolved_anchor = anchor_value
-                    detections["anchored-vwap"] = anchored_vwap(bars, resolved_anchor)
+                    detections["anchored-vwap"] = anchored_vwap(
+                        bars, resolved_anchor, year_bars=52 if weekly else 252
+                    )
                 if reaction is not None:
                     params["earnings_session"] = reaction
                     detections.update(
@@ -399,15 +432,19 @@ def analyze(
         else:
             sessions = [bar.date for bar in bars if bar.date >= earliest]
             if len(sessions) != within:
-                raise InsufficientDataError("Not enough completed sessions for --within.")
+                raise InsufficientDataError("Not enough completed bars for --within.")
             params["within"] = within
             meta["window_start"] = sessions[0]
             matches: dict[str, dict[str, Any]] = {}
             dates: dict[str, list[date]] = {name: [] for name in selected}
             unavailable: dict[str, list[date]] = {}
             for day in sessions:
-                # Reproduce the 400-calendar-day input of a standalone --as-of scan.
-                since = day - timedelta(days=400)
+                # Keep the same history as a standalone --as-of scan.
+                since = day - (
+                    timedelta(weeks=WEEK_COUNT - 1, days=day.weekday())
+                    if weekly
+                    else timedelta(days=400)
+                )
                 detections = scan_at(
                     [b for b in bars if since <= b.date <= day],
                     [b for b in comparison if since <= b.date <= day],

@@ -169,13 +169,15 @@ def _volume_move(bars: list[PriceBar], name: str) -> dict[str, Any]:
     )
 
 
-def scan_momentum(bars: list[PriceBar], selected: list[str]) -> dict[str, Any]:
+def scan_momentum(
+    bars: list[PriceBar], selected: list[str], *, weekly: bool = False
+) -> dict[str, Any]:
     results: dict[str, Any] = {}
     for name in selected:
         if name not in MOMENTUM and name not in REVERSALS:
             continue
         needed = {
-            "52-week-high": 253,
+            "52-week-high": 53 if weekly else 253,
             "pocket-pivot": 50,
             "bull-trap": 22,
             "bear-trap": 22,
@@ -184,7 +186,7 @@ def scan_momentum(bars: list[PriceBar], selected: list[str]) -> dict[str, Any]:
         if len(bars) < needed:
             results[name] = dict(state="insufficient_data", required_bars=needed)
         elif name == "52-week-high":
-            peak = max(bars[-253:-1], key=lambda b: b.high)
+            peak = max(bars[-needed:-1], key=lambda b: b.high)
             results[name] = _result(
                 bars[-1].close > peak.high,
                 prior_high=peak.high,

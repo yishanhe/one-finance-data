@@ -13,12 +13,14 @@ RELATIVE = ("rs-lead", "rs-divergence", "rs-breakdown", "bearish-rs-divergence")
 EARNINGS = ("earnings-gap", "earnings-power-gap", "pead")
 
 
-def anchored_vwap(bars: list[PriceBar], anchor: str | date) -> dict[str, Any]:
+def anchored_vwap(
+    bars: list[PriceBar], anchor: str | date, *, year_bars: int = 252
+) -> dict[str, Any]:
     """Volume-weight daily typical prices from a fixed anchor through the cutoff."""
     if anchor in ("high", "low"):
-        if len(bars) < 252:
-            return dict(state="insufficient_data", required_bars=252)
-        year = bars[-252:]
+        if len(bars) < year_bars:
+            return dict(state="insufficient_data", required_bars=year_bars)
+        year = bars[-year_bars:]
         point = (
             max(year, key=lambda b: b.high) if anchor == "high" else min(year, key=lambda b: b.low)
         )

@@ -70,6 +70,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns NVDA",
+        "ofclient patterns NVDA --timeframe weekly --category base --within 4",
         "ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only",
         "ofclient patterns NVDA --category compression --matched-only",
         "ofclient patterns NVDA --category momentum --matched-only",
@@ -120,6 +121,7 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
+    ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly"]},
     ("patterns", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("vcp", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("price", "--range"): {
@@ -189,7 +191,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if name == "patterns":
-        from onefinance.cli._technicals import CATEGORIES, PATTERN_NAMES
+        from onefinance.cli._technicals import CATEGORIES, DAILY_ONLY, PATTERN_NAMES
         from onefinance.indicators.events import EARNINGS
 
         for argument in capability["arguments"]:
@@ -199,6 +201,12 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 argument.update(type="enum", allowed=list(CATEGORIES))
         capability["patterns"] = {
             "default": list(PATTERN_NAMES),
+            "weekly": {
+                "default": [n for n in PATTERN_NAMES if n not in DAILY_ONLY],
+                "excluded": list(DAILY_ONLY),
+                "within_unit": "completed NYSE weeks",
+                "metadata": ["daily_bars_used"],
+            },
             "categories": {key: list(names) for key, names in CATEGORIES.items()},
             "optional": {name: {"requires": "--earnings-session"} for name in EARNINGS}
             | {"level-hold": {"requires": "--level"}},

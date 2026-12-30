@@ -404,7 +404,7 @@ These four CLI commands take one symbol per call. In a source checkout, use
 `uv run ofclient` for the examples here. The published 0.6.0 release supports
 `structure`, `ftd` and `vcp`. The combined scan and `--pivot-basis` are newer.
 
-Each scan uses daily OHLCV from 400 calendar days before the selected
+By default, each scan uses daily OHLCV from 400 calendar days before the selected
 completed NYSE session through that session. `--as-of` sets the inclusive cutoff
 (default today in US/Eastern). Weekends and holidays roll back to the previous
 close. Future dates return `INVALID_ARGUMENT`. Each command returns the
@@ -556,6 +556,39 @@ of `ofclient capabilities`.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
 
+#### Weekly scans
+
+```bash
+ofclient patterns NVDA --timeframe weekly --category base --within 4
+ofclient patterns AAPL --timeframe weekly --include inside-week,three-weeks-tight,52-week-high
+ofclient patterns SPY --timeframe weekly --level 600 --include level-hold --as-of 2026-04-02
+```
+
+Only `patterns` accepts `--timeframe daily|weekly`. Daily is the default.
+Weekly mode runs 78 detectors by default. Use `inside-week` in place of
+`inside-day`. Earnings scans and earnings anchors require daily bars.
+Explicitly requesting a daily-only detector on weekly data returns
+`INVALID_ARGUMENT`. The optional `level-hold` works in either mode.
+
+- The cutoff is the last session of the most recent complete NYSE week.
+  A Wednesday cutoff normally rolls back to the previous Friday. A Thursday
+  before a Friday market holiday counts as a week end. Use that final trading
+  date for an explicit `--anchor`.
+- Weekly bars use the first open, highest high, lowest low, last close and
+  summed volume. One unavailable volume makes the weekly volume unknown.
+  Price validation and gap checks run on the underlying daily history.
+- Each scan uses up to 260 full weeks. The same aggregation applies to the
+  benchmark. `data.params.timeframe` is `weekly`, `data.bars_used` counts
+  weekly bars across the replay and `metadata.daily_bars_used` counts the
+  underlying daily bars. Match dates use the final session of each week.
+- Read bar counts in the rules below, including `--pivot-width`, moving
+  averages and fields named `sessions`, as weeks. Fixed numeric windows
+  retain their values, so VCP's `high_252` and the RS lead comparison use
+  252 weeks. The `52-week-high` detector uses the preceding 52 weeks.
+  High/low VWAP anchors use the latest 52 weeks including the cutoff.
+  Weekly VWAP uses weekly typical prices. Daily thresholds carry over
+  unchanged and have not been calibrated separately on weekly data.
+
 #### Recent matches
 
 ```bash
@@ -563,7 +596,7 @@ ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
 ofclient patterns AAPL --category growth --within 5 --as-of 2026-09-21
 ```
 
-`--within N` scans 1–60 completed NYSE sessions ending at the inclusive
+`--within N` scans 1–60 completed bars (daily sessions or weeks) ending at the inclusive
 `--as-of` cutoff. The default of 1 preserves the single-session output.
 For larger windows, `--matched-only` keeps any detector that matched at
 least once. Each detector reports the following fields.
@@ -576,8 +609,8 @@ least once. Each detector reports the following fields.
 | `current_state` | State on the cutoff session, even if the previous match has since failed. |
 
 A match date records when a scan qualified. Check the detector's event
-dates for when a breakout or other underlying event began. Each session
-uses its own trailing 400-calendar-day history. The CLI fetches the combined
+dates for when a breakout or other underlying event began. Each cutoff
+uses its own trailing 400-calendar-day or 260-week history. The CLI fetches the combined
 window once per symbol and reuses benchmark and earnings data.
 `data.bars_used` counts the combined symbol history. `metadata.window_start`
 is the first scanned session. `metadata.unavailable_sessions` lists dates
@@ -879,7 +912,8 @@ envelope version. Each command declares its default JSON `data_shape` and
 `fields`. For model-backed results, `nullable_fields` lists values that may
 be null. Check `by_statement`, `with_expiration` and `batch` for variants.
 The `patterns` command entry includes `patterns.default` for daily detector names, `patterns.optional` for detectors requiring extra inputs and `patterns.within`
-for the replay limits and output fields.
+for the replay limits and output fields. See `patterns.weekly` for the weekly
+defaults and exclusions.
 
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes

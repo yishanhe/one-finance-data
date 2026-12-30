@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock, patch
@@ -8,6 +9,7 @@ from typer.testing import CliRunner
 from onefinance.cli.app import app
 from onefinance.core.models import PriceBar
 from onefinance.core.series import build_price_series
+from onefinance.indicators.bases import BASE_RULES, scan_base
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import pivots, structure
 
@@ -73,7 +75,6 @@ def test_vcp_contraction_then_breakout() -> None:
 
 
 def test_cli_as_of_and_gap_quality() -> None:
-    import json
 
     rows = bars([100, 101, 102, 103])
     client = Mock()
@@ -118,3 +119,157 @@ def test_excess_return_uses_matched_endpoints() -> None:
     assert rs["excess_return_pp"]["63"] == pytest.approx(10)
     assert rs["ratio_change_pct"]["63"] == pytest.approx(100 * (1.2 / 1.1 - 1))
     assert structure(rows, ref[1:], 3)["relative_strength"]["excess_return_pp"]["63"] is None
+
+
+def test_range_pivot_and_leg_volume() -> None:
+    rows = bars([89] * 21 + [100, 80, 99, 89, 97, 93, 98, 102])
+    rows = [b.model_copy(update={"volume": 1000 - i}) for i, b in enumerate(rows)]
+    assert vcp(rows[:-1], 1, 3, 10)["state"] == "broken_out"
+    setup = vcp(rows[:-1], 1, 3, 10, "range")
+    assert setup["state"] == "contracting"
+    assert setup["range_high"] == 100.1
+    assert setup["declining_leg_volume"] is True
+    assert setup["contractions"][-1]["volume_below_prior_20_min"] is True
+    event = vcp(rows, 1, 3, 10, "range")["breakout"]
+    assert event["date"] == rows[-1].date
+    assert event["next_close"] is None
+
+
+def test_distribution_inclusive_age_and_permanent_recovery() -> None:
+    rows = bars([101, 100] + [100] * 25)
+    pressure = ftd(rows, 1.25, 4, 10)["distribution_pressure"]
+    assert pressure["d25_count"] == 1 and pressure["d15_count"] == 0
+    rows[2] = rows[2].model_copy(update={"close": 105})
+    rows[3] = rows[3].model_copy(update={"volume": 95})
+    pressure = ftd(rows, 1.25, 4, 10)["distribution_pressure"]
+    assert pressure["d25_count"] == 0
+    assert pressure["events"][0]["recovered_on"] == rows[2].date
+    assert ftd(rows[:-1], 1.25, 4, 10)["distribution_pressure"]["d25_count"] is None
+
+
+def test_price_and_volume_patterns() -> None:
+    rows = bars([100] * 55 + [99, 102])
+    rows[-2] = rows[-2].model_copy(update={"open": 100, "high": 100})
+    rows[-1] = rows[-1].model_copy(update={"open": 98, "low": 97})
+    result = structure(rows, [], 3)
+    assert result["pocket_pivot_volume"]["passed"] is True
+    assert result["prior_channels"]["20"]["undercut_reclaimed"]
+    assert result["recent_patterns"]["body_engulfing"][-1]["direction"] == "bullish"
+    assert result["recent_patterns"]["channel_breaks"][-1]["level"] == 100.1
+    assert result["trend"]["ema21"] > 100
+    assert structure(rows[:20], [], 3)["pocket_pivot_volume"]["passed"] is None
+
+
+@pytest.mark.parametrize(
+    ("name", "closes"),
+    [
+        ("flat-base", [100, 99] * 12 + [100]),
+        ("bull-flag", [80, 100, 99, 98, 97, 98]),
+        ("high-tight-flag", [50 + i * 2.5 for i in range(21)] + [95, 90, 88, 93]),
+    ],
+)
+def test_consolidation_and_prior_pivot(name: str, closes: list[float]) -> None:
+    rule = BASE_RULES[name]
+    setup = scan_base(bars(closes), rule)
+    assert setup["state"] == "consolidating"
+    assert scan_base(bars(closes[:-1]), rule)["state"] == "insufficient_data"
+    breakout = scan_base(bars([*closes, 105]), rule)
+    assert breakout["state"] == "broken_out"
+    assert breakout["pivot_price"] == setup["pivot_price"]
+    assert breakout["end"] < breakout["event"]["date"]
+    assert scan_base(bars([*closes, 75]), rule)["state"] == "invalidated"
+
+
+def test_flag_requires_advance_and_limits_retracement() -> None:
+    assert (
+        scan_base(bars([81, 100, 98, 97, 96, 95]), BASE_RULES["bull-flag"])["state"] == "no_pattern"
+    )
+    assert (
+        scan_base(bars([80, 100, 98, 89, 96, 95]), BASE_RULES["bull-flag"])["state"] == "no_pattern"
+    )
+    assert (
+        scan_base(bars([51] * 20 + [100, 99, 96, 94, 93]), BASE_RULES["high-tight-flag"])["state"]
+        == "no_pattern"
+    )
+
+
+def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
+    rows = bars([100, 101, 102, 103])
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = ["patterns", "SPY", "--as-of", "2024-01-05", "--benchmark", "QQQ"]
+        runner = CliRunner()
+        error = runner.invoke(app, [*args, "--include", "vcp,other"])
+        assert json.loads(error.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()
+        selected = runner.invoke(app, [*args, "--include", "flat-base,bull-flag"])
+        assert list(json.loads(selected.stdout)["data"]["patterns"]) == ["flat-base", "bull-flag"]
+        assert client.get_price_series.call_count == 1
+        all_patterns = runner.invoke(app, [*args, "--pivot-width", "1"])
+        results = json.loads(all_patterns.stdout)["data"]["patterns"]
+        assert set(results) == {
+            "vcp",
+            *BASE_RULES,
+            "breakout",
+            "undercut-rally",
+            "double-bottom",
+            "cup-with-handle",
+        }
+        assert results["flat-base"]["state"] == "insufficient_data"
+        assert results["vcp"]["state"] == "no_pattern"
+        assert client.get_price_series.call_count == 3
+
+
+def test_breakout_retest_and_failure() -> None:
+    from onefinance.indicators.formations import breakout, undercut_rally
+
+    rows = bars([100] * 20 + [102, 104, 100.15, 99])
+    assert breakout(rows[:21])["state"] == "broken_out"
+    assert breakout(rows[:23])["state"] == "retested"
+    result = breakout(rows)
+    assert result["pivot_price"] == 100.1
+    assert result["state"] == "failed_breakout"
+    assert result["failure"]["date"] == rows[-1].date
+    rows = bars([100] * 20 + [98, 101, 99])
+    assert undercut_rally(rows[:21])["state"] == "undercut"
+    assert undercut_rally(rows[:22])["state"] == "reclaimed"
+    assert undercut_rally(rows)["state"] == "invalidated"
+
+
+def test_bottom_needs_confirmed_second_low_and_neckline() -> None:
+    from onefinance.indicators.formations import double_bottom
+
+    rows = bars([95, 90, 93, 96, 99, 102, 100, 98, 96, 94, 92, 89, 92, 104])
+    assert double_bottom(rows[:-2], 1)["state"] == "insufficient_data"
+    assert double_bottom(rows[:-1], 1)["state"] == "forming"
+    result = double_bottom(rows, 1)
+    assert result["state"] == "broken_out"
+    assert result["confirmed_on"] == rows[-2].date
+    assert result["pivot_price"] == 102.1
+
+
+def test_cup_needs_broad_bottom_and_shallow_handle() -> None:
+    from onefinance.indicators.formations import cup_handle
+
+    bowl = [100 - i * 2 for i in range(10)] + [80] * 10 + [82 + i * 2 for i in range(10)]
+    rows = bars([97, *bowl, 99, 97, 96, 97, 98, 102])
+    assert cup_handle(rows[:-2], 1)["state"] == "insufficient_data"
+    assert cup_handle(rows[:-1], 1)["state"] == "forming"
+    assert cup_handle(rows, 1)["state"] == "broken_out"
+    assert cup_handle(bars([97, *bowl, 99, 92, 96, 97, 98, 102]), 1)["state"] == "no_pattern"
+
+
+def test_earnings_drift_stops_at_cutoff() -> None:
+    from onefinance.indicators.formations import earnings_gap
+
+    rows = bars([100, 110, 121])
+    result = earnings_gap(rows, rows[1].date)
+    assert result["gap_pct"] == 10
+    assert result["forward_returns_pct"]["1"] == 10
+    assert result["forward_returns_pct"]["5"] is None
+    assert earnings_gap(rows[:2], rows[1].date)["forward_returns_pct"]["1"] is None
+    error = CliRunner().invoke(app, ["patterns", "NVDA", "--include", "earnings-gap"])
+    assert json.loads(error.stdout)["error"]["code"] == "INVALID_ARGUMENT"

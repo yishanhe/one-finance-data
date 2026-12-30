@@ -16,6 +16,7 @@ from typer.core import TyperGroup
 _FRESHNESS: dict[str, str] = {
     "structure": "A",
     "ftd": "A",
+    "patterns": "A",
     "vcp": "A",
     "price": "A",
     "financials": "A",
@@ -67,6 +68,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "structure": ["ofclient structure AAPL"],
     "ftd": ["ofclient ftd SPY"],
+    "patterns": ["ofclient patterns NVDA", "ofclient patterns NVDA --include vcp,flat-base"],
     "vcp": ["ofclient vcp NVDA"],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
@@ -81,6 +83,8 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
+    ("patterns", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
+    ("vcp", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("price", "--range"): {
         "type": "enum",
         "allowed": ["1d", "5d", "1m", "3m", "6m", "1y", "2y", "5y"],
@@ -339,21 +343,24 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "patterns": technical_fields + "patterns",
         "vcp": technical_fields
         + (
             "state contractions pivot_price from_pivot_pct "
-            "tightness_pct volume_5_to_prior_50 trend trend_checks relative_strength"
+            "tightness_pct volume_5_to_prior_50 trend trend_checks relative_strength "
+            "range_high declining_leg_volume pocket_pivot_volume breakout"
         ),
         "ftd": technical_fields
         + (
             "state rally_day rally_start rally_low events "
-            "distribution_days_25 stalling_candidates_25"
+            "distribution_days_25 stalling_candidates_25 distribution_pressure"
         ),
         "structure": technical_fields
         + (
             "trend adr20_pct up_down_volume_50 volume_5_to_prior_50 "
             "relative_strength pivots open_gaps session atr14_pct tightness_pct "
-            "prior_channels volume_to_prior_mean"
+            "prior_channels volume_to_prior_mean recent_patterns "
+            "avg_dollar_volume_20 pocket_pivot_volume"
         ),
         "earnings-date": (
             "symbol report_date year quarter time_of_day date_is_estimate "
@@ -385,6 +392,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "providers budget",
             "structure",
             "ftd",
+            "patterns",
             "vcp",
         },
     }

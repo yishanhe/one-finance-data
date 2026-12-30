@@ -1,0 +1,126 @@
+"""Trailing daily consolidations. All windows count completed sessions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from onefinance.core.models import PriceBar
+from onefinance.indicators.structure import change, volume_ratio
+
+
+@dataclass(frozen=True)
+class BaseRule:
+    min_sessions: int
+    max_sessions: int
+    max_depth_pct: float | None
+    min_pole_sessions: int = 0
+    max_pole_sessions: int = 0
+    min_gain_pct: float = 0
+    max_retracement_pct: float | None = None
+
+
+BASE_RULES = {
+    "flat-base": BaseRule(25, 50, 15),
+    "bull-flag": BaseRule(5, 25, None, 1, 20, 25, 50),
+    "high-tight-flag": BaseRule(5, 20, 25, 20, 40, 100),
+}
+
+
+def _pole(bars: list[PriceBar], peak: int, rule: BaseRule) -> dict[str, Any] | None:
+    """Anchor a flag at a closing high and measure the advance to it."""
+    start = max(0, peak - rule.max_pole_sessions)
+    end = peak - rule.min_pole_sessions
+    if end < start:
+        return None
+    base = min(range(start, end + 1), key=lambda i: bars[i].close)
+    top = bars[peak]
+    if any(b.close > top.close for b in bars[base:peak]):
+        return None
+    gain = change(top.close, bars[base].close)
+    if gain < rule.min_gain_pct:
+        return None
+    return dict(
+        start=bars[base].date,
+        end=top.date,
+        start_close=bars[base].close,
+        end_close=top.close,
+        gain_pct=gain,
+        sessions=peak - base,
+    )
+
+
+def _setup(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any] | None:
+    # Prefer the longest valid trailing range so short subranges don't
+    # repeatedly replace an established pivot.
+    for length in range(min(rule.max_sessions, len(bars)), rule.min_sessions - 1, -1):
+        window = bars[-length:]
+        high = max(b.high for b in window)
+        low = min(b.low for b in window)
+        depth = -change(low, high)
+        if rule.max_depth_pct is not None and depth > rule.max_depth_pct:
+            continue
+        pole = None
+        retracement = None
+        if rule.min_pole_sessions:
+            peak = len(bars) - length
+            if any(b.close > window[0].close for b in window[1:]):
+                continue
+            pole = _pole(bars, peak, rule)
+            if pole is None:
+                continue
+            retracement = (
+                100
+                * (pole["end_close"] - min(b.low for b in window[1:]))
+                / (pole["end_close"] - pole["start_close"])
+            )
+            if rule.max_retracement_pct is not None and retracement > rule.max_retracement_pct:
+                continue
+        half = length // 2
+        if pole is None:
+            early, late = window[:half], window[-half:]
+            # Require overlap in both directions to exclude one-way moves.
+            if (
+                high == low
+                or min(b.low for b in late) > max(b.high for b in early)
+                or max(b.high for b in late) < min(b.low for b in early)
+            ):
+                continue
+        return dict(
+            start=window[0].date,
+            end=window[-1].date,
+            sessions=length,
+            pivot_price=high,
+            low=low,
+            depth_pct=depth,
+            pole=pole,
+            retracement_pct=retracement,
+            late_to_early_volume=volume_ratio(window[-half:], window[:half]),
+        )
+    return None
+
+
+def scan_base(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any]:
+    """Test today's close against yesterday's setup before extending the range."""
+    required = rule.min_sessions + rule.min_pole_sessions
+    if len(bars) < required:
+        return dict(state="insufficient_data", required_bars=required)
+    prior = _setup(bars[:-1], rule)
+    latest = bars[-1]
+    if prior and not prior["low"] <= latest.close <= prior["pivot_price"]:
+        up = latest.close > prior["pivot_price"]
+        return dict(
+            **prior,
+            state="broken_out" if up else "invalidated",
+            event=dict(
+                date=latest.date,
+                close=latest.close,
+                volume_to_prior_20=volume_ratio([latest], bars[-21:-1])
+                if len(bars) >= 21
+                else None,
+            ),
+        )
+    current = _setup(bars, rule)
+    if current is None:
+        return dict(state="no_pattern")
+    return dict(**current, state="consolidating", event=None)

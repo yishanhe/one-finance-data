@@ -23,7 +23,7 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
-from onefinance.cli._technicals import analyze
+from onefinance.cli._technicals import PATTERN_NAMES, analyze
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -1453,6 +1453,9 @@ def vcp(
     symbol: str = typer.Argument(...),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
     pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    pivot_basis: str = typer.Option(
+        "last", help="Pivot level: last swing high or range high (last, range)."
+    ),
     min_contractions: int = typer.Option(2, help="Minimum successive contracting legs."),
     max_final_depth_pct: float = typer.Option(
         10.0, help="Maximum final pullback depth in percent."
@@ -1476,9 +1479,55 @@ def vcp(
         width=pivot_width,
         benchmark=benchmark,
         minimum=min_contractions,
+        pivot_basis=pivot_basis,
         max_depth=max_final_depth_pct,
     )
     _emit(make_envelope("vcp", data, meta), fmt)
+
+
+@app.command()
+def patterns(
+    symbol: str = typer.Argument(...),
+    earnings_session: str | None = typer.Option(
+        None, help="First session reacting to earnings (YYYY-MM-DD). Enables earnings-gap."
+    ),
+    include: str | None = typer.Option(
+        None, help="Comma-separated selection. Defaults to all: " + ", ".join(PATTERN_NAMES)
+    ),
+    benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    pivot_basis: str = typer.Option(
+        "last", help="Pivot level: last swing high or range high (last, range)."
+    ),
+    min_contractions: int = typer.Option(2, help="Minimum successive contracting legs."),
+    max_final_depth_pct: float = typer.Option(
+        10.0, help="Maximum final pullback depth in percent."
+    ),
+    as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Scan a shared daily price history for selected patterns."""
+    data, meta = analyze(
+        _make_client(config),
+        "patterns",
+        symbol,
+        as_of,
+        provider,
+        no_cache,
+        include=include,
+        earnings_session=earnings_session,
+        width=pivot_width,
+        benchmark=benchmark,
+        minimum=min_contractions,
+        pivot_basis=pivot_basis,
+        max_depth=max_final_depth_pct,
+    )
+    _emit(make_envelope("patterns", data, meta), fmt)
 
 
 @app.command()

@@ -1,0 +1,198 @@
+"""Daily price formations with evidence available at the requested close."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from onefinance.core.models import PriceBar
+from onefinance.indicators.structure import change, pivots, volume_ratio
+
+
+def _event(bars: list[PriceBar], i: int) -> dict[str, Any]:
+    bar = bars[i]
+    return dict(
+        date=bar.date,
+        close=bar.close,
+        volume_to_prior_20=volume_ratio([bar], bars[i - 20 : i]) if i >= 20 else None,
+    )
+
+
+def breakout(bars: list[PriceBar]) -> dict[str, Any]:
+    """Keep the original 20-session resistance fixed during a breakout run."""
+    if len(bars) < 21:
+        return dict(state="insufficient_data", required_bars=21)
+    result: dict[str, Any] = dict(state="no_pattern")
+    level = None
+    expires = -1
+    for i in range(20, len(bars)):
+        b = bars[i]
+        if i == expires:
+            level = None
+            result = dict(state="no_pattern")
+        if level is None:
+            prior = max(p.high for p in bars[i - 20 : i])
+            if b.close > prior:
+                expires = i + 21
+                level = prior
+                result = dict(
+                    state="broken_out",
+                    pivot_price=level,
+                    breakout=_event(bars, i),
+                    retest=None,
+                    failure=None,
+                )
+        elif b.close < level:
+            result.update(state="failed_breakout", failure=_event(bars, i))
+            level = None
+        elif b.low <= level and result["retest"] is None:
+            result.update(state="retested", retest=_event(bars, i))
+    return result
+
+
+def undercut_rally(bars: list[PriceBar]) -> dict[str, Any]:
+    """Most recent breach of a prior 20-session low, with five bars to reclaim."""
+    if len(bars) < 21:
+        return dict(state="insufficient_data", required_bars=21)
+    for i in range(len(bars) - 1, max(19, len(bars) - 6), -1):
+        support = min(bars[i - 20 : i], key=lambda b: b.low)
+        if bars[i].low >= support.low:
+            continue
+        reclaimed = next((j for j in range(i, len(bars)) if bars[j].close > support.low), None)
+        failed = None
+        if reclaimed is not None:
+            failed = next(
+                (j for j in range(reclaimed + 1, len(bars)) if bars[j].close < support.low), None
+            )
+        return dict(
+            state="invalidated" if failed else "reclaimed" if reclaimed else "undercut",
+            support_date=support.date,
+            support=support.low,
+            undercut_date=bars[i].date,
+            low=bars[i].low,
+            reclaim=_event(bars, reclaimed) if reclaimed else None,
+            invalidated_on=bars[failed].date if failed else None,
+        )
+    return dict(state="no_pattern")
+
+
+def _neckline(bars: list[PriceBar], confirmed: int, pivot: float, floor: float) -> dict[str, Any]:
+    result: dict[str, Any] = dict(
+        state="forming",
+        confirmed_on=bars[confirmed].date,
+        pivot_price=pivot,
+        low=floor,
+        breakout=None,
+        invalidated_on=None,
+    )
+    for j in range(confirmed, len(bars)):
+        if bars[j].close < floor:
+            result.update(state="invalidated", invalidated_on=bars[j].date)
+            break
+        if bars[j].close > pivot and result["breakout"] is None:
+            result.update(state="broken_out", breakout=_event(bars, j))
+    return result
+
+
+def double_bottom(bars: list[PriceBar], width: int) -> dict[str, Any]:
+    required = 2 * width + 11
+    if len(bars) < required:
+        return dict(state="insufficient_data", required_bars=required)
+    lows = [p for p in pivots(bars, width) if p.kind == "low"]
+    for second in reversed(lows):
+        if len(bars) - 1 - second.index - width > 20:
+            break
+        for first in reversed(lows):
+            gap = second.index - first.index
+            if gap > 65:
+                break
+            if gap < 10 or abs(change(second.price, first.price)) > 5:
+                continue
+            middle = bars[first.index + 1 : second.index]
+            if min(b.low for b in middle) < min(first.price, second.price):
+                continue
+            neck = max(middle, key=lambda b: b.high)
+            if change(neck.high, max(first.price, second.price)) < 10:
+                continue
+            return dict(
+                **_neckline(bars, second.index + width, neck.high, min(first.price, second.price)),
+                first_low=first.price,
+                first_date=first.date,
+                second_low=second.price,
+                second_date=second.date,
+                neckline_date=neck.date,
+            )
+    return dict(state="no_pattern")
+
+
+def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
+    """Require a recovery on both sides of a broad trough and a shallow handle."""
+    required = width + max(29, width + 1) + max(width, 5) + 1
+    if len(bars) < required:
+        return dict(state="insufficient_data", required_bars=required)
+    highs = [p for p in pivots(bars, width) if p.kind == "high"]
+    for rim in reversed(highs):
+        age = len(bars) - 1 - rim.index
+        if age > max(5, width) + 20:
+            break
+        if age < 5:
+            continue
+        for left in reversed(highs):
+            span = rim.index - left.index
+            if span < 29 or abs(change(rim.price, left.price)) > 5:
+                continue
+            bowl = bars[left.index : rim.index + 1]
+            bottom = min(bowl, key=lambda b: b.low)
+            depth = -change(bottom.low, left.price)
+            if not 12 <= depth <= 35 or max(b.high for b in bowl) > max(left.price, rim.price):
+                continue
+            trough = [
+                i
+                for i, b in enumerate(bowl)
+                if b.low <= bottom.low + (left.price - bottom.low) * 0.2
+            ]
+            if trough[-1] - trough[0] < 5 or not 0.25 <= bowl.index(bottom) / span <= 0.75:
+                continue
+            confirmed = rim.index + max(width, 5)
+            handle = bars[rim.index + 1 : confirmed + 1]
+            floor = min(b.low for b in handle)
+            pullback = -change(floor, rim.price)
+            if not 0 < pullback <= min(12, depth / 3) or any(
+                b.close > rim.price for b in handle[:-1]
+            ):
+                continue
+            return dict(
+                **_neckline(bars, confirmed, rim.price, floor),
+                left_date=left.date,
+                left_high=left.price,
+                bottom_date=bottom.date,
+                bottom=bottom.low,
+                rim_date=rim.date,
+                cup_depth_pct=depth,
+                handle_depth_pct=pullback,
+            )
+    return dict(state="no_pattern")
+
+
+def earnings_gap(bars: list[PriceBar], session: date) -> dict[str, Any]:
+    i = next((j for j, b in enumerate(bars) if b.date == session), None)
+    if i is None or i == 0:
+        return dict(state="insufficient_data", reaction_session=session)
+    bar = bars[i]
+    gap = change(bar.open, bars[i - 1].close)
+    return dict(
+        state="gap_up" if gap > 0 else "gap_down" if gap < 0 else "flat",
+        reaction=_event(bars, i),
+        gap_pct=gap,
+        prior_close=bars[i - 1].close,
+        open=bar.open,
+        sessions_since=len(bars) - 1 - i,
+        drift_pct=change(bars[-1].close, bar.close),
+        forward_returns_pct={
+            str(n): change(bars[i + n].close, bar.close) if i + n < len(bars) else None
+            for n in (1, 5, 10, 20)
+        },
+    )
+
+
+DAILY_PATTERNS = ("breakout", "undercut-rally", "double-bottom", "cup-with-handle")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date, timedelta
 from math import isfinite
 from typing import Any
@@ -13,8 +14,19 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.series import PriceSeries
+from onefinance.indicators.bases import BASE_RULES, scan_base
+from onefinance.indicators.formations import (
+    DAILY_PATTERNS,
+    breakout,
+    cup_handle,
+    double_bottom,
+    earnings_gap,
+    undercut_rally,
+)
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
+
+PATTERN_NAMES = ("vcp", *BASE_RULES, *DAILY_PATTERNS)
 
 
 def _validated(series: PriceSeries, end: date) -> None:
@@ -46,14 +58,37 @@ def analyze(
     provider: str | None,
     no_cache: bool,
     *,
+    include: str | None = None,
+    earnings_session: str | None = None,
     benchmark: str = "SPY",
     width: int = 3,
     minimum: int = 2,
+    pivot_basis: str = "last",
     max_depth: float = 10,
     gain_pct: float = 1.25,
     first: int = 4,
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    selected = list(PATTERN_NAMES)
+    if include is not None:
+        selected = list(dict.fromkeys(name.strip().lower() for name in include.split(",")))
+        if not set(selected).issubset((*PATTERN_NAMES, "earnings-gap")):
+            raise InvalidArgumentError(
+                "Choose --include from " + ", ".join((*PATTERN_NAMES, "earnings-gap"))
+            )
+    if earnings_session is not None and include is None:
+        selected.append("earnings-gap")
+    if ("earnings-gap" in selected) != (earnings_session is not None):
+        raise InvalidArgumentError("Use earnings-gap together with --earnings-session YYYY-MM-DD.")
+    reaction = None
+    if earnings_session is not None:
+        try:
+            reaction = date.fromisoformat(earnings_session)
+        except ValueError as exc:
+            raise InvalidArgumentError("Use YYYY-MM-DD for --earnings-session.") from exc
+    wants_vcp = command == "vcp" or (command == "patterns" and "vcp" in selected)
+    if pivot_basis not in ("last", "range"):
+        raise InvalidArgumentError("--pivot-basis must be last or range.")
     if width < 1 or width > 30 or minimum < 2 or not (0 < max_depth <= 100):
         raise InvalidArgumentError(
             "Use pivot width 1–30, at least two contractions and depth in (0, 100]."
@@ -70,6 +105,13 @@ def analyze(
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
     if cutoff and cutoff > get_clock().now().astimezone(ZoneInfo("America/New_York")).date():
         raise InvalidArgumentError("--as-of cannot be in the future.")
+
+    if reaction is not None and (
+        reaction > end or reaction <= start or last_expected_session(reaction) != reaction
+    ):
+        raise InvalidArgumentError(
+            "Choose a completed earnings reaction session within the price window."
+        )
 
     def fetch(name: str) -> PriceSeries:
         name = normalize_symbol(name)
@@ -93,9 +135,9 @@ def analyze(
     meta = dict(series.metadata)
     oldest = min(b.fetched_at for b in bars)
     params: dict[str, Any]
-    if command in {"structure", "vcp"}:
+    comparison = []
+    if command == "structure" or wants_vcp:
         benchmark = normalize_symbol(benchmark)
-        comparison = []
         try:
             ref = series if series.symbol == benchmark else fetch(benchmark)
             comparison = ref.bars
@@ -122,17 +164,50 @@ def analyze(
         )
         result = ftd(bars, gain_pct, first, last)
     else:
-        if len(bars) < 2 * width + 1:
-            raise InsufficientDataError("VCP needs enough bars to confirm at least one swing.")
-        params = dict(
-            benchmark=benchmark,
-            pivot_width=width,
-            min_contractions=minimum,
-            max_final_depth_pct=max_depth,
-        )
-        result = vcp(bars, width, minimum, max_depth)
-        rs = relative_strength(bars, comparison)
-        result["relative_strength"] = {k: v for k, v in rs.items() if k != "line"}
+        detections: dict[str, Any] = {}
+        params = {}
+        if wants_vcp:
+            params.update(
+                benchmark=benchmark,
+                pivot_width=width,
+                min_contractions=minimum,
+                pivot_basis=pivot_basis,
+                max_final_depth_pct=max_depth,
+            )
+            if len(bars) < 2 * width + 1:
+                if command == "vcp":
+                    raise InsufficientDataError(
+                        "VCP needs enough bars to confirm at least one swing."
+                    )
+                detections["vcp"] = dict(state="insufficient_data", required_bars=2 * width + 1)
+            else:
+                evidence = vcp(bars, width, minimum, max_depth, pivot_basis)
+                rs = relative_strength(bars, comparison)
+                evidence["relative_strength"] = {k: v for k, v in rs.items() if k != "line"}
+                detections["vcp"] = evidence
+        if command == "vcp":
+            result = detections["vcp"]
+        else:
+            params["include"] = selected
+            if "breakout" in selected:
+                detections["breakout"] = breakout(bars)
+            if "undercut-rally" in selected:
+                detections["undercut-rally"] = undercut_rally(bars)
+            if "double-bottom" in selected:
+                params["pivot_width"] = width
+                detections["double-bottom"] = double_bottom(bars, width)
+            if "cup-with-handle" in selected:
+                params["pivot_width"] = width
+                detections["cup-with-handle"] = cup_handle(bars, width)
+            if reaction is not None:
+                params["earnings_session"] = reaction
+                detections["earnings-gap"] = earnings_gap(bars, reaction)
+            for name in selected:
+                if name in BASE_RULES:
+                    rule = BASE_RULES[name]
+                    params[name] = asdict(rule)
+                    detections[name] = scan_base(bars, rule)
+            result = dict(patterns={name: detections[name] for name in selected})
     result.update(
         symbol=series.symbol, as_of=end, bars_used=len(bars), params=params, warnings=warnings
     )

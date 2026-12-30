@@ -134,6 +134,7 @@ app = typer.Typer(
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for multiple detectors on one symbol.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
+      Try patterns NVDA --within 5 --matched-only for recent matches.
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -1516,6 +1517,9 @@ def patterns(
         None,
         help="Restrict --include or the default scan to one category: " + ", ".join(CATEGORIES),
     ),
+    within: int = typer.Option(
+        1, help="Latest match in the last 1–60 completed sessions, including --as-of."
+    ),
     matched_only: bool = typer.Option(
         False,
         "--matched-only",
@@ -1536,7 +1540,11 @@ def patterns(
         help="First session opening after the report (YYYY-MM-DD). Required for earnings scans.",
     ),
     include: str | None = typer.Option(
-        None, help="Comma-separated names. Default daily scans: " + ", ".join(PATTERN_NAMES)
+        None,
+        help="Comma-separated names. Default daily scans: "
+        + ", ".join(PATTERN_NAMES)
+        + ". Optional with --level: level-hold. With --earnings-session: "
+        + ", ".join(CATEGORIES["earnings"]),
     ),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
     pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
@@ -1566,7 +1574,12 @@ def patterns(
     Growth scans include three-weeks-tight (completed NYSE weeks only).
     Channel breakouts use boundaries confirmed before the latest session.
 
-    Example: ofclient patterns NVDA --category growth --matched-only
+    With --within greater than 1, state and evidence describe the latest
+    match, or the cutoff if none matched. Check matched_on, match_dates and
+    current_state. Ongoing setups can match on multiple dates. Check
+    metadata.unavailable_sessions for gaps in detector coverage.
+
+    Example: ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
     """
     data, meta = analyze(
         _make_client(config),
@@ -1578,6 +1591,7 @@ def patterns(
         include=include,
         category=category,
         matched_only=matched_only,
+        within=within,
         earnings_session=earnings_session,
         level=level,
         anchor=anchor,

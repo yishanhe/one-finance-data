@@ -311,6 +311,7 @@ ofclient structure AAPL --benchmark SPY
 ofclient ftd SPY
 ofclient vcp NVDA
 ofclient patterns NVDA --include breakout,triangle,rsi-divergence
+ofclient patterns NVDA --category reversal --within 5 --matched-only
 ofclient indicators AAPL                    # MA5-MA200, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
 ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
@@ -403,7 +404,7 @@ These four CLI commands take one symbol per call. In a source checkout, use
 `uv run ofclient` for the examples here. The published 0.6.0 release supports
 `structure`, `ftd` and `vcp`. The combined scan and `--pivot-basis` are newer.
 
-The commands request daily OHLCV from 400 calendar days before the last
+Each scan uses daily OHLCV from 400 calendar days before the selected
 completed NYSE session through that session. `--as-of` sets the inclusive cutoff
 (default today in US/Eastern). Weekends and holidays roll back to the previous
 close. Future dates return `INVALID_ARGUMENT`. Each command returns the
@@ -478,7 +479,7 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 77 detectors on one price history. Use comma-separated
+By default, `patterns` runs 79 detectors on one price history. Use comma-separated
 names in `--include` to select a subset. VCP, relative strength and PEAD share a
 benchmark (default SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
@@ -547,13 +548,41 @@ of `ofclient capabilities`.
 | `compression` | `nr4`, `nr7`, `inside-day`, `inside-week`, `bb-squeeze`, `ttm-squeeze`, `atr-contraction`, `volatility-expansion` |
 | `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle`, `bear-flag`, `rising-wedge`, `falling-wedge` |
 | `breakout` | `breakout`, `trendline-breakout` |
-| `reversal` | `undercut-rally`, `double-bottom`, `double-top`, `triple-top`, `triple-bottom`, `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
+| `reversal` | `undercut-rally`, `double-bottom`, `double-top`, `triple-top`, `triple-bottom`, `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`, `spring`, `upthrust`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
 
 `--matched-only` omits `no_pattern`, `insufficient_data`, `invalidated`,
 `mixed` and `flat`. It retains developing setups and detected events such as
 `failed_breakout`. An empty `data.patterns` object is a successful scan.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
+
+#### Recent matches
+
+```bash
+ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
+ofclient patterns AAPL --category growth --within 5 --as-of 2026-09-21
+```
+
+`--within N` scans 1–60 completed NYSE sessions ending at the inclusive
+`--as-of` cutoff. The default of 1 preserves the single-session output.
+For larger windows, `--matched-only` keeps any detector that matched at
+least once. Each detector reports the following fields.
+
+| Field | Meaning |
+|---|---|
+| `state` and evidence | Latest match in the window, or the cutoff result if none matched. |
+| `matched_on` | Latest matching session, or null. |
+| `match_dates` | All matching sessions, oldest first. An ongoing setup can appear on multiple dates. |
+| `current_state` | State on the cutoff session, even if the previous match has since failed. |
+
+A match date records when a scan qualified. Check the detector's event
+dates for when a breakout or other underlying event began. Each session
+uses its own trailing 400-calendar-day history. The CLI fetches the combined
+window once per symbol and reuses benchmark and earnings data.
+`data.bars_used` counts the combined symbol history. `metadata.window_start`
+is the first scanned session. `metadata.unavailable_sessions` lists dates
+with insufficient inputs per affected detector. A shorter trading history
+than the requested session count returns `INSUFFICIENT_DATA`.
 
 #### Growth setups
 
@@ -687,6 +716,12 @@ latest session with the prior 20-session mean unless specified otherwise.
   above the open in the upper quarter of the day's range and relative volume ≥1.5.
 - `breakaway-gap` requires the entire session above the prior 20-session
   high, prior range depth ≤15% and relative volume ≥1.5.
+- `spring` requires a low below the prior 20-session range and a close
+  strictly inside that range in the upper half of today's bar.
+  `upthrust` requires a high above the range and a close back inside in
+  the lower half. Both require two prior tests within 1% of the relevant
+  boundary at least three sessions apart. A bar breaching both sides is
+  excluded. Volume is evidence only. These rules do not assign Wyckoff phases.
 - `bull-trap` and `bear-trap` detect today's first close back across a
   prior 20-session boundary within three sessions of a close above resistance
   or below support, respectively. `failed-breakdown` permits five sessions
@@ -843,8 +878,8 @@ may reflect revisions since `--as-of`.
 envelope version. Each command declares its default JSON `data_shape` and
 `fields`. For model-backed results, `nullable_fields` lists values that may
 be null. Check `by_statement`, `with_expiration` and `batch` for variants.
-The `patterns` command entry includes `patterns.default` for daily detector names
-and `patterns.optional` for detectors requiring extra inputs.
+The `patterns` command entry includes `patterns.default` for daily detector names, `patterns.optional` for detectors requiring extra inputs and `patterns.within`
+for the replay limits and output fields.
 
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes

@@ -283,6 +283,8 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "breakaway-gap",
             "failed-breakdown",
             "exhaustion-hammer",
+            "spring",
+            "upthrust",
             "bull-trap",
             "bear-trap",
         }
@@ -820,3 +822,86 @@ def test_obv_divergence_and_relative_laggards() -> None:
     assert relative_signal(rows, ref, "bearish-rs-divergence")["state"] == "bearish"
     for name in ("rs-breakdown", "bearish-rs-divergence"):
         assert relative_signal(rows, ref[:-1], name)["state"] == "insufficient_data"
+
+
+@pytest.mark.parametrize("name", ["spring", "upthrust"])
+def test_range_reversal_requires_one_sided_sweep_and_repeat_tests(name: str) -> None:
+    from onefinance.indicators.momentum import scan_momentum
+
+    rows = bars([100, 110] * 10 + [105])
+    sweep = {"low": 98, "high": 106} if name == "spring" else {"low": 104, "high": 112}
+    rows[-1] = rows[-1].model_copy(update={**sweep, "volume": 0})
+    result = scan_momentum(rows, [name])[name]
+    assert result["state"] == "matched"
+    assert result["volume_to_prior_20"] is None
+    assert scan_momentum(rows[1:], [name])[name]["state"] == "insufficient_data"
+    single = bars(([105] * 19) + ([100] if name == "spring" else [110])) + [rows[-1]]
+    assert scan_momentum(single, [name])[name]["state"] == "no_pattern"
+    rows[-1] = rows[-1].model_copy(update={"low": 98, "high": 112})
+    assert scan_momentum(rows, [name])[name]["state"] == "no_pattern"
+
+
+def test_recent_matches_preserve_latest_evidence_and_current_state() -> None:
+    rows = bars([101, 102, 103, 100])
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    runner = CliRunner()
+    args = [
+        "patterns",
+        "SPY",
+        "--include",
+        "level-hold,rs-lead",
+        "--benchmark",
+        "QQQ",
+        "--as-of",
+        "2024-01-06",
+        "--level",
+        "100",
+        "--matched-only",
+    ]
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        for bad in ["0", "61"]:
+            res = runner.invoke(app, [*args, "--within", bad])
+            assert json.loads(res.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()
+        res = runner.invoke(app, [*args, "--within", "3"])
+        payload = json.loads(res.stdout)
+        assert client.get_price_series.call_count == 2
+        assert payload["metadata"]["window_start"] == "2024-01-03"
+        assert payload["metadata"]["unavailable_sessions"]["level-hold"] == ["2024-01-03"]
+        assert payload["metadata"]["insufficient_data"] == ["rs-lead"]
+        evidence = payload["data"]["patterns"]["level-hold"]
+        assert evidence["state"] == "above"
+        assert evidence["matched_on"] == "2024-01-04"
+        assert evidence["match_dates"] == ["2024-01-04"]
+        assert evidence["current_state"] == "no_pattern"
+        assert evidence["close"] == 103
+        assert json.loads(runner.invoke(app, args).stdout)["data"]["patterns"] == {}
+        short = runner.invoke(app, [*args, "--within", "5"])
+        assert json.loads(short.stdout)["error"]["code"] == "INSUFFICIENT_DATA"
+
+
+def test_pattern_documentation_matches_cli_manifest() -> None:
+    import re
+    from pathlib import Path
+
+    runner = CliRunner()
+    manifest = json.loads(runner.invoke(app, ["capabilities"]).stdout)
+    command = next(c for c in manifest["commands"] if c["name"] == "patterns")
+    patterns = command["patterns"]
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text()
+    table = readme.split("| Category | Detectors |")[1].split("\n\n")[0]
+    documented = {}
+    for line in table.splitlines():
+        names = re.findall(r"`([a-z0-9][a-z0-9-]*)`", line)
+        if names:
+            documented[names[0]] = set(names[1:])
+    assert documented == {k: set(v) for k, v in patterns["categories"].items()}
+    assert set().union(*documented.values()) == set(patterns["default"]) | set(patterns["optional"])
+    assert f"runs {len(patterns['default'])} detectors" in readme
+    help_text = runner.invoke(app, ["patterns", "--help"], terminal_width=200).stdout
+    assert "matched_on" in help_text and "current_state" in help_text
+    for key in patterns["within"]["fields"]:
+        assert key in readme and key in help_text

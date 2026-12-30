@@ -55,6 +55,10 @@ Python 3.12+ (3.14 in `.python-version`). CI runs `scripts/check.sh` on 3.12–3
 - Put one-off and experimental scripts in `scripts/`.
 - `README.md` is the user documentation, including the provider capability
   matrix. Update it when behavior, output fields or provider coverage change.
+- Keep CLI usage in sync with each change. Check the top-level and command
+  `--help`, `ofclient capabilities` (including examples and output fields),
+  and README examples. For new patterns, document the category, thresholds,
+  required inputs and result states in the same change.
 - `FEEDBACK.md` lists only open items. When you fix one, remove it. The user
   edits this file too, so do not discard uncommitted changes in it.
 

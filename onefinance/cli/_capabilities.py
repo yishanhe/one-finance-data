@@ -70,6 +70,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns NVDA",
+        "ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only",
         "ofclient patterns NVDA --category compression --matched-only",
         "ofclient patterns NVDA --category momentum --matched-only",
         "ofclient patterns NVDA --category levels --level 150",
@@ -192,6 +193,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         from onefinance.indicators.events import EARNINGS
 
         for argument in capability["arguments"]:
+            if argument["name"] == "--within":
+                argument.update(minimum=1, maximum=60)
             if argument["name"] == "--category":
                 argument.update(type="enum", allowed=list(CATEGORIES))
         capability["patterns"] = {
@@ -200,6 +203,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             "optional": {name: {"requires": "--earnings-session"} for name in EARNINGS}
             | {"level-hold": {"requires": "--level"}},
             "selection": "comma-separated --include",
+            "within": {
+                "min": 1,
+                "max": 60,
+                "default": 1,
+                "selection": "For N > 1, latest match or cutoff result when unmatched.",
+                "metadata": ["window_start", "unavailable_sessions"],
+                "fields": ["matched_on", "match_dates", "current_state"],
+            },
         }
     if name == "indicators":
         capability["indicators"] = _indicator_fields()

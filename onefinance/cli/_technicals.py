@@ -13,6 +13,7 @@ from onefinance.cache.manager import last_expected_session, uses_nyse_calendar
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.models import EarningsCalendarEntry, PriceBar
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.bases import BASE_RULES, scan_base
 from onefinance.indicators.candles import CANDLES, scan_candles
@@ -121,6 +122,7 @@ def analyze(
     include: str | None = None,
     category: str | None = None,
     matched_only: bool = False,
+    within: int = 1,
     earnings_session: str | None = None,
     level: float | None = None,
     anchor: str | None = None,
@@ -134,6 +136,8 @@ def analyze(
     first: int = 4,
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not 1 <= within <= 60:
+        raise InvalidArgumentError("--within must be between 1 and 60 completed sessions.")
     selected = list(EARNINGS if category == "earnings" else PATTERN_NAMES)
     if level is not None and category in (None, "levels"):
         selected.append("level-hold")
@@ -204,6 +208,10 @@ def analyze(
         cutoff = date.fromisoformat(as_of) if as_of else None
         end = last_expected_session(cutoff or date.max)
         start = end - timedelta(days=400)
+        earliest = end
+        for _ in range(within - 1):
+            earliest = last_expected_session(earliest - timedelta(days=1))
+        fetch_start = earliest - timedelta(days=400)
     except (ValueError, OverflowError) as exc:
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
     if cutoff and cutoff > get_clock().now().astimezone(ZoneInfo("America/New_York")).date():
@@ -231,7 +239,9 @@ def analyze(
         name = normalize_symbol(name)
         if not uses_nyse_calendar(name):
             raise InvalidArgumentError(f"{name} requires a different session calendar.")
-        series = client.get_price_series(name, start, end, provider=provider, no_cache=no_cache)
+        series = client.get_price_series(
+            name, fetch_start, end, provider=provider, no_cache=no_cache
+        )
         _validated(series, end)
         return series
 
@@ -281,104 +291,145 @@ def analyze(
         )
         result = ftd(bars, gain_pct, first, last)
     else:
-        detections: dict[str, Any] = {}
         params = {}
-        if wants_vcp:
-            params.update(
-                benchmark=benchmark,
-                pivot_width=width,
-                min_contractions=minimum,
-                pivot_basis=pivot_basis,
-                max_final_depth_pct=max_depth,
-            )
-            if len(bars) < 2 * width + 1:
-                if command == "vcp":
-                    raise InsufficientDataError(
-                        "VCP needs enough bars to confirm at least one swing."
+        reports: list[EarningsCalendarEntry] = []
+        if needs_report and reaction is not None:
+            params["report_date"] = report_day
+            previous = last_expected_session(reaction - timedelta(days=1))
+            try:
+                reports = client.get_earnings_calendar(
+                    report_day or previous,
+                    report_day or reaction,
+                    symbol=series.symbol,
+                    provider=provider,
+                    no_cache=no_cache,
+                )
+                if not reports and not provider:
+                    reports = client.get_earnings_calendar(
+                        report_day or previous,
+                        report_day or reaction,
+                        symbol=series.symbol,
+                        provider="yfinance",
+                        no_cache=True,
                     )
-                detections["vcp"] = dict(state="insufficient_data", required_bars=2 * width + 1)
-            else:
-                evidence = vcp(bars, width, minimum, max_depth, pivot_basis)
-                rs = relative_strength(bars, comparison)
-                evidence["relative_strength"] = {k: v for k, v in rs.items() if k != "line"}
-                detections["vcp"] = evidence
+            except FinanceError as exc:
+                meta["earnings_calendar_error"] = exc.to_dict()
+                warnings.append("Earnings calendar unavailable.")
+            if reports:
+                oldest = min(oldest, min(row.fetched_at for row in reports))
+            meta["earnings_sources"] = sorted({row.source for row in reports})
+
+        def scan_at(bars: list[PriceBar], comparison: list[PriceBar]) -> dict[str, Any]:
+            detections: dict[str, Any] = {}
+
+            if wants_vcp:
+                params.update(
+                    benchmark=benchmark,
+                    pivot_width=width,
+                    min_contractions=minimum,
+                    pivot_basis=pivot_basis,
+                    max_final_depth_pct=max_depth,
+                )
+                if len(bars) < 2 * width + 1:
+                    if command == "vcp":
+                        raise InsufficientDataError(
+                            "VCP needs enough bars to confirm at least one swing."
+                        )
+                    detections["vcp"] = dict(state="insufficient_data", required_bars=2 * width + 1)
+                else:
+                    evidence = vcp(bars, width, minimum, max_depth, pivot_basis)
+                    rs = relative_strength(bars, comparison)
+                    evidence["relative_strength"] = {k: v for k, v in rs.items() if k != "line"}
+                    detections["vcp"] = evidence
+            if command != "vcp":
+                params.update(include=selected, category=category, matched_only=matched_only)
+                if set(selected).intersection((*PULLBACKS, *TREND_EVENTS, *COMPRESSION)):
+                    detections.update(scan_continuation(bars, selected))
+                if set(selected).intersection(SWING_PATTERNS):
+                    params["pivot_width"] = width
+                    detections.update(scan_swings(bars, width, selected))
+                if "breakout" in selected:
+                    detections["breakout"] = breakout(bars)
+                if "undercut-rally" in selected:
+                    detections["undercut-rally"] = undercut_rally(bars)
+                if level is not None:
+                    params["level"] = level
+                elif set(selected).intersection(HORIZONTAL):
+                    params["pivot_width"] = width
+                detections.update(scan_levels(bars, selected, width, level))
+                if "ascending-base" in selected:
+                    params["pivot_width"] = width
+                detections.update(scan_growth(bars, selected, width))
+                detections.update(scan_candles(bars, selected))
+                detections.update(scan_momentum(bars, selected))
+                for name in ("double-bottom", "double-top"):
+                    if name in selected:
+                        params["pivot_width"] = width
+                        detections[name] = double_bottom(bars, width, top=name == "double-top")
+                if "cup-with-handle" in selected:
+                    params["pivot_width"] = width
+                    detections["cup-with-handle"] = cup_handle(bars, width)
+                if needs_benchmark:
+                    params["benchmark"] = benchmark
+                for name in RELATIVE:
+                    if name in selected:
+                        detections[name] = relative_signal(bars, comparison, name)
+                if "anchored-vwap" in selected:
+                    params["anchor"] = anchor_value
+                    if anchor_value == "earnings":
+                        assert reaction is not None
+                        resolved_anchor: str | date = reaction
+                    else:
+                        resolved_anchor = anchor_value
+                    detections["anchored-vwap"] = anchored_vwap(bars, resolved_anchor)
+                if reaction is not None:
+                    params["earnings_session"] = reaction
+                    detections.update(
+                        earnings_evidence(bars, comparison, reaction, reports, report_day, selected)
+                    )
+                for name in selected:
+                    if name in BASE_RULES:
+                        rule = BASE_RULES[name]
+                        params[name] = asdict(rule)
+                        detections[name] = scan_base(bars, rule)
+            return detections
+
+        if within == 1:
+            detections = scan_at(bars, comparison)
+        else:
+            sessions = [bar.date for bar in bars if bar.date >= earliest]
+            if len(sessions) != within:
+                raise InsufficientDataError("Not enough completed sessions for --within.")
+            params["within"] = within
+            meta["window_start"] = sessions[0]
+            matches: dict[str, dict[str, Any]] = {}
+            dates: dict[str, list[date]] = {name: [] for name in selected}
+            unavailable: dict[str, list[date]] = {}
+            for day in sessions:
+                # Reproduce the 400-calendar-day input of a standalone --as-of scan.
+                since = day - timedelta(days=400)
+                detections = scan_at(
+                    [b for b in bars if since <= b.date <= day],
+                    [b for b in comparison if since <= b.date <= day],
+                )
+                for name, evidence in detections.items():
+                    if evidence["state"] == "insufficient_data":
+                        unavailable.setdefault(name, []).append(day)
+                    elif evidence["state"] not in _NON_MATCHES:
+                        matches[name] = evidence
+                        dates[name].append(day)
+            for name in selected:
+                current = detections[name]["state"]
+                detections[name] = dict(
+                    matches.get(name, detections[name]),
+                    current_state=current,
+                    matched_on=dates[name][-1] if dates[name] else None,
+                    match_dates=dates[name],
+                )
+            meta["unavailable_sessions"] = unavailable
         if command == "vcp":
             result = detections["vcp"]
         else:
-            params.update(include=selected, category=category, matched_only=matched_only)
-            if set(selected).intersection((*PULLBACKS, *TREND_EVENTS, *COMPRESSION)):
-                detections.update(scan_continuation(bars, selected))
-            if set(selected).intersection(SWING_PATTERNS):
-                params["pivot_width"] = width
-                detections.update(scan_swings(bars, width, selected))
-            if "breakout" in selected:
-                detections["breakout"] = breakout(bars)
-            if "undercut-rally" in selected:
-                detections["undercut-rally"] = undercut_rally(bars)
-            if level is not None:
-                params["level"] = level
-            elif set(selected).intersection(HORIZONTAL):
-                params["pivot_width"] = width
-            detections.update(scan_levels(bars, selected, width, level))
-            if "ascending-base" in selected:
-                params["pivot_width"] = width
-            detections.update(scan_growth(bars, selected, width))
-            detections.update(scan_candles(bars, selected))
-            detections.update(scan_momentum(bars, selected))
-            for name in ("double-bottom", "double-top"):
-                if name in selected:
-                    params["pivot_width"] = width
-                    detections[name] = double_bottom(bars, width, top=name == "double-top")
-            if "cup-with-handle" in selected:
-                params["pivot_width"] = width
-                detections["cup-with-handle"] = cup_handle(bars, width)
-            if needs_benchmark:
-                params["benchmark"] = benchmark
-            for name in RELATIVE:
-                if name in selected:
-                    detections[name] = relative_signal(bars, comparison, name)
-            if "anchored-vwap" in selected:
-                params["anchor"] = anchor_value
-                if anchor_value == "earnings":
-                    assert reaction is not None
-                    anchor_value = reaction
-                detections["anchored-vwap"] = anchored_vwap(bars, anchor_value)
-            if reaction is not None:
-                params["earnings_session"] = reaction
-                reports = []
-                if needs_report:
-                    params["report_date"] = report_day
-                    previous = last_expected_session(reaction - timedelta(days=1))
-                    try:
-                        reports = client.get_earnings_calendar(
-                            report_day or previous,
-                            report_day or reaction,
-                            symbol=series.symbol,
-                            provider=provider,
-                            no_cache=no_cache,
-                        )
-                        if not reports and not provider:
-                            reports = client.get_earnings_calendar(
-                                report_day or previous,
-                                report_day or reaction,
-                                symbol=series.symbol,
-                                provider="yfinance",
-                                no_cache=True,
-                            )
-                    except FinanceError as exc:
-                        meta["earnings_calendar_error"] = exc.to_dict()
-                        warnings.append("Earnings calendar unavailable.")
-                    if reports:
-                        oldest = min(oldest, min(row.fetched_at for row in reports))
-                    meta["earnings_sources"] = sorted({row.source for row in reports})
-                detections.update(
-                    earnings_evidence(bars, comparison, reaction, reports, report_day, selected)
-                )
-            for name in selected:
-                if name in BASE_RULES:
-                    rule = BASE_RULES[name]
-                    params[name] = asdict(rule)
-                    detections[name] = scan_base(bars, rule)
             if matched_only:
                 meta["insufficient_data"] = [
                     name for name in selected if detections[name]["state"] == "insufficient_data"

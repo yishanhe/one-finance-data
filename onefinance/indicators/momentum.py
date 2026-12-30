@@ -14,11 +14,53 @@ from onefinance.indicators.structure import (
 )
 
 MOMENTUM = ("pocket-pivot", "momentum-burst", "52-week-high", "gap-and-go", "breakaway-gap")
-REVERSALS = ("bull-trap", "bear-trap", "failed-breakdown", "exhaustion-hammer")
+REVERSALS = (
+    "spring",
+    "upthrust",
+    "bull-trap",
+    "bear-trap",
+    "failed-breakdown",
+    "exhaustion-hammer",
+)
 
 
 def _result(matched: bool, **facts: Any) -> dict[str, Any]:
     return dict(state="matched" if matched else "no_pattern", **facts)
+
+
+def _range_reversal(bars: list[PriceBar], spring: bool) -> dict[str, Any]:
+    """One-sided intraday sweep of a repeatedly tested 20-session range."""
+    prior = bars[-21:-1]
+    today = bars[-1]
+    high = max(b.high for b in prior)
+    low = min(b.low for b in prior)
+    level = low if spring else high
+    touches = [
+        i for i, b in enumerate(prior) if abs(change(b.low if spring else b.high, level)) <= 1
+    ]
+    sweep = (
+        today.low < low and today.high <= high if spring else today.high > high and today.low >= low
+    )
+    location = (
+        (today.close - today.low) / (today.high - today.low) if today.high > today.low else None
+    )
+    return _result(
+        sweep
+        and low < today.close < high
+        and touches[-1] - touches[0] >= 3
+        and location is not None
+        and (location >= 0.5 if spring else location <= 0.5),
+        date=today.date,
+        level=level,
+        prior_low=low,
+        prior_high=high,
+        first_touch=prior[touches[0]].date,
+        last_touch=prior[touches[-1]].date,
+        extreme=today.low if spring else today.high,
+        close=today.close,
+        close_location=location,
+        volume_to_prior_20=volume_ratio([today], prior),
+    )
 
 
 def _trap(bars: list[PriceBar], name: str) -> dict[str, Any]:
@@ -150,6 +192,8 @@ def scan_momentum(bars: list[PriceBar], selected: list[str]) -> dict[str, Any]:
                 close=bars[-1].close,
                 distance_pct=change(bars[-1].close, peak.high),
             )
+        elif name in ("spring", "upthrust"):
+            results[name] = _range_reversal(bars, name == "spring")
         elif name == "pocket-pivot":
             results[name] = _pocket(bars)
         elif name in ("bull-trap", "bear-trap", "failed-breakdown"):

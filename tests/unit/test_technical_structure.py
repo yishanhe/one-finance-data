@@ -244,6 +244,23 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "pocket-pivot",
             "momentum-burst",
             "52-week-high",
+            "three-weeks-tight",
+            "tight-closes",
+            "ascending-base",
+            "base-on-base",
+            "buyable-gap-up",
+            "climax-top",
+            "late-stage-failure",
+            "distribution-cluster",
+            "price-channel",
+            "channel-breakout",
+            "rectangle",
+            "triple-top",
+            "triple-bottom",
+            "obv-divergence",
+            "volume-climax",
+            "rs-breakdown",
+            "bearish-rs-divergence",
             "support-bounce",
             "resistance-rejection",
             "sr-flip",
@@ -717,3 +734,89 @@ def test_level_cli_validation_and_streak() -> None:
         assert json.loads(miss.stdout)["data"]["patterns"] == {}
         client.get_earnings_calendar.assert_not_called()
         assert client.get_price_series.call_count == 2
+
+
+def test_growth_tight_closes_and_holiday_weeks() -> None:
+    from onefinance.indicators.growth import scan_growth
+
+    days = [2, 3, 4, 5, 8, 9, 10, 11, 12, 16, 17, 18, 19, 22]
+    rows = [
+        b.model_copy(update={"date": date(2024, 1, d)})
+        for b, d in zip(bars([100] * 13 + [130]), days, strict=True)
+    ]
+    names = ["three-weeks-tight", "tight-closes"]
+    assert scan_growth(rows[:-2], names, 1)[names[0]]["state"] == "insufficient_data"
+    assert scan_growth(rows[:-1], names, 1)[names[1]]["state"] == "matched"
+    result = scan_growth(rows, names, 1)
+    assert result[names[0]]["week_ends"][-1] == date(2024, 1, 19)
+    assert result[names[0]]["state"] == "matched"
+    assert result[names[1]]["state"] == "no_pattern"
+
+
+@pytest.mark.parametrize(
+    ("name", "prices"),
+    [
+        ("ascending-base", [90, 100, 92, 105, 97, 110, 101, 105]),
+        ("base-on-base", [100] * 20 + [102] + [103] * 10),
+        ("late-stage-failure", [70] * 29 + [100] * 21 + [105, 80]),
+        ("distribution-cluster", list(range(100, 89, -1))),
+    ],
+)
+def test_growth_setups(name: str, prices: list[int]) -> None:
+    from onefinance.indicators.growth import scan_growth
+
+    rows = bars(prices)
+    assert scan_growth(rows, [name], 1)[name]["state"] == "matched"
+    assert scan_growth(bars([100] * len(rows)), [name], 1)[name]["state"] == "no_pattern"
+
+
+def test_growth_gap_climax_and_missing_volume() -> None:
+    from onefinance.indicators.growth import scan_growth
+
+    rows = bars([100] * 20 + [130, 120])
+    names = ["buyable-gap-up", "climax-top", "volume-climax"]
+    rows[20] = rows[20].model_copy(update=dict(volume=500, high=135))
+    results = scan_growth(rows[:-1], names, 1)
+    assert [results[k]["state"] for k in names] == ["holding", "matched", "matched"]
+    assert scan_growth(rows, names, 1)[names[0]]["undercut_on"] == rows[-1].date
+    rows[20] = rows[20].model_copy(update=dict(volume=0))
+    assert all(r["state"] == "insufficient_data" for r in scan_growth(rows[:-1], names, 1).values())
+
+
+@pytest.mark.parametrize(
+    ("name", "prices", "state"),
+    [
+        ("price-channel", [95, 100, 90, 102, 92, 98, 99], "consolidating"),
+        ("channel-breakout", [95, 100, 90, 102, 92, 98, 110], "broken_out"),
+        ("rectangle", [95, 100, 90, 100, 90, 98, 85], "broken_down"),
+        ("triple-top", [95, 100, 90, 100, 90, 100, 85], "broken_down"),
+        ("triple-bottom", [95, 90, 100, 90, 100, 90, 105], "broken_out"),
+    ],
+)
+def test_multiswing_patterns(name: str, prices: list[int], state: str) -> None:
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars(prices)
+    result = scan_swings(rows, 1, [name])[name]
+    assert result["state"] == state
+    if "event" in result:
+        assert result["event"]["date"] == rows[-1].date
+    assert scan_swings(rows[:-1], 1, [name])[name]["state"] != state
+
+
+def test_obv_divergence_and_relative_laggards() -> None:
+    from onefinance.indicators.events import relative_signal
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars([100, 110, 100, 115, 105])
+    rows[2] = rows[2].model_copy(update={"volume": 500})
+    name = "obv-divergence"
+    assert scan_swings(rows, 1, [name])[name]["state"] == "bearish"
+    rows[2] = rows[2].model_copy(update={"volume": 0})
+    assert scan_swings(rows, 1, [name])[name]["state"] == "insufficient_data"
+    rows = bars([90] + [100] * 251 + [95])
+    ref = bars([100] * 252 + [120])
+    assert relative_signal(rows, ref, "rs-breakdown")["state"] == "lagging"
+    assert relative_signal(rows, ref, "bearish-rs-divergence")["state"] == "bearish"
+    for name in ("rs-breakdown", "bearish-rs-divergence"):
+        assert relative_signal(rows, ref[:-1], name)["state"] == "insufficient_data"

@@ -478,7 +478,7 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 60 detectors on one price history. Use comma-separated
+By default, `patterns` runs 77 detectors on one price history. Use comma-separated
 names in `--include` to select a subset. VCP, relative strength and PEAD share a
 benchmark (default SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
@@ -538,19 +538,80 @@ of `ofclient capabilities`.
 | `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
 | `levels` | `support-bounce`, `resistance-rejection`, `sr-flip`, `breakdown`, `breakdown-retest`, `gap-fill`, `gap-support`, `level-hold` (requires `--level`) |
 | `candlestick` | `engulfing`, `hammer`, `shooting-star`, `morning-star`, `evening-star`, `outside-reversal`, `key-reversal`, `island-reversal` |
-| `relative` | `rs-lead`, `rs-divergence` |
+| `growth` | `three-weeks-tight`, `tight-closes`, `ascending-base`, `base-on-base`, `buyable-gap-up`, `climax-top`, `late-stage-failure`, `distribution-cluster` |
+| `channel` | `price-channel`, `channel-breakout`, `rectangle` |
+| `volume` | `obv-divergence`, `volume-climax` |
+| `relative` | `rs-lead`, `rs-divergence`, `rs-breakdown`, `bearish-rs-divergence` |
 | `earnings` | `earnings-gap`, `earnings-power-gap`, `pead` |
 | `trend` | `swing-structure`, `anchored-vwap`, `power-trend`, `ma-cross` |
 | `compression` | `nr4`, `nr7`, `inside-day`, `inside-week`, `bb-squeeze`, `ttm-squeeze`, `atr-contraction`, `volatility-expansion` |
 | `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle`, `bear-flag`, `rising-wedge`, `falling-wedge` |
 | `breakout` | `breakout`, `trendline-breakout` |
-| `reversal` | `undercut-rally`, `double-bottom`, `double-top`, `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
+| `reversal` | `undercut-rally`, `double-bottom`, `double-top`, `triple-top`, `triple-bottom`, `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
 
 `--matched-only` omits `no_pattern`, `insufficient_data`, `invalidated`,
 `mixed` and `flat`. It retains developing setups and detected events such as
 `failed_breakout`. An empty `data.patterns` object is a successful scan.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
+
+#### Growth setups
+
+```bash
+ofclient patterns NVDA --category growth --matched-only
+ofclient patterns AAPL --category channel --pivot-width 3
+ofclient patterns NVDA --category volume
+ofclient patterns AMD --include triple-top,triple-bottom,rs-breakdown,bearish-rs-divergence
+```
+
+These daily screens use the following working definitions. Pattern names
+describe price and volume conditions and carry no trade recommendation.
+
+- `three-weeks-tight` requires each of the last two weekly close changes
+  to be within ±1.5%. Only complete NYSE weeks count, including shortened
+  holiday weeks. `tight-closes` requires the highest of five daily closes
+  to be at most 2% above the lowest.
+- `ascending-base` checks the last six confirmed pivots for three high-to-low
+  declines of 5–20% with rising highs and rising lows. The latest close must
+  hold the final low.
+- `base-on-base` looks for a close above a 20-session range of at most 15%
+  depth, then 10–30 sessions entirely above or at that level with depth
+  ≤10%. The breakout and subsequent highs must stay within 20% of the level.
+- `buyable-gap-up` tracks the latest opening gain ≥5% on at least 1.5 times
+  prior 20-session mean volume for 20 subsequent sessions. Any low below
+  the gap day's low changes `holding` to `invalidated`.
+- `climax-top` requires a new 20-session high, a 20-session gain ≥25%,
+  a five-session gain ≥10% exceeding the preceding five-session gain,
+  and both volume and range at least twice their prior 20-session means.
+- `late-stage-failure` uses the existing `breakout` window. The breakout
+  close must be at least 30% above the preceding 50-session low. Today must
+  be the failure session with a close below SMA50. This proxy does not count
+  prior base stages.
+- `distribution-cluster` counts declines of at least 0.2% on higher volume
+  than the previous session. Three or more in ten sessions qualify.
+
+#### Channels, triple reversals and volume
+
+- `price-channel` projects lines through the last four alternating pivots
+  confirmed before today. Both slopes must have the same sign and the
+  final width must stay within 20% of the initial width. When each pair of
+  highs and lows differs by at most 1%, use their outer extremes as horizontal
+  boundaries. `rectangle` accepts only this horizontal case. Prior closes
+  from the first pivot must stay inside. `channel-breakout` matches only
+  the first close outside either boundary.
+- `triple-top` and `triple-bottom` use five alternating confirmed pivots.
+  Three tests must lie within 3% of one another, with intervening reversals
+  of at least 5% from each preceding test. A close beyond both intervening
+  extremes confirms the reversal. A close beyond the three tests in the
+  opposite direction invalidates it.
+- `obv-divergence` compares on-balance volume at the last two confirmed
+  swing highs or lows. Higher highs with lower OBV are bearish, lower lows
+  with higher OBV bullish. `volume-climax` requires at least three times the
+  previous 20-session mean volume.
+- `rs-breakdown` requires a new 252-session closing ratio low while price
+  holds above its previous 252-session low. `bearish-rs-divergence` requires
+  a new 20-session benchmark high while the stock stays below its own
+  prior high. Both use `--benchmark` and require aligned dates.
 
 #### Support, resistance and gaps
 

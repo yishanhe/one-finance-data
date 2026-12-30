@@ -54,12 +54,12 @@ def _inside(current: list[PriceBar], prior: list[PriceBar]) -> dict[str, Any]:
     )
 
 
-def _inside_week(bars: list[PriceBar]) -> dict[str, Any]:
-    by_date = {b.date: b for b in bars[-15:]}
+def completed_weeks(bars: list[PriceBar], count: int) -> list[list[PriceBar]]:
+    by_date = {b.date: b for b in bars[-(count + 1) * 5 :]}
     last = bars[-1].date
     monday = last - timedelta(days=last.weekday())
     weeks = []
-    for offset in (0, 7, 14):
+    for offset in range(0, (count + 1) * 7, 7):
         days = [monday + timedelta(days=i - offset) for i in range(5)]
         sessions = [d for d in days if _is_trading_day(d)]
         if not sessions or sessions[-1] > last:
@@ -67,8 +67,15 @@ def _inside_week(bars: list[PriceBar]) -> dict[str, Any]:
         if any(d not in by_date for d in sessions):
             break
         weeks.append([by_date[d] for d in sessions])
-        if len(weeks) == 2:
-            return _inside(weeks[0], weeks[1])
+        if len(weeks) == count:
+            break
+    return weeks
+
+
+def _inside_week(bars: list[PriceBar]) -> dict[str, Any]:
+    weeks = completed_weeks(bars, 2)
+    if len(weeks) == 2:
+        return _inside(weeks[0], weeks[1])
     return dict(state="insufficient_data", required_weeks=2)
 
 

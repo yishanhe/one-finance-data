@@ -1563,7 +1563,10 @@ def patterns(
     strength and PEAD use --benchmark. Use --category earnings with
     --earnings-session to include the EPS and drift screens.
 
-    Example: ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11
+    Growth scans include three-weeks-tight (completed NYSE weeks only).
+    Channel breakouts use boundaries confirmed before the latest session.
+
+    Example: ofclient patterns NVDA --category growth --matched-only
     """
     data, meta = analyze(
         _make_client(config),

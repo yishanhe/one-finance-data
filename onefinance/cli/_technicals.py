@@ -36,11 +36,12 @@ from onefinance.indicators.formations import (
     double_bottom,
     undercut_rally,
 )
+from onefinance.indicators.growth import GROWTH, scan_growth
 from onefinance.indicators.levels import HORIZONTAL, LEVELS, scan_levels
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
-from onefinance.indicators.swings import SWING_PATTERNS, scan_swings
+from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
 
 PATTERN_NAMES = (
     "vcp",
@@ -55,10 +56,15 @@ PATTERN_NAMES = (
     *RELATIVE,
     *LEVELS,
     *CANDLES,
+    *GROWTH,
+    "volume-climax",
     "anchored-vwap",
     "double-top",
 )
 CATEGORIES = {
+    "growth": GROWTH,
+    "channel": CHANNELS,
+    "volume": ("volume-climax", "obv-divergence"),
     "levels": (*LEVELS, "level-hold"),
     "candlestick": CANDLES,
     "relative": RELATIVE,
@@ -74,6 +80,7 @@ CATEGORIES = {
         "double-bottom",
         "double-top",
         *REVERSALS,
+        *TRIPLES,
         "head-and-shoulders",
         "rsi-divergence",
         "macd-divergence",
@@ -313,6 +320,9 @@ def analyze(
             elif set(selected).intersection(HORIZONTAL):
                 params["pivot_width"] = width
             detections.update(scan_levels(bars, selected, width, level))
+            if "ascending-base" in selected:
+                params["pivot_width"] = width
+            detections.update(scan_growth(bars, selected, width))
             detections.update(scan_candles(bars, selected))
             detections.update(scan_momentum(bars, selected))
             for name in ("double-bottom", "double-top"):

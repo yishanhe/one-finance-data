@@ -9,7 +9,12 @@ from onefinance.core.models import PriceBar
 from onefinance.indicators.core import _ema_series, _rsi_series
 from onefinance.indicators.structure import Pivot, change, pivots, volume_ratio
 
+CHANNELS = ("price-channel", "channel-breakout", "rectangle")
+TRIPLES = ("triple-top", "triple-bottom")
 SWING_PATTERNS = (
+    *CHANNELS,
+    *TRIPLES,
+    "obv-divergence",
     "swing-structure",
     "trendline-breakout",
     "triangle",
@@ -167,9 +172,19 @@ def _shoulders(bars: list[PriceBar], points: list[Pivot], width: int) -> dict[st
 
 
 def _divergence(
-    closes: list[float], highs: list[Pivot], lows: list[Pivot], name: str
+    bars: list[PriceBar], highs: list[Pivot], lows: list[Pivot], name: str
 ) -> dict[str, Any]:
-    if name == "rsi-divergence":
+    closes = [b.close for b in bars]
+    if name == "obv-divergence":
+        if any(not b.volume for b in bars[1:]):
+            return dict(state="insufficient_data", reason="missing_volume")
+        values = [0.0]
+        for prev, bar in zip(bars, bars[1:], strict=False):
+            values.append(
+                values[-1] + bar.volume * ((bar.close > prev.close) - (bar.close < prev.close))
+            )
+        offset = 0
+    elif name == "rsi-divergence":
         values = _rsi_series(closes)
         offset = 14
     else:
@@ -202,7 +217,6 @@ def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[s
     points = pivots(bars, width)
     highs = [p for p in points if p.kind == "high"]
     lows = [p for p in points if p.kind == "low"]
-    closes = [b.close for b in bars]
     results: dict[str, Any] = {}
     for name in selected:
         if name not in SWING_PATTERNS:
@@ -217,8 +231,16 @@ def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[s
             "head-and-shoulders",
         ):
             required = max(required, 2 * width + (5 if name == "head-and-shoulders" else 4))
+        if name in (*CHANNELS, *TRIPLES):
+            required = max(
+                required, 2 * width + 5, 4 * width + 3 if name in TRIPLES else 3 * width + 4
+            )
         if len(bars) < required:
             results[name] = dict(state="insufficient_data", required_bars=required)
+        elif name in CHANNELS:
+            results[name] = _channel(bars, points, name)
+        elif name in TRIPLES:
+            results[name] = _triple(bars, points, name == "triple-top", width)
         elif name == "swing-structure":
             results[name] = _structure(highs, lows)
         elif name == "trendline-breakout":
@@ -235,5 +257,69 @@ def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[s
         elif name == "head-and-shoulders":
             results[name] = _shoulders(bars, points, width)
         else:
-            results[name] = _divergence(closes, highs, lows, name)
+            results[name] = _divergence(bars, highs, lows, name)
     return results
+
+
+def _channel(bars: list[PriceBar], points: list[Pivot], name: str) -> dict[str, Any]:
+    # Freeze the rails at yesterday's close, even when a swing confirms today.
+    group = [p for p in points if p.confirmed_on < bars[-1].date][-4:]
+    if len(group) < 4 or any(a.kind == b.kind for a, b in zip(group, group[1:], strict=False)):
+        return dict(state="no_pattern")
+    h1, h2 = [p for p in group if p.kind == "high"]
+    l1, l2 = [p for p in group if p.kind == "low"]
+    end = len(bars) - 1
+    flat = abs(change(h2.price, h1.price)) <= 1 and abs(change(l2.price, l1.price)) <= 1
+    if flat:
+        direction = "horizontal"
+        ceiling = max(h1.price, h2.price)
+        floor = min(l1.price, l2.price)
+        rails = [(ceiling, floor)] * (end - group[0].index + 1)
+    else:
+        if name == "rectangle" or (h2.price - h1.price) * (l2.price - l1.price) <= 0:
+            return dict(state="no_pattern")
+        direction = "rising" if h2.price > h1.price else "falling"
+        rails = [(_level(h1, h2, j), _level(l1, l2, j)) for j in range(group[0].index, end + 1)]
+    spread = rails[0][0] - rails[0][1]
+    upper, lower = rails[-1]
+    if spread <= 0 or lower <= 0 or not 0.8 * spread <= upper - lower <= 1.2 * spread:
+        return dict(state="no_pattern")
+    if any(
+        not low <= b.close <= high
+        for b, (high, low) in zip(bars[group[0].index : -1], rails[:-1], strict=True)
+    ):
+        return dict(state="no_pattern")
+    facts = dict(direction=direction, upper=upper, lower=lower, swings=[asdict(p) for p in group])
+    if bars[-1].close > upper or bars[-1].close < lower:
+        up = bars[-1].close > upper
+        return dict(
+            state="broken_out" if up else "broken_down",
+            **facts,
+            event=_cross(bars, end, upper if up else lower, "up" if up else "down"),
+        )
+    return dict(state="no_pattern" if name == "channel-breakout" else "consolidating", **facts)
+
+
+def _triple(bars: list[PriceBar], points: list[Pivot], top: bool, width: int) -> dict[str, Any]:
+    group = points[-5:]
+    kind = "high" if top else "low"
+    if len(group) < 5 or any((p.kind == kind) != (i % 2 == 0) for i, p in enumerate(group)):
+        return dict(state="no_pattern")
+    tests = [p.price for p in group[::2]]
+    neck = max(p.price for p in group[1::2]) if not top else min(p.price for p in group[1::2])
+    if change(max(tests), min(tests)) > 3 or any(
+        (1 if top else -1) * change(p.price, tests[i]) > -5 for i, p in enumerate(group[1::2])
+    ):
+        return dict(state="no_pattern")
+    facts = dict(neckline=neck, swings=[asdict(p) for p in group])
+    for i in range(group[-1].index + width, len(bars)):
+        close = bars[i].close
+        if close < neck if top else close > neck:
+            return dict(
+                state="broken_down" if top else "broken_out",
+                **facts,
+                event=_cross(bars, i, neck, "down" if top else "up"),
+            )
+        if close > max(tests) if top else close < min(tests):
+            return dict(state="invalidated", **facts)
+    return dict(state="forming", **facts)

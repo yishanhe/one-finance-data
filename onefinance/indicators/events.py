@@ -9,7 +9,7 @@ from onefinance.core.models import EarningsCalendarEntry, PriceBar
 from onefinance.indicators.formations import breakout, earnings_gap
 from onefinance.indicators.structure import change
 
-RELATIVE = ("rs-lead", "rs-divergence")
+RELATIVE = ("rs-lead", "rs-divergence", "rs-breakdown", "bearish-rs-divergence")
 EARNINGS = ("earnings-gap", "earnings-power-gap", "pead")
 
 
@@ -64,7 +64,7 @@ def anchored_vwap(bars: list[PriceBar], anchor: str | date) -> dict[str, Any]:
 
 
 def relative_signal(bars: list[PriceBar], benchmark: list[PriceBar], name: str) -> dict[str, Any]:
-    lookback = 252 if name == "rs-lead" else 20
+    lookback = 252 if name in ("rs-lead", "rs-breakdown") else 20
     if len(bars) <= lookback:
         return dict(state="insufficient_data", required_bars=lookback + 1)
     by_date = {b.date: b for b in benchmark}
@@ -72,6 +72,30 @@ def relative_signal(bars: list[PriceBar], benchmark: list[PriceBar], name: str) 
     if any(b.date not in by_date for b in window):
         return dict(state="insufficient_data", reason="unaligned_benchmark")
     refs = [by_date[b.date] for b in window]
+    if name == "rs-breakdown":
+        ratios = [b.close / r.close for b, r in zip(window, refs, strict=True)]
+        floor = min(b.low for b in window[:-1])
+        return dict(
+            state="lagging"
+            if ratios[-1] < min(ratios[:-1]) and window[-1].low > floor
+            else "no_pattern",
+            ratio=ratios[-1],
+            previous_ratio_low=min(ratios[:-1]),
+            previous_price_low=floor,
+            low=window[-1].low,
+        )
+    if name == "bearish-rs-divergence":
+        peak = max(b.high for b in window[:-1])
+        ref_peak = max(b.high for b in refs[:-1])
+        return dict(
+            state="bearish"
+            if refs[-1].high > ref_peak and window[-1].high < peak
+            else "no_pattern",
+            prior_high=peak,
+            high=window[-1].high,
+            benchmark_prior_high=ref_peak,
+            benchmark_high=refs[-1].high,
+        )
     if name == "rs-lead":
         line = [b.close / r.close for b, r in zip(window, refs, strict=True)]
         peak = max(b.high for b in window[:-1])

@@ -72,6 +72,8 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient patterns NVDA",
         "ofclient patterns NVDA --category compression --matched-only",
         "ofclient patterns NVDA --category momentum --matched-only",
+        "ofclient patterns NVDA --category levels --level 150",
+        "ofclient patterns NVDA --category candlestick --matched-only",
         "ofclient patterns NVDA --category relative",
         "ofclient patterns NVDA --include anchored-vwap --anchor low",
         "ofclient patterns NVDA --include vcp,flat-base",
@@ -192,7 +194,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["patterns"] = {
             "default": list(PATTERN_NAMES),
             "categories": {key: list(names) for key, names in CATEGORIES.items()},
-            "optional": {name: {"requires": "--earnings-session"} for name in EARNINGS},
+            "optional": {name: {"requires": "--earnings-session"} for name in EARNINGS}
+            | {"level-hold": {"requires": "--level"}},
             "selection": "comma-separated --include",
         }
     if name == "indicators":

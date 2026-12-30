@@ -478,7 +478,7 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 45 detectors on one price history. Use comma-separated
+By default, `patterns` runs 60 detectors on one price history. Use comma-separated
 names in `--include` to select a subset. VCP, relative strength and PEAD share a
 benchmark (default SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
@@ -536,6 +536,8 @@ of `ofclient capabilities`.
 |---|---|
 | `momentum` | `pocket-pivot`, `momentum-burst`, `52-week-high`, `gap-and-go`, `breakaway-gap` |
 | `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
+| `levels` | `support-bounce`, `resistance-rejection`, `sr-flip`, `breakdown`, `breakdown-retest`, `gap-fill`, `gap-support`, `level-hold` (requires `--level`) |
+| `candlestick` | `engulfing`, `hammer`, `shooting-star`, `morning-star`, `evening-star`, `outside-reversal`, `key-reversal`, `island-reversal` |
 | `relative` | `rs-lead`, `rs-divergence` |
 | `earnings` | `earnings-gap`, `earnings-power-gap`, `pead` |
 | `trend` | `swing-structure`, `anchored-vwap`, `power-trend`, `ma-cross` |
@@ -549,6 +551,63 @@ of `ofclient capabilities`.
 `failed_breakout`. An empty `data.patterns` object is a successful scan.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
+
+#### Support, resistance and gaps
+
+```bash
+ofclient patterns NVDA --category levels
+ofclient patterns NVDA --category levels --level 150
+ofclient patterns NVDA --include level-hold --level 150
+ofclient patterns SPY --category candlestick --matched-only
+```
+
+Use a positive, finite `--level` on the same price basis as the daily bars.
+It overrides horizontal and breakdown levels and adds `level-hold` to the
+default and `levels` scans. With an explicit `--include`, only listed names
+run. Gap scans always use actual price gaps.
+
+- `level-hold` reports `above` or `below` after at least three consecutive
+  closes strictly on one side. An equal close resets the count. The streak
+  is limited to the fetched history.
+- `support-bounce` and `resistance-rejection` use the latest qualifying
+  confirmed swing low or high with at least one earlier same-kind pivot
+  within 1%. Both must be confirmed before today. A specified level skips
+  the pivot requirement. Both yesterday and today must close on the held
+  side. Today's low must reach within 1% of support or pierce it, or its
+  high must do the equivalent at resistance.
+- `sr-flip` requires the same test after crossing a former resistance or
+  support on a closing basis in the preceding 20 sessions. The cross must
+  occur on or after pivot confirmation.
+- `breakdown` tracks a close below the prior 20-session low or specified
+  price for up to 20 more sessions. The original level stays fixed. A close
+  back at or above it invalidates the event. `breakdown-retest` matches
+  only on the first subsequent high reaching the level with a close below.
+- `gap-fill` lists the first penetration and first complete fill of each
+  prior high–low gap in `events`. The newest affected gap sets the state.
+  `gap-support` requires a test of an unfilled upside gap from above, a low
+  strictly above the lower boundary and a close above the upper boundary.
+
+#### Candlestick geometry
+
+Matches include the candles, body and wick fractions of each range,
+five-session price change before the formation and final volume relative
+to the prior 20 sessions. Trend and volume are context only. Missing context
+is null. All comparisons use completed daily bars.
+
+- `engulfing` requires an opposite, strictly larger body covering the
+  entire previous nonzero body.
+- `hammer` and `shooting-star` require a nonzero body at most 30% of range,
+  a lower or upper wick respectively at least twice the body, and an
+  opposite wick at most 10% of range.
+- `morning-star` starts with a down body at least half the range. The
+  middle body is at most a third as large and lies at or below the first
+  close. The final up candle closes above the first body's midpoint.
+  `evening-star` reverses these comparisons.
+- `outside-reversal` exceeds both prior extremes and closes outside the
+  prior range. `key-reversal` undercuts the prior 20-session low and
+  closes up, or exceeds the prior 20-session high and closes down.
+- `island-reversal` isolates 1–10 sessions entirely above or below both
+  flanking ranges. The shortest qualifying island wins.
 
 #### Momentum and price reversals
 

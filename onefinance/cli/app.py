@@ -1521,6 +1521,10 @@ def patterns(
         "--matched-only",
         help="Show matches only. Unavailable detectors appear in metadata.insufficient_data.",
     ),
+    level: float | None = typer.Option(
+        None,
+        help="Fixed horizontal or breakdown price. Enables level-hold (3 closes).",
+    ),
     anchor: str | None = typer.Option(
         None, help="Anchored VWAP start: high (default), low, breakout, earnings or YYYY-MM-DD."
     ),
@@ -1572,6 +1576,7 @@ def patterns(
         category=category,
         matched_only=matched_only,
         earnings_session=earnings_session,
+        level=level,
         anchor=anchor,
         report_date=report_date,
         width=pivot_width,

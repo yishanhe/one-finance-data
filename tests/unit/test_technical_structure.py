@@ -244,6 +244,21 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "pocket-pivot",
             "momentum-burst",
             "52-week-high",
+            "support-bounce",
+            "resistance-rejection",
+            "sr-flip",
+            "breakdown",
+            "breakdown-retest",
+            "gap-fill",
+            "gap-support",
+            "engulfing",
+            "hammer",
+            "shooting-star",
+            "morning-star",
+            "evening-star",
+            "outside-reversal",
+            "key-reversal",
+            "island-reversal",
             "anchored-vwap",
             "rs-lead",
             "rs-divergence",
@@ -585,3 +600,120 @@ def test_earnings_cli_selection_and_anchor() -> None:
         payload = json.loads(result.stdout)
         assert list(payload["data"]["patterns"]) == ["earnings-gap"]
         assert set(payload["metadata"]["insufficient_data"]) == {"pead", "earnings-power-gap"}
+
+
+@pytest.mark.parametrize(
+    ("name", "ohlc", "expected"),
+    [
+        ("hammer", [(100, 101, 95, 101)], "bullish"),
+        ("shooting-star", [(101, 106, 100, 100)], "bearish"),
+        ("engulfing", [(102, 102, 100, 100), (99, 104, 99, 103)], "bullish"),
+        ("outside-reversal", [(101, 102, 100, 102), (103, 104, 98, 99)], "bearish"),
+        (
+            "morning-star",
+            [(105, 105, 100, 100), (99, 100, 98, 99), (100, 104, 100, 104)],
+            "bullish",
+        ),
+        (
+            "evening-star",
+            [(100, 105, 100, 105), (106, 107, 105, 106), (105, 105, 101, 101)],
+            "bearish",
+        ),
+        ("key-reversal", [(100, 104, 90, 103)], "bullish"),
+        (
+            "island-reversal",
+            [(100, 101, 99, 100), (110, 112, 108, 111), (101, 103, 99, 100)],
+            "bearish",
+        ),
+    ],
+)
+def test_candle_geometry(name: str, ohlc: list[tuple[int, int, int, int]], expected: str) -> None:
+    from onefinance.indicators.candles import scan_candles
+
+    rows = bars([100] * (20 + len(ohlc)))
+    assert scan_candles(rows, [name])[name]["state"] == "no_pattern"
+    for i, (o, h, low, c) in enumerate(ohlc, 20):
+        rows[i] = rows[i].model_copy(update=dict(open=o, high=h, low=low, close=c))
+    result = scan_candles(rows, [name])[name]
+    assert result["state"] == expected
+    assert result["volume_to_prior_20"] > 1
+    assert result["candles"][-1]["date"] == rows[-1].date
+
+
+def test_horizontal_retests_use_prior_confirmed_pivots() -> None:
+    from onefinance.indicators.levels import scan_levels
+
+    rows = bars([105, 100, 105, 100, 104, 100.5])
+    hit = scan_levels(rows, ["support-bounce"], 1, None)["support-bounce"]
+    assert hit["touches"] == [rows[1].date, rows[3].date]
+    rows = bars([95, 100, 95, 100, 96, 99.5])
+    assert (
+        scan_levels(rows, ["resistance-rejection"], 1, None)["resistance-rejection"]["state"]
+        == "rejected_resistance"
+    )
+    rows = bars([95, 100, 95, 100, 96, 102, 100.5])
+    assert scan_levels(rows, ["sr-flip"], 1, None)["sr-flip"]["crossed_on"] == rows[-2].date
+    assert scan_levels(rows, ["sr-flip"], 1, 110)["sr-flip"]["state"] == "no_pattern"
+
+
+def test_breakdown_first_retest_and_recovery() -> None:
+    from onefinance.indicators.levels import scan_levels
+
+    rows = bars([100] * 20 + [96, 98, 98, 101])
+    for i in (21, 22):
+        rows[i] = rows[i].model_copy(update={"high": 100})
+    names = ["breakdown", "breakdown-retest"]
+    assert scan_levels(rows[:21], names, 1, None)["breakdown"]["state"] == "broken_down"
+    assert scan_levels(rows[:22], names, 1, None)["breakdown-retest"]["level"] == 99.9
+    assert scan_levels(rows[:23], names, 1, None)["breakdown-retest"]["state"] == "no_pattern"
+    assert scan_levels(rows, names, 1, None)["breakdown"]["state"] == "invalidated"
+    assert scan_levels(rows[:21], names, 1, 95)["breakdown"]["state"] == "no_pattern"
+
+
+def test_first_partial_and_complete_gap_fill() -> None:
+    from onefinance.indicators.levels import scan_levels
+
+    rows = bars([100, 110, 111, 111, 100, 100])
+    for i in (2, 3):
+        rows[i] = rows[i].model_copy(update={"low": 105})
+    names = ["gap-fill", "gap-support"]
+    hit = scan_levels(rows[:3], names, 1, None)
+    assert hit["gap-fill"]["state"] == "partial"
+    assert hit["gap-support"]["state"] == "held_support"
+    assert scan_levels(rows[:4], names, 1, None)["gap-fill"]["state"] == "no_pattern"
+    assert scan_levels(rows[:5], names, 1, None)["gap-fill"]["state"] == "filled"
+    assert scan_levels(rows, names, 1, None)["gap-fill"]["state"] == "no_pattern"
+    assert scan_levels(bars([110, 100, 110]), names, 1, None)["gap-fill"]["state"] == "filled"
+
+
+def test_level_cli_validation_and_streak() -> None:
+    rows = bars([100, 101, 102, 103])
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    runner = CliRunner()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = ["patterns", "SPY", "--as-of", "2024-01-05"]
+        for invalid in [
+            ["--include", "level-hold"],
+            ["--level", "0"],
+            ["--level", "nan"],
+            ["--level", "1", "--category", "candlestick"],
+        ]:
+            assert (
+                json.loads(runner.invoke(app, [*args, *invalid]).stdout)["error"]["code"]
+                == "INVALID_ARGUMENT"
+            )
+        client.get_price_series.assert_not_called()
+        hit = runner.invoke(app, [*args, "--category", "levels", "--level", "100"])
+        data = json.loads(hit.stdout)["data"]
+        assert data["params"]["level"] == 100
+        assert data["patterns"]["level-hold"]["sessions"] == 3
+        assert data["patterns"]["level-hold"]["state"] == "above"
+        miss = runner.invoke(
+            app, [*args, "--include", "level-hold", "--level", "101", "--matched-only"]
+        )
+        assert json.loads(miss.stdout)["data"]["patterns"] == {}
+        client.get_earnings_calendar.assert_not_called()
+        assert client.get_price_series.call_count == 2

@@ -15,6 +15,7 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.bases import BASE_RULES, scan_base
+from onefinance.indicators.candles import CANDLES, scan_candles
 from onefinance.indicators.continuation import (
     COMPRESSION,
     PULLBACKS,
@@ -35,6 +36,7 @@ from onefinance.indicators.formations import (
     double_bottom,
     undercut_rally,
 )
+from onefinance.indicators.levels import HORIZONTAL, LEVELS, scan_levels
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
@@ -51,10 +53,14 @@ PATTERN_NAMES = (
     *MOMENTUM,
     *REVERSALS,
     *RELATIVE,
+    *LEVELS,
+    *CANDLES,
     "anchored-vwap",
     "double-top",
 )
 CATEGORIES = {
+    "levels": (*LEVELS, "level-hold"),
+    "candlestick": CANDLES,
     "relative": RELATIVE,
     "earnings": EARNINGS,
     "momentum": MOMENTUM,
@@ -109,6 +115,7 @@ def analyze(
     category: str | None = None,
     matched_only: bool = False,
     earnings_session: str | None = None,
+    level: float | None = None,
     anchor: str | None = None,
     report_date: str | None = None,
     benchmark: str = "SPY",
@@ -121,11 +128,13 @@ def analyze(
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     selected = list(EARNINGS if category == "earnings" else PATTERN_NAMES)
+    if level is not None and category in (None, "levels"):
+        selected.append("level-hold")
     if include is not None:
         selected = list(dict.fromkeys(name.strip().lower() for name in include.split(",")))
-        if not set(selected).issubset((*PATTERN_NAMES, *EARNINGS)):
+        if not set(selected).issubset((*PATTERN_NAMES, *EARNINGS, "level-hold")):
             raise InvalidArgumentError(
-                "Choose --include from " + ", ".join((*PATTERN_NAMES, *EARNINGS))
+                "Choose --include from " + ", ".join((*PATTERN_NAMES, *EARNINGS, "level-hold"))
             )
     if category is not None:
         if category not in CATEGORIES:
@@ -135,6 +144,18 @@ def analyze(
             raise InvalidArgumentError("No selected patterns belong to this category.")
     if earnings_session is not None and include is None and category is None:
         selected.append("earnings-gap")
+    if level is None and "level-hold" in selected:
+        raise InvalidArgumentError("level-hold requires --level.")
+    if level is not None and (
+        not isfinite(level)
+        or level <= 0
+        or not set(selected).intersection(
+            (*HORIZONTAL, "breakdown", "breakdown-retest", "level-hold")
+        )
+    ):
+        raise InvalidArgumentError(
+            "Use a positive finite --level with a horizontal, breakdown or level-hold scan."
+        )
     needs_report = bool(set(selected).intersection(EARNINGS[1:]))
     needs_session = bool(set(selected).intersection(EARNINGS)) or anchor == "earnings"
     if needs_session != (earnings_session is not None):
@@ -287,6 +308,12 @@ def analyze(
                 detections["breakout"] = breakout(bars)
             if "undercut-rally" in selected:
                 detections["undercut-rally"] = undercut_rally(bars)
+            if level is not None:
+                params["level"] = level
+            elif set(selected).intersection(HORIZONTAL):
+                params["pivot_width"] = width
+            detections.update(scan_levels(bars, selected, width, level))
+            detections.update(scan_candles(bars, selected))
             detections.update(scan_momentum(bars, selected))
             for name in ("double-bottom", "double-top"):
                 if name in selected:

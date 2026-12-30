@@ -15,6 +15,12 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.bases import BASE_RULES, scan_base
+from onefinance.indicators.continuation import (
+    COMPRESSION,
+    PULLBACKS,
+    TREND_EVENTS,
+    scan_continuation,
+)
 from onefinance.indicators.formations import (
     DAILY_PATTERNS,
     breakout,
@@ -27,7 +33,30 @@ from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import SWING_PATTERNS, scan_swings
 
-PATTERN_NAMES = ("vcp", *BASE_RULES, *DAILY_PATTERNS, *SWING_PATTERNS)
+PATTERN_NAMES = (
+    "vcp",
+    *BASE_RULES,
+    *DAILY_PATTERNS,
+    *SWING_PATTERNS,
+    *PULLBACKS,
+    *TREND_EVENTS,
+    *COMPRESSION,
+)
+CATEGORIES = {
+    "pullback": PULLBACKS,
+    "compression": COMPRESSION,
+    "trend": ("swing-structure", *TREND_EVENTS),
+    "base": ("vcp", *BASE_RULES, "cup-with-handle", "triangle"),
+    "breakout": ("breakout", "trendline-breakout"),
+    "reversal": (
+        "undercut-rally",
+        "double-bottom",
+        "head-and-shoulders",
+        "rsi-divergence",
+        "macd-divergence",
+    ),
+}
+_NON_MATCHES = {"no_pattern", "insufficient_data", "invalidated", "mixed", "flat"}
 
 
 def _validated(series: PriceSeries, end: date) -> None:
@@ -60,6 +89,8 @@ def analyze(
     no_cache: bool,
     *,
     include: str | None = None,
+    category: str | None = None,
+    matched_only: bool = False,
     earnings_session: str | None = None,
     benchmark: str = "SPY",
     width: int = 3,
@@ -77,7 +108,13 @@ def analyze(
             raise InvalidArgumentError(
                 "Choose --include from " + ", ".join((*PATTERN_NAMES, "earnings-gap"))
             )
-    if earnings_session is not None and include is None:
+    if category is not None:
+        if category not in CATEGORIES:
+            raise InvalidArgumentError("Choose --category from " + ", ".join(CATEGORIES))
+        selected = [name for name in selected if name in CATEGORIES[category]]
+        if not selected:
+            raise InvalidArgumentError("No selected patterns belong to this category.")
+    if earnings_session is not None and include is None and category is None:
         selected.append("earnings-gap")
     if ("earnings-gap" in selected) != (earnings_session is not None):
         raise InvalidArgumentError("Use earnings-gap together with --earnings-session YYYY-MM-DD.")
@@ -189,7 +226,9 @@ def analyze(
         if command == "vcp":
             result = detections["vcp"]
         else:
-            params["include"] = selected
+            params.update(include=selected, category=category, matched_only=matched_only)
+            if set(selected).intersection((*PULLBACKS, *TREND_EVENTS, *COMPRESSION)):
+                detections.update(scan_continuation(bars, selected))
             if set(selected).intersection(SWING_PATTERNS):
                 params["pivot_width"] = width
                 detections.update(scan_swings(bars, width, selected))
@@ -211,7 +250,17 @@ def analyze(
                     rule = BASE_RULES[name]
                     params[name] = asdict(rule)
                     detections[name] = scan_base(bars, rule)
-            result = dict(patterns={name: detections[name] for name in selected})
+            if matched_only:
+                meta["insufficient_data"] = [
+                    name for name in selected if detections[name]["state"] == "insufficient_data"
+                ]
+            result = dict(
+                patterns={
+                    name: detections[name]
+                    for name in selected
+                    if not matched_only or detections[name]["state"] not in _NON_MATCHES
+                }
+            )
     result.update(
         symbol=series.symbol, as_of=end, bars_used=len(bars), params=params, warnings=warnings
     )

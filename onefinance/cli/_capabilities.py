@@ -70,6 +70,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns NVDA",
+        "ofclient patterns NVDA --category compression --matched-only",
         "ofclient patterns NVDA --include vcp,flat-base",
         "ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11",
     ],
@@ -179,10 +180,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if name == "patterns":
-        from onefinance.cli._technicals import PATTERN_NAMES
+        from onefinance.cli._technicals import CATEGORIES, PATTERN_NAMES
 
+        for argument in capability["arguments"]:
+            if argument["name"] == "--category":
+                argument.update(type="enum", allowed=list(CATEGORIES))
         capability["patterns"] = {
             "default": list(PATTERN_NAMES),
+            "categories": {key: list(names) for key, names in CATEGORIES.items()},
             "optional": {"earnings-gap": {"requires": "--earnings-session"}},
             "selection": "comma-separated --include",
         }

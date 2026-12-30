@@ -478,7 +478,7 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 14 detectors on one price history. Use comma-separated
+By default, `patterns` runs 29 detectors on one price history. Use comma-separated
 names in `--include` to select a subset. Only VCP requests a benchmark (default
 SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
@@ -512,6 +512,70 @@ using today's window. The event includes volume relative to the prior 20
 sessions. The setup includes dates, pivot, low, depth and mean volume in the
 last half divided by the first half (middle bar omitted for odd lengths).
 Volume is supporting evidence and missing volume ratios are null.
+
+#### Categories and matches
+
+```bash
+ofclient patterns NVDA --category pullback --matched-only
+ofclient patterns AMD --category compression --as-of 2026-09-11
+ofclient patterns AAPL --category trend --include power-trend,ma-cross
+```
+
+Choose one category. Combining it with `--include` takes the intersection.
+An unknown name or empty selection returns `INVALID_ARGUMENT`. The optional
+`earnings-gap` scan uses its own session input outside these categories.
+Discover the mapping under `patterns.categories` in the `patterns` entry
+of `ofclient capabilities`.
+
+| Category | Detectors |
+|---|---|
+| `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
+| `trend` | `swing-structure`, `power-trend`, `ma-cross` |
+| `compression` | `nr4`, `nr7`, `inside-day`, `inside-week`, `bb-squeeze`, `ttm-squeeze`, `atr-contraction`, `volatility-expansion` |
+| `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle` |
+| `breakout` | `breakout`, `trendline-breakout` |
+| `reversal` | `undercut-rally`, `double-bottom`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
+
+`--matched-only` omits `no_pattern`, `insufficient_data`, `invalidated`,
+`mixed` and `flat`. It retains developing setups and detected events such as
+`failed_breakout`. An empty `data.patterns` object is a successful scan.
+Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
+for all requested names.
+
+#### Pullbacks and moving averages
+
+Each rule evaluates the last completed session. EMAs start with an SMA seed.
+
+- `ema-pullback` checks EMA10 and EMA21. The average must rise over five
+  sessions, yesterday must close above it, and today's low must touch or
+  cross it with the close back above.
+- `ma50-bounce` requires a touch and close above SMA50 after ten sessions
+  with lows above their respective SMA50.
+- `ma-reclaim` lists EMA21, SMA50 and SMA200 crossed from a close at or
+  below to a close above. It requires 201 closes for all three comparisons.
+- `volume-dry-up` requires a negative five-session return and average volume
+  below 75% of the preceding 20-session mean.
+- `first-pullback` matches only on the first successful retest of the
+  `breakout` level, with lower volume than on the breakout day.
+- `power-trend` counts consecutive closes above EMA21 with EMA21 above
+  SMA50 and SMA50 higher than five sessions earlier.
+- `ma-cross` reports a `golden_cross` or `death_cross` when SMA50 crosses
+  above or below SMA200 on the latest session.
+
+#### Compression and expansion
+
+- `nr4` and `nr7` require a strictly narrower high–low range than every
+  other bar in the window. `inside-day` and `inside-week` require a lower
+  high and higher low than the previous period. Weekly comparisons use
+  the last two complete NYSE weeks, including holiday-shortened weeks.
+- `bb-squeeze` compares 20-session Bollinger bandwidth (two population
+  standard deviations on each side) with the previous 126 widths. At most
+  10% may be as narrow or narrower.
+- `ttm-squeeze` checks that both Bollinger bands lie strictly inside
+  EMA20 ± 1.5 × Wilder ATR20.
+- `atr-contraction` requires Wilder ATR5 ≤ 80% of ATR20.
+  `volatility-expansion` requires that contraction yesterday and today's
+  true range at least 1.5 times yesterday's ATR20.
 
 #### Swing structure and momentum
 

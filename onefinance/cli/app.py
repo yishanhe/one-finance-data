@@ -23,7 +23,7 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
-from onefinance.cli._technicals import PATTERN_NAMES, analyze
+from onefinance.cli._technicals import CATEGORIES, PATTERN_NAMES, analyze
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -1512,6 +1512,15 @@ def vcp(
 @app.command()
 def patterns(
     symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
+    category: str | None = typer.Option(
+        None,
+        help="Restrict --include or the default scan to one category: " + ", ".join(CATEGORIES),
+    ),
+    matched_only: bool = typer.Option(
+        False,
+        "--matched-only",
+        help="Show matches only. Unavailable detectors appear in metadata.insufficient_data.",
+    ),
     earnings_session: str | None = typer.Option(
         None, help="First session opening after the report (YYYY-MM-DD). Required for earnings-gap."
     ),
@@ -1553,6 +1562,8 @@ def patterns(
         provider,
         no_cache,
         include=include,
+        category=category,
+        matched_only=matched_only,
         earnings_session=earnings_session,
         width=pivot_width,
         benchmark=benchmark,

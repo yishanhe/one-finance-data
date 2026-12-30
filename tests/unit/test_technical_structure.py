@@ -223,6 +223,21 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "head-and-shoulders",
             "rsi-divergence",
             "macd-divergence",
+            "ema-pullback",
+            "ma50-bounce",
+            "ma-reclaim",
+            "volume-dry-up",
+            "first-pullback",
+            "power-trend",
+            "ma-cross",
+            "nr4",
+            "nr7",
+            "inside-day",
+            "inside-week",
+            "bb-squeeze",
+            "ttm-squeeze",
+            "atr-contraction",
+            "volatility-expansion",
         }
         assert results["flat-base"]["state"] == "insufficient_data"
         assert results["vcp"]["state"] == "no_pattern"
@@ -329,3 +344,87 @@ def test_divergence_uses_pivot_session_values(side: int, state: str) -> None:
         assert round(signal["second"]["oscillator"], precision) == getattr(
             compute_indicators(rows[:-1]), field
         )
+
+
+def test_ma_events_and_pullback_volume() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    rows = bars([100] * 200 + [105])
+    result = scan_continuation(rows, ["ma-cross", "ma-reclaim"])
+    assert result["ma-cross"]["state"] == "golden_cross"
+    assert result["ma-reclaim"]["reclaimed"] == ["ema21", "ma50", "ma200"]
+    rising = bars(list(range(100, 170)))
+    rising[-1] = rising[-1].model_copy(update={"low": 140})
+    result = scan_continuation(rising, ["ema-pullback", "ma50-bounce", "power-trend"])
+    assert result["power-trend"]["sessions"] == 16
+    assert result["ema-pullback"]["ema_periods"] == [10, 21]
+    assert result["ma50-bounce"]["state"] == "matched"
+    rows = bars([100] * 20 + [105, 104, 100.15, 100.15])
+    rows[20] = rows[20].model_copy(update={"volume": 500})
+    assert scan_continuation(rows[:-1], ["first-pullback"])["first-pullback"]["state"] == "matched"
+    assert scan_continuation(rows, ["first-pullback"])["first-pullback"]["state"] == "no_pattern"
+    rows = bars([100] * 20 + [99] * 5)
+    rows[-5:] = [b.model_copy(update={"volume": 10}) for b in rows[-5:]]
+    assert scan_continuation(rows, ["volume-dry-up"])["volume-dry-up"]["state"] == "matched"
+    rows[-1] = rows[-1].model_copy(update={"volume": 0})
+    assert (
+        scan_continuation(rows, ["volume-dry-up"])["volume-dry-up"]["state"] == "insufficient_data"
+    )
+
+
+def test_compression_before_expansion() -> None:
+    from onefinance.indicators.continuation import COMPRESSION, scan_continuation
+
+    rows = bars([99, 101] * 64 + [100] * 20)
+    rows[-1] = rows[-1].model_copy(update={"low": 99.95, "high": 100.05})
+    result = scan_continuation(rows, list(COMPRESSION))
+    for name in ("nr4", "nr7", "inside-day", "atr-contraction", "bb-squeeze", "ttm-squeeze"):
+        assert result[name]["state"] == "matched", name
+    assert result["volatility-expansion"]["state"] == "no_pattern"
+    expanded = scan_continuation([*rows, bars([110])[0]], ["volatility-expansion"])
+    assert expanded["volatility-expansion"]["state"] == "matched"
+
+
+def test_inside_week_ignores_open_week_and_handles_holidays() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    # MLK Day closed the exchange on 2024-01-15.
+    days = [8, 9, 10, 11, 12, 16, 17, 18, 19, 22]
+    rows = [
+        b.model_copy(update={"date": date(2024, 1, d)})
+        for b, d in zip(bars([90, 110, 95, 100, 105, 99, 101, 98, 100, 130]), days, strict=True)
+    ]
+    assert (
+        scan_continuation(rows[:8], ["inside-week"])["inside-week"]["state"] == "insufficient_data"
+    )
+    result = scan_continuation(rows, ["inside-week"])["inside-week"]
+    assert result["end"] == date(2024, 1, 19)
+    assert result["state"] == "matched"
+
+
+def test_category_filter_empty_matches_and_invalid_selection() -> None:
+    rows = bars([100] * 4)
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    args = [
+        "patterns",
+        "SPY",
+        "--as-of",
+        "2024-01-05",
+        "--category",
+        "compression",
+        "--matched-only",
+    ]
+    runner = CliRunner()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        bad = runner.invoke(app, [*args, "--include", "vcp"])
+        assert json.loads(bad.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()
+        response = runner.invoke(app, [*args, "--include", "nr4,nr7,vcp"])
+        payload = json.loads(response.stdout)
+        assert payload["data"]["patterns"] == {}
+        assert payload["data"]["params"]["include"] == ["nr4", "nr7"]
+        assert payload["metadata"]["insufficient_data"] == ["nr7"]
+        assert client.get_price_series.call_count == 1

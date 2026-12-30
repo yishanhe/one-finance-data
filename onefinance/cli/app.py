@@ -123,12 +123,17 @@ app = typer.Typer(
     help="""OneFinance CLI — unified financial data access for agents and humans.
 
     OUTPUT CONTRACT (agents, read this)
-      Every command prints one JSON envelope to stdout:
+      Data commands default to one JSON envelope on stdout:
       {"schema_version": "1.0", "status": "success|error", "command": ...,
        "data": ..., "metadata": {"source": provider, "rows": ...}}.
       On error, data is replaced by "error": {"code", "effective_code",
       "message", "retry_safe", "retry_after_seconds"} — branch on the stable
       "effective_code" (the most specific cause; "code" keeps the aggregate).
+
+    DAILY ANALYSIS
+      Use structure for price and volume metrics, ftd for index events,
+      vcp for contractions, or patterns for multiple detectors on one symbol.
+      Use --as-of YYYY-MM-DD for a completed NYSE session.
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -1394,9 +1399,9 @@ def options_analytics(
 
 @app.command()
 def structure(
-    symbol: str = typer.Argument(...),
+    symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = typer.Option(
@@ -1405,7 +1410,12 @@ def structure(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
 ) -> None:
-    """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps."""
+    """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps.
+
+    Compare closes on matching benchmark dates. Inspect recent_patterns for
+    channel breaks and engulfing candles, and warnings for missing inputs.
+    Example: ofclient structure AAPL --benchmark SPY --as-of 2026-09-11
+    """
     data, meta = analyze(
         _make_client(config),
         "structure",
@@ -1421,10 +1431,12 @@ def structure(
 
 @app.command()
 def ftd(
-    symbol: str = typer.Argument("^GSPC"),
+    symbol: str = typer.Argument("^GSPC", help="One index or ETF, e.g. ^IXIC or SPY."),
     gain_pct: float = typer.Option(1.25, help="Minimum follow-through gain in percent."),
-    first_day: int = typer.Option(4, help="First eligible rally day."),
-    last_day: int = typer.Option(10, help="Last eligible rally day."),
+    first_day: int = typer.Option(4, help="First eligible rally day (at least 2)."),
+    last_day: int = typer.Option(
+        10, help="Last eligible rally day, inclusive (at least --first-day)."
+    ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = typer.Option(
@@ -1433,7 +1445,13 @@ def ftd(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
 ) -> None:
-    """Follow-through and distribution days for one index or ETF."""
+    """Follow-through and distribution days for one index or ETF.
+
+    A qualifying rally day needs a gain at or above --gain-pct on higher volume
+    than the previous session. Read events for confirmations and invalidations,
+    and distribution_pressure for active 5/15/25-session age counts.
+    Example: ofclient ftd SPY --first-day 4 --last-day 10
+    """
     data, meta = analyze(
         _make_client(config),
         "ftd",
@@ -1450,15 +1468,17 @@ def ftd(
 
 @app.command()
 def vcp(
-    symbol: str = typer.Argument(...),
+    symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
     pivot_basis: str = typer.Option(
-        "last", help="Pivot level: last swing high or range high (last, range)."
+        "last", help="VCP pivot: final leg high (last) or consolidation high (range)."
     ),
-    min_contractions: int = typer.Option(2, help="Minimum successive contracting legs."),
+    min_contractions: int = typer.Option(
+        2, help="VCP minimum consecutive contractions (at least 2)."
+    ),
     max_final_depth_pct: float = typer.Option(
-        10.0, help="Maximum final pullback depth in percent."
+        10.0, help="VCP final pullback limit in percent (above 0, up to 100)."
     ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
@@ -1468,7 +1488,11 @@ def vcp(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
 ) -> None:
-    """Successive shallower pullbacks with higher lows and a confirmed pivot."""
+    """Identify successive shallower pullbacks with higher lows.
+
+    Inspect contractions, trend_checks and breakout for price and volume evidence.
+    Example: ofclient vcp NVDA --pivot-basis range --min-contractions 3
+    """
     data, meta = analyze(
         _make_client(config),
         "vcp",
@@ -1487,21 +1511,23 @@ def vcp(
 
 @app.command()
 def patterns(
-    symbol: str = typer.Argument(...),
+    symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
     earnings_session: str | None = typer.Option(
-        None, help="First session reacting to earnings (YYYY-MM-DD). Enables earnings-gap."
+        None, help="First session opening after the report (YYYY-MM-DD). Required for earnings-gap."
     ),
     include: str | None = typer.Option(
-        None, help="Comma-separated selection. Defaults to all: " + ", ".join(PATTERN_NAMES)
+        None, help="Comma-separated names. Default daily scans: " + ", ".join(PATTERN_NAMES)
     ),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
-    pivot_width: int = typer.Option(3, help="Sessions on each side required to confirm a pivot."),
+    pivot_width: int = typer.Option(3, help="Sessions on each side of a confirmed swing (1–30)."),
     pivot_basis: str = typer.Option(
-        "last", help="Pivot level: last swing high or range high (last, range)."
+        "last", help="VCP pivot: final leg high (last) or consolidation high (range)."
     ),
-    min_contractions: int = typer.Option(2, help="Minimum successive contracting legs."),
+    min_contractions: int = typer.Option(
+        2, help="VCP minimum consecutive contractions (at least 2)."
+    ),
     max_final_depth_pct: float = typer.Option(
-        10.0, help="Maximum final pullback depth in percent."
+        10.0, help="VCP final pullback limit in percent (above 0, up to 100)."
     ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
@@ -1511,7 +1537,14 @@ def patterns(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
 ) -> None:
-    """Scan a shared daily price history for selected patterns."""
+    """Scan one symbol and read each result under data.patterns[NAME].
+
+    Swing confirmation uses --pivot-width sessions on each side. The benchmark
+    and contraction options apply to VCP. For earnings-gap, supply the reaction
+    date with --earnings-session. With --include, list earnings-gap explicitly.
+
+    Example: ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11
+    """
     data, meta = analyze(
         _make_client(config),
         "patterns",

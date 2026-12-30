@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import typer
 from typer.testing import CliRunner, Result
 
 from onefinance.cli._capabilities import build_capabilities, registered_command_names
@@ -689,6 +691,20 @@ class TestCapabilitiesCommand:
             assert "freshness_type" in cmd
             assert "arguments" in cmd
             assert "examples" in cmd
+
+    def test_manifest_examples_parse_without_running_handlers(self) -> None:
+        root = typer.main.get_command(app)
+        for entry in build_capabilities(app)["commands"]:
+            for example in entry["examples"]:
+                words = shlex.split(example)
+                assert words.pop(0) == "ofclient"
+                command = root
+                for name in entry["name"].split():
+                    assert words.pop(0) == name
+                    assert isinstance(command, typer.core.TyperGroup)
+                    command = command.commands[name]
+                with command.make_context(entry["name"], words) as context:
+                    assert not context.args
 
     def test_manifest_covers_every_registered_command(self) -> None:
         manifest = build_capabilities(app)

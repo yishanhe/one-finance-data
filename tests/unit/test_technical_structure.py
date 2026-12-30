@@ -217,6 +217,12 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "undercut-rally",
             "double-bottom",
             "cup-with-handle",
+            "swing-structure",
+            "trendline-breakout",
+            "triangle",
+            "head-and-shoulders",
+            "rsi-divergence",
+            "macd-divergence",
         }
         assert results["flat-base"]["state"] == "insufficient_data"
         assert results["vcp"]["state"] == "no_pattern"
@@ -273,3 +279,53 @@ def test_earnings_drift_stops_at_cutoff() -> None:
     assert earnings_gap(rows[:2], rows[1].date)["forward_returns_pct"]["1"] is None
     error = CliRunner().invoke(app, ["patterns", "NVDA", "--include", "earnings-gap"])
     assert json.loads(error.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+
+
+def test_triangle_and_trendline_confirmation() -> None:
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars([100, 110, 90, 106, 94, 98, 105])
+    names = ["triangle", "trendline-breakout", "swing-structure"]
+    setup = scan_swings(rows[:-1], 1, names)
+    assert setup["triangle"]["kind"] == "symmetrical"
+    assert setup["triangle"]["state"] == "forming"
+    assert setup["swing-structure"]["high"] == "LH"
+    assert setup["swing-structure"]["low"] == "HL"
+    result = scan_swings(rows, 1, names)
+    for name in names[:2]:
+        assert result[name]["event"]["date"] == rows[-1].date
+        assert result[name]["event"]["direction"] == "up"
+        assert result[name]["event"]["level"] == pytest.approx(100.1)
+
+
+@pytest.mark.parametrize(("side", "kind", "direction"), [(1, "top", "down"), (-1, "bottom", "up")])
+def test_head_shoulders_confirmation(side: int, kind: str, direction: str) -> None:
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars([100 + side * x for x in [0, 10, 0, 20, 0, 10, 4, -2]])
+    name = "head-and-shoulders"
+    assert scan_swings(rows[:-2], 1, [name])[name]["state"] == "insufficient_data"
+    assert scan_swings(rows[:-1], 1, [name])[name]["state"] == "forming"
+    result = scan_swings(rows, 1, [name])[name]
+    assert result["kind"] == kind
+    assert result["event"]["direction"] == direction
+    assert result["confirmed_on"] == rows[-2].date
+
+
+@pytest.mark.parametrize(("side", "state"), [(1, "bearish"), (-1, "bullish")])
+def test_divergence_uses_pivot_session_values(side: int, state: str) -> None:
+    from onefinance.indicators.core import compute_indicators
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars([100 + side * x for x in [*range(31), 15, 16, 17, 19, 21, 23, 25, 27, 29, 31, 29]])
+    for name, field, precision in [
+        ("rsi-divergence", "rsi14", 2),
+        ("macd-divergence", "macd_dif", 4),
+    ]:
+        assert scan_swings(rows[:-1], 1, [name])[name]["state"] == "no_pattern"
+        signal = scan_swings(rows, 1, [name])[name]
+        assert signal["state"] == state
+        assert signal["confirmed_on"] == rows[-1].date
+        assert round(signal["second"]["oscillator"], precision) == getattr(
+            compute_indicators(rows[:-1]), field
+        )

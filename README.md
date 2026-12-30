@@ -33,144 +33,9 @@ These are computed locally from free data, so they work with no API key:
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
-### Daily technical analysis in the CLI
-
-```bash
-ofclient structure AAPL --benchmark SPY --as-of 2026-12-18
-ofclient ftd '^GSPC' --gain-pct 1.25 --first-day 4 --last-day 10
-ofclient vcp NVDA --pivot-basis range --min-contractions 3
-ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
-```
-
-The commands use up to 400 calendar days of daily OHLCV ending at the last
-completed NYSE session on or before `--as-of` (default today). Each returns the
-actual session, bar count, parameters, warnings and price-series metadata. A
-missing session, unsettled bar or detected unsafe split returns
-`INSUFFICIENT_DATA`. A short history yields null for unavailable rolling
-metrics. Zero volume makes the affected volume ratios unknown. Historical
-runs use the provider's current revision of the price history.
-
-- **structure** reports MA50/150/200, the 20-session percentage change in MA200,
-  252-session highs/lows and distances, and ADR20 (mean daily high/low minus
-  one, in percent). Volume measures compare the last 5 sessions with the
-  preceding 50 and sum up-day versus down-day volume over 50 sessions.
-  Relative strength divides the two closing prices on matching dates, showing
-  the ratio line, its 63/126/252-session percentage changes and a 252-session
-  high flag. An unavailable benchmark only affects relative strength.
-  Strict swing extrema include the date the right-hand window confirmed them.
-  Open gaps list original high/low boundaries until fully filled.
-
-  Additional primitives in `structure` use the same settled window:
-
-  | JSON field | Measurement |
-  |---|---|
-  | `recent_patterns` | Last 20 sessions of closes strictly outside prior 20/55-session ranges with volume ratios, and opposite-color candles whose real bodies cover the previous body (equal boundaries included). Counts show available comparisons for each lookback. |
-  | `trend.ema21`, `trend.ema50`, `trend.ma50_change_5_pct` | SMA-seeded EMAs and five-session percentage change of the 50-session SMA. |
-  | `avg_dollar_volume_20` | Mean of close × volume over 20 sessions in quote currency. |
-  | `pocket_pivot_volume` | Up close with volume strictly above every down-close session in the previous 10 sessions. Null without a usable down-day comparison. Consolidation context is evaluated separately. |
-  | `session` | Body and wick percentages of the daily range, opening gap and close-to-close change versus the previous close (%), and close location within today's low–high range (0–100%, null for a flat bar). |
-  | `trend.from_ma{20,50,150,200}_pct` | Signed percentage distance from each simple moving average. |
-  | `atr14_pct`, `tightness_pct` | Wilder ATR14 as a percentage of close, and the 5/10-session high-to-low span as a percentage of the window low. |
-  | `prior_channels` | High, low and signed close distances (%) for the preceding 20/55 sessions. A positive distance from the prior high identifies a close above the channel. Today's bar is excluded from the boundaries. `undercut_reclaimed` requires a low below the channel and a close back above its lower edge. |
-  | `volume_to_prior_mean` | Latest volume divided by the mean of the preceding 5/20/50 sessions. |
-  | `relative_strength.excess_return_pp` | Symbol price return less benchmark price return over 63/126/252 sessions, in percentage points, using matched endpoints. |
-
-
-- **ftd** evaluates one index or ETF per call (default `^GSPC`). A correction
-  requires a 3% decline from a closing high in the prior 40 sessions and
-  three down closes. After a correction low, an up close or an upper-half
-  close starts the rally. A close below day one's low ends the attempt.
-  Defaults qualify days 4–10 on a gain of at least 1.25% and higher volume
-  than the prior session. Events record invalidation on a close below the
-  FTD low or supersession by a fresh correction. The last 25 sessions include
-  distribution days (loss of at least 0.2% on higher volume) and stalling
-  candidates (0–0.4% gain on higher volume, closing in the lower half).
-  `distribution_pressure` counts active events with age ≤5/15/25 sessions
-  (today is zero, so age 25 includes one extra session versus `distribution_days_25`).
-  A subsequent close at least 5% above the event close retires it permanently.
-  Counts are null when history or volume is incomplete.
-- **vcp** reports the latest consecutive high-to-low legs with decreasing
-  depths and rising lows. The final leg's high is the pivot. By default two
-  legs and a final depth at most 10% qualify. Subsequent closes above the pivot
-  flag a breakout, and a breach of the final low flags invalidation. The
-  report includes each leg's dates, depth, duration and volume relative to
-  its preceding 50 sessions. Trend checks, relative strength versus
-  `--benchmark`, 5/10-session tightness and volume dry-up are available as
-  separate evidence for the caller's filters.
-  `--pivot-basis range` uses the highest high from the first leg's high through
-  the last leg's low. The default `last` uses the final leg's high. Each leg
-  reports mean volume, its ratio to the prior leg and whether its lowest volume
-  fell below the preceding 20-session minimum. `declining_leg_volume` checks
-  strict sequential decreases. For a valid setup, `breakout` records the first
-  close above the selected pivot from the final low's confirmation onward,
-  volume vs the prior 20 sessions, close location and next close when available.
-  The CLI reports price and volume evidence separately from market-wide rankings.
-
-### Scan several price patterns at once
-
-```bash
-ofclient patterns NVDA
-ofclient patterns NVDA --include vcp,flat-base --as-of 2026-09-11 --pivot-basis range --min-contractions 3
-ofclient patterns AMD --include bull-flag,high-tight-flag
-ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
-```
-
-Read `data.patterns[pattern_name]` for each detector. Eight price patterns run by default
-on one symbol history. Only VCP uses a benchmark. The pivot width also applies to cups and double bottoms. VCP
-fields match `ofclient vcp` with common fields such as `as_of`, `params` and
-`warnings` shared at the top of `data`. Each detector can report
-`insufficient_data` with `required_bars` independently.
-
-| Pattern | Daily price rules |
-|---|---|
-| `flat-base` | 25–50 sessions, high-to-low depth ≤15%, overlapping price ranges in the first and last halves. |
-| `bull-flag` | Closing gain ≥25% over 1–20 sessions, then a 5–25 session flag retracing at most half of the advance. |
-| `high-tight-flag` | Closing gain ≥100% over 20–40 sessions, then a 5–20 session flag with high-to-low depth ≤25%. |
-
-For flat bases and both flags, the longest qualifying trailing window wins.
-A flag starts at its pole's closing high. Its pole starts at the lowest
-eligible close and no later flag close may exceed the starting close.
-The scan compares today's close with yesterday's range first. A close above
-the high gives `broken_out` and a close below the low gives `invalidated`
-on that session. Otherwise the scan reports `consolidating` or `no_pattern`
-using today's window. The event includes volume relative to the prior 20
-sessions. The setup includes dates, pivot, low, depth and mean volume in the
-last half divided by the first half (middle bar omitted for odd lengths).
-Volume is supporting evidence and missing volume ratios are null.
-
-#### Breakouts, reversals and earnings reactions
-
-These are daily screening rules. The 400-calendar-day history limits the length
-of observable setups. Swing highs and lows need `--pivot-width` sessions on
-both sides (default 3).
-
-- `breakout` tracks the first close above the prior 20-session high for up to
-  20 more sessions. The pivot stays fixed. A touch or undercut that closes at
-  or above it is a retest. A close below it ends the breakout. A fresh breakout
-  can replace a failed one.
-- `undercut-rally` looks for the latest breach of a prior 20-session low in
-  the latest six sessions. A close back above that level, even on the breach
-  day, reclaims it. A later close below invalidates the reclaim.
-- `double-bottom` pairs confirmed lows 10–65 sessions apart within 5% of
-  each other. The intervening high must rise at least 10% above the higher low
-  and sets the neckline. No intervening low can undercut both bottoms.
-- `cup-with-handle` requires swing highs within 5% at least 29 sessions apart,
-  depth of 12–35%, a trough in the middle half, and lows in the bottom fifth
-  of the cup at least five sessions apart. The initial handle spans five
-  sessions or the pivot width, whichever is longer. Its depth is capped at
-  12% and one third of cup depth. The right rim sets the pivot.
-
-Cups and double bottoms remain visible for 20 sessions after confirmation.
-A close above the pivot records a breakout. A close below the handle low
-or lower bottom invalidates the setup.
-
-For an earnings reaction, supply `--include earnings-gap --earnings-session YYYY-MM-DD`
-with the first session opening after the announcement (the next trading day
-for an after-close release). Without `--include`, supplying the date adds this
-analysis to the default scan. The caller supplies the event date. The CLI
-measures the opening gap from the prior close and raw returns from the
-reaction close through the cutoff and at 1/5/10/20 sessions. Horizons beyond
-`--as-of` are null. These returns include overall market moves.
+The CLI also supports [daily technical analysis](#daily-technical-analysis-in-the-cli)
+and [multi-pattern scans](#scan-several-price-patterns-at-once). Run
+`ofclient patterns --help` to see the detectors in your installed version.
 
 ## Quick start (no API keys)
 
@@ -267,8 +132,8 @@ providers:
 | Variable | Effect |
 |---|---|
 | `OFCLIENT_OUTPUT` | Default output format (`json`, `table`, `csv`) |
-| `OFCLIENT_NO_CACHE` | Set `1` to bypass cache on all calls |
-| `OFCLIENT_DRY_RUN` | Set `1` to dry-run all calls |
+| `OFCLIENT_NO_CACHE` | Set `1` to bypass cache reads on supported commands |
+| `OFCLIENT_DRY_RUN` | Set `1` for commands supporting `--dry-run` |
 | `OFCLIENT_CONFIG` | Path to a custom config YAML file |
 | `OFCLIENT_VERBOSE` | Set `1` to write provider and library logs to stderr (same as `--verbose`) |
 
@@ -435,12 +300,17 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 # Fundamentals
 ofclient financials AAPL --statement income --period annual
 ofclient info AAPL
+ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
 ofclient ratios AAPL --period annual --fresh
 ofclient earnings AAPL
 ofclient estimates AAPL                     # forward-looking analyst estimates
 
 # Technical analysis
+ofclient structure AAPL --benchmark SPY
+ofclient ftd SPY
+ofclient vcp NVDA
+ofclient patterns NVDA --include breakout,triangle,rsi-divergence
 ofclient indicators AAPL                    # MA5-MA200, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
 ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
@@ -464,7 +334,11 @@ ofclient sentiment                          # market-wide put/call ratio
 
 # Options
 ofclient options AAPL                       # list available expiration dates
-ofclient options AAPL --expiration 2026-06-20   # full options chain (quote_quality, mid)
+# Use an expiration returned by the command above for options and maxpain.
+ofclient options AAPL --expiration 2027-01-15
+ofclient maxpain AAPL --expiration 2027-01-15
+ofclient gex AAPL
+ofclient ivrank AAPL
 
 # Market-wide
 ofclient screen "sector=Technology"
@@ -494,6 +368,8 @@ ofclient price AAPL --range 1y --dry-run
 ofclient quote AAPL --provider finnhub --no-cache
 
 # Introspection
+ofclient doctor
+ofclient warm AAPL MSFT --endpoints price,indicators
 ofclient cache stats
 ofclient providers status
 ofclient providers check                    # validate API keys, instantiation, tier refs
@@ -513,13 +389,193 @@ ofclient audit follow --status error        # stream errors only
 ofclient audit truncate --confirm           # permanently clear all entries
 ```
 
+### Daily technical analysis in the CLI
+
+```bash
+ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11
+ofclient structure AAPL --benchmark SPY --as-of 2026-12-18
+ofclient ftd '^GSPC' --gain-pct 1.25 --first-day 4 --last-day 10
+ofclient vcp NVDA --pivot-basis range --min-contractions 3
+ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
+```
+
+These four CLI commands take one symbol per call. In a source checkout, use
+`uv run ofclient` for the examples here. The published 0.6.0 release supports
+`structure`, `ftd` and `vcp`. The combined scan and `--pivot-basis` are newer.
+
+The commands request daily OHLCV from 400 calendar days before the last
+completed NYSE session through that session. `--as-of` sets the inclusive cutoff
+(default today in US/Eastern). Weekends and holidays roll back to the previous
+close. Future dates return `INVALID_ARGUMENT`. Each command returns the
+actual session, bar count, parameters, warnings and price-series metadata. A
+missing session, unsettled bar or detected unsafe split returns
+`INSUFFICIENT_DATA`. A short history yields null for unavailable rolling
+metrics. Zero volume makes the affected volume ratios unknown. Historical
+runs use the provider's current revision of the price history.
+
+- **structure** reports MA20/50/150/200, the 20-session percentage change in MA200,
+  252-session highs/lows and distances, and ADR20 (mean daily high/low minus
+  one, in percent). Volume measures compare the last 5 sessions with the
+  preceding 50 and sum up-day versus down-day volume over 50 sessions.
+  Relative strength divides the two closing prices on matching dates, showing
+  the ratio line, its 63/126/252-session percentage changes and a 252-session
+  high flag. An unavailable benchmark only affects relative strength.
+  Strict swing extrema include the date the right-hand window confirmed them.
+  Open gaps list original high/low boundaries until fully filled.
+
+  Additional primitives in `structure` use the same settled window:
+
+  | JSON field | Measurement |
+  |---|---|
+  | `recent_patterns` | Last 20 sessions of closes strictly outside prior 20/55-session ranges with volume ratios, and opposite-color candles whose real bodies cover the previous body (equal boundaries included). Counts show available comparisons for each lookback. |
+  | `trend.ema21`, `trend.ema50`, `trend.ma50_change_5_pct` | SMA-seeded EMAs and five-session percentage change of the 50-session SMA. |
+  | `avg_dollar_volume_20` | Mean of close × volume over 20 sessions in quote currency. |
+  | `pocket_pivot_volume` | Up close with volume strictly above every down-close session in the previous 10 sessions. Null without a usable down-day comparison. Consolidation context is evaluated separately. |
+  | `session` | Body and wick percentages of the daily range, opening gap and close-to-close change versus the previous close (%), and close location within today's low–high range (0–100%, null for a flat bar). |
+  | `trend.from_ma{20,50,150,200}_pct` | Signed percentage distance from each simple moving average. |
+  | `atr14_pct`, `tightness_pct` | Wilder ATR14 as a percentage of close, and the 5/10-session high-to-low span as a percentage of the window low. |
+  | `prior_channels` | High, low and signed close distances (%) for the preceding 20/55 sessions. A positive distance from the prior high identifies a close above the channel. Today's bar is excluded from the boundaries. `undercut_reclaimed` requires a low below the channel and a close back above its lower edge. |
+  | `volume_to_prior_mean` | Latest volume divided by the mean of the preceding 5/20/50 sessions. |
+  | `relative_strength.excess_return_pp` | Symbol price return less benchmark price return over 63/126/252 sessions, in percentage points, using matched endpoints. |
+
+
+- **ftd** evaluates one index or ETF per call (default `^GSPC`). A correction
+  requires a 3% decline from a closing high in the prior 40 sessions and
+  three down closes. After a correction low, an up close or an upper-half
+  close starts the rally. A close below day one's low ends the attempt.
+  Defaults qualify days 4–10 on a gain of at least 1.25% and higher volume
+  than the prior session. Events record invalidation on a close below the
+  FTD low or supersession by a fresh correction. The last 25 sessions include
+  distribution days (loss of at least 0.2% on higher volume) and stalling
+  candidates (0–0.4% gain on higher volume, closing in the lower half).
+  `distribution_pressure` counts active events with age ≤5/15/25 sessions
+  (today is zero, so age 25 includes one extra session versus `distribution_days_25`).
+  A subsequent close at least 5% above the event close retires it permanently.
+  Counts are null when history or volume is incomplete.
+- **vcp** reports the latest consecutive high-to-low legs with decreasing
+  depths and rising lows. By default two
+  legs and a final depth at most 10% qualify. Subsequent closes above the pivot
+  flag a breakout, and a breach of the final low flags invalidation. The
+  report includes each leg's dates, depth, duration and volume relative to
+  its preceding 50 sessions. Trend checks, relative strength versus
+  `--benchmark`, 5/10-session tightness and volume dry-up are available as
+  separate evidence for the caller's filters.
+  `--pivot-basis range` uses the highest high from the first leg's high through
+  the last leg's low. The default `last` uses the final leg's high. Each leg
+  reports mean volume, its ratio to the prior leg and whether its lowest volume
+  fell below the preceding 20-session minimum. `declining_leg_volume` checks
+  strict sequential decreases. For a valid setup, `breakout` records the first
+  close above the selected pivot from the final low's confirmation onward,
+  volume vs the prior 20 sessions, close location and next close when available.
+  The CLI reports price and volume evidence separately from market-wide rankings.
+
+### Scan several price patterns at once
+
+```bash
+ofclient patterns NVDA
+ofclient patterns NVDA --include vcp,flat-base --as-of 2026-09-11 --pivot-basis range --min-contractions 3
+ofclient patterns AMD --include bull-flag,high-tight-flag
+ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
+```
+
+By default, `patterns` runs 14 detectors on one price history. Use comma-separated
+names in `--include` to select a subset. Only VCP requests a benchmark (default
+SPY). The pivot width also applies to cups, double bottoms and swing analysis.
+The VCP result shares its fields with `ofclient vcp`.
+
+| JSON path | How to use it |
+|---|---|
+| `data.as_of`, `data.bars_used` | Check the actual session and available history. |
+| `data.params.include` | See the selected names in output order. |
+| `data.patterns[NAME].state` | Inspect each detector independently. Multiple patterns can match. `insufficient_data` indicates missing history. `no_pattern` means no qualifying setup was found. |
+| `data.warnings`, `metadata` | Check volume and benchmark limitations, sources, filled sessions and split coverage. |
+
+For example, list each detector and its state with `jq`:
+
+```bash
+ofclient patterns NVDA --format json | jq '.data.patterns | map_values(.state)'
+```
+
+| Pattern | Daily price rules |
+|---|---|
+| `flat-base` | 25–50 sessions, high-to-low depth ≤15%, overlapping price ranges in the first and last halves. |
+| `bull-flag` | Closing gain ≥25% over 1–20 sessions, then a 5–25 session flag retracing at most half of the advance. |
+| `high-tight-flag` | Closing gain ≥100% over 20–40 sessions, then a 5–20 session flag with high-to-low depth ≤25%. |
+
+For flat bases and both flags, the longest qualifying trailing window wins.
+A flag starts at its pole's closing high. Its pole starts at the lowest
+eligible close and no later flag close may exceed the starting close.
+The scan compares today's close with yesterday's range first. A close above
+the high gives `broken_out` and a close below the low gives `invalidated`
+on that session. Otherwise the scan reports `consolidating` or `no_pattern`
+using today's window. The event includes volume relative to the prior 20
+sessions. The setup includes dates, pivot, low, depth and mean volume in the
+last half divided by the first half (middle bar omitted for odd lengths).
+Volume is supporting evidence and missing volume ratios are null.
+
+#### Swing structure and momentum
+
+```bash
+ofclient patterns NVDA --include swing-structure,trendline-breakout,triangle
+ofclient patterns AAPL --include head-and-shoulders,rsi-divergence,macd-divergence --pivot-width 3
+```
+
+The following scans share confirmed pivots. With the default width of three,
+a strict high or low becomes available three sessions later. Use
+`confirmed_on` for replay. Results describe the most recent qualifying
+relationships between the latest anchors. New pivots can replace them.
+Event prices use lines projected in trading sessions. Crossings use closes.
+
+| Pattern | Daily screening rule |
+|---|---|
+| `swing-structure` | Compare the latest two highs and two lows. HH + HL means uptrend, LH + LL means downtrend. Equal highs/lows are EH/EL. Other combinations are mixed. |
+| `trendline-breakout` | First close above descending resistance or below ascending support through the latest pair of highs or lows. Reject lines crossed before the second anchor was confirmed. Return the more recent crossing. |
+| `triangle` | Four alternating swings with converging boundaries. Highs or lows within 1% define the horizontal side of ascending or descending triangles. Symmetrical triangles require both sides to move inward by more than 1%. |
+| `head-and-shoulders` | Five alternating swings. Shoulders differ by at most 5%, the head extends at least 3% beyond each. Tops break below the neckline and bottoms above it. A close past the head before breakout invalidates the setup. |
+| `rsi-divergence`, `macd-divergence` | Higher high with a lower oscillator reading is bearish. Lower low with a higher reading is bullish. Compare RSI14 or MACD DIF (EMA12 minus EMA26) on the two pivot dates, using unrounded values. |
+
+#### Breakouts, reversals and earnings reactions
+
+These are daily screening rules. The fixed history limits the length
+of observable setups. Swing highs and lows need `--pivot-width` sessions on
+both sides (default 3).
+
+- `breakout` tracks the first close above the prior 20-session high for up to
+  20 more sessions. The pivot stays fixed. A touch or undercut that closes at
+  or above it is a retest. A close below it ends the breakout. A fresh breakout
+  can replace a failed one.
+- `undercut-rally` looks for the latest breach of a prior 20-session low in
+  the latest six sessions. A close back above that level, even on the breach
+  day, reclaims it. A later close below invalidates the reclaim.
+- `double-bottom` pairs confirmed lows 10–65 sessions apart within 5% of
+  each other. The intervening high must rise at least 10% above the higher low
+  and sets the neckline. No intervening low can undercut both bottoms.
+- `cup-with-handle` requires swing highs within 5% at least 29 sessions apart,
+  depth of 12–35%, a trough in the middle half, and lows in the bottom fifth
+  of the cup at least five sessions apart. The initial handle spans five
+  sessions or the pivot width, whichever is longer. Its depth is capped at
+  12% and one third of cup depth. The right rim sets the pivot.
+
+Cups and double bottoms remain visible for 20 sessions after confirmation.
+A close above the pivot records a breakout. A close below the handle low
+or lower bottom invalidates the setup.
+
+For an earnings reaction, supply `--include earnings-gap --earnings-session YYYY-MM-DD`
+with the first session opening after the announcement (the next trading day
+for an after-close release). Without `--include`, supplying the date adds this
+analysis to the default scan. The caller supplies the event date. The CLI
+measures the opening gap from the prior close and raw returns from the
+reaction close through the cutoff and at 1/5/10/20 sessions. Horizons beyond
+`--as-of` are null. These returns include overall market moves.
+
 ### Reading data quality and recovery signals
 
 `ofclient capabilities` reports `quality_version: 2` alongside the existing 1.0
 envelope version. Each command declares its default JSON `data_shape` and
 `fields`. For model-backed results, `nullable_fields` lists values that may
 be null. Check `by_statement`, `with_expiration` and `batch` for variants.
-Single-symbol shapes are unchanged.
+The `patterns` command entry includes `patterns.default` for daily detector names
+and `patterns.optional` for detectors requiring extra inputs.
 
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes

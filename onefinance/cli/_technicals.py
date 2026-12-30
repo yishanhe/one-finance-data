@@ -25,8 +25,9 @@ from onefinance.indicators.formations import (
 )
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
+from onefinance.indicators.swings import SWING_PATTERNS, scan_swings
 
-PATTERN_NAMES = ("vcp", *BASE_RULES, *DAILY_PATTERNS)
+PATTERN_NAMES = ("vcp", *BASE_RULES, *DAILY_PATTERNS, *SWING_PATTERNS)
 
 
 def _validated(series: PriceSeries, end: date) -> None:
@@ -189,6 +190,9 @@ def analyze(
             result = detections["vcp"]
         else:
             params["include"] = selected
+            if set(selected).intersection(SWING_PATTERNS):
+                params["pivot_width"] = width
+                detections.update(scan_swings(bars, width, selected))
             if "breakout" in selected:
                 detections["breakout"] = breakout(bars)
             if "undercut-rally" in selected:

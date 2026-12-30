@@ -66,10 +66,14 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient indicators AAPL --range 1y",
         "ofclient indicators NVDA,AMD --no-quote",
     ],
-    "structure": ["ofclient structure AAPL"],
-    "ftd": ["ofclient ftd SPY"],
-    "patterns": ["ofclient patterns NVDA", "ofclient patterns NVDA --include vcp,flat-base"],
-    "vcp": ["ofclient vcp NVDA"],
+    "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
+    "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
+    "patterns": [
+        "ofclient patterns NVDA",
+        "ofclient patterns NVDA --include vcp,flat-base",
+        "ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11",
+    ],
+    "vcp": ["ofclient vcp NVDA --pivot-basis range --min-contractions 3"],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
     "financials": ["ofclient financials AAPL --statement income --period annual"],
@@ -78,7 +82,30 @@ _EXAMPLES: dict[str, list[str]] = {
     "insiders": ["ofclient insiders AAPL --since 2024-01-01"],
     "ratios": ["ofclient ratios AAPL --period annual", "ofclient ratios AAPL --fresh"],
     "earnings": ["ofclient earnings AAPL"],
-    "options": ["ofclient options AAPL", "ofclient options AAPL --expiration 2026-06-20"],
+    "options": ["ofclient options AAPL", "ofclient options AAPL --expiration 2027-01-15"],
+    "actions": ["ofclient actions AAPL"],
+    "analyst": ["ofclient analyst AAPL"],
+    "dcf": ["ofclient dcf AAPL"],
+    "earnings-date": ["ofclient earnings-date AAPL"],
+    "estimates": ["ofclient estimates AAPL"],
+    "filing-section": ["ofclient filing-section AAPL --section risk_factors"],
+    "filings": ["ofclient filings AAPL"],
+    "fund-holdings": ["ofclient fund-holdings SPY"],
+    "gex": ["ofclient gex AAPL"],
+    "holders": ["ofclient holders AAPL"],
+    "industry": ["ofclient industry semiconductors"],
+    "ivrank": ["ofclient ivrank AAPL"],
+    "maxpain": ["ofclient maxpain AAPL --expiration 2027-01-15"],
+    "news": ["ofclient news AAPL"],
+    "options-analytics": ["ofclient options-analytics AAPL"],
+    "peers": ["ofclient peers AAPL"],
+    "ratings": ["ofclient ratings AAPL"],
+    "screen": ["ofclient screen sector=Technology"],
+    "search": ["ofclient search apple"],
+    "sector": ["ofclient sector technology"],
+    "short-interest": ["ofclient short-interest AAPL"],
+    "snapshot": ["ofclient snapshot AAPL"],
+    "warm": ["ofclient warm AAPL MSFT --endpoints price,indicators"],
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
 }
 
@@ -151,6 +178,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if name == "patterns":
+        from onefinance.cli._technicals import PATTERN_NAMES
+
+        capability["patterns"] = {
+            "default": list(PATTERN_NAMES),
+            "optional": {"earnings-gap": {"requires": "--earnings-session"}},
+            "selection": "comma-separated --include",
+        }
     if name == "indicators":
         capability["indicators"] = _indicator_fields()
     return capability

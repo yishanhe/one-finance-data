@@ -1,0 +1,34 @@
+"""State transitions and descriptive outcomes from historical pattern scans."""
+
+from datetime import date
+from statistics import fmean
+from typing import Any
+
+from onefinance.core.models import PriceBar
+from onefinance.indicators.structure import change
+
+
+def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
+    """Measure each observed run once, from its first matching close."""
+    indices = {b.date: i for i, b in enumerate(bars)}
+    hits = {indices[d] for d in dates}
+    starts = sorted(i for i in hits if i - 1 not in hits)
+    horizons = {}
+    for n in (1, 5, 10, 20):
+        valid = [i for i in starts if i + n < len(bars)]
+        returns = [change(bars[i + n].close, bars[i].close) for i in valid]
+        drawdowns = []
+        for i in valid:
+            peak = bars[i].close
+            worst = 0.0
+            for b in bars[i + 1 : i + n + 1]:
+                peak = max(peak, b.close)
+                worst = min(worst, change(b.close, peak))
+            drawdowns.append(worst)
+        horizons[str(n)] = dict(
+            samples=len(valid),
+            mean_return_pct=fmean(returns) if valid else None,
+            positive_rate_pct=100 * sum(r > 0 for r in returns) / len(valid) if valid else None,
+            worst_drawdown_pct=min(drawdowns, default=None),
+        )
+    return dict(matching_bars=len(hits), runs=len(starts), horizons=horizons)

@@ -1033,6 +1033,63 @@ class OneFinanceClient:
     # Derived — technical indicators computed from price_history
     # -------------------------------------------------------------------
 
+    def get_patterns(
+        self,
+        symbol: str,
+        *,
+        include: str | None = None,
+        category: str | None = None,
+        timeframe: str = "daily",
+        within: int = 1,
+        matched_only: bool = False,
+        lifecycle: bool = False,
+        stats: bool = False,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        level: float | None = None,
+        anchor: str | None = None,
+        earnings_session: str | None = None,
+        report_date: str | None = None,
+        pivot_width: int = 3,
+        pivot_basis: str = "last",
+        min_contractions: int = 2,
+        max_final_depth_pct: float = 10,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Return pattern data and metadata for one ticker. Dates are ISO inputs.
+
+        Use comma-separated include names or a category. Timeframe both selects
+        confluence. Lifecycle and stats require a replay window of at least two bars.
+        """
+        from onefinance.indicators.scanner import analyze
+
+        data, metadata = analyze(
+            self,
+            "patterns",
+            symbol,
+            as_of,
+            provider,
+            no_cache,
+            include=include,
+            category=category,
+            timeframe=timeframe,
+            within=within,
+            matched_only=matched_only,
+            lifecycle=lifecycle,
+            stats=stats,
+            benchmark=benchmark,
+            level=level,
+            anchor=anchor,
+            earnings_session=earnings_session,
+            report_date=report_date,
+            width=pivot_width,
+            pivot_basis=pivot_basis,
+            minimum=min_contractions,
+            max_depth=max_final_depth_pct,
+        )
+        return dict(data=data, metadata=metadata)
+
     def get_indicators(
         self,
         symbol: str,

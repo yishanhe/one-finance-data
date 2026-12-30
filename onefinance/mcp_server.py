@@ -202,6 +202,68 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("estimates", lambda: c().get_forward_estimates(symbol))
 
     @tool
+    def get_patterns(
+        symbol: str,
+        include: str | None = None,
+        category: str | None = None,
+        timeframe: str = "daily",
+        within: int = 1,
+        matched_only: bool = False,
+        lifecycle: bool = False,
+        stats: bool = False,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        level: float | None = None,
+        anchor: str | None = None,
+        earnings_session: str | None = None,
+        report_date: str | None = None,
+        pivot_width: int = 3,
+        pivot_basis: str = "last",
+        min_contractions: int = 2,
+        max_final_depth_pct: float = 10,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Scan a ticker for price patterns. Use comma-separated include or category.
+        Choose daily, weekly or both (confluence). Use ISO dates. Set within to
+        2–60 for lifecycle or 2–1260 with stats. matched_only limits output.
+        Example categories include base, growth, reversal, levels and relative.
+        """
+        from pydantic_core import to_jsonable_python
+
+        try:
+            with capture_cache_activity() as activity:
+                result = c().get_patterns(
+                    symbol,
+                    include=include,
+                    category=category,
+                    timeframe=timeframe,
+                    within=within,
+                    matched_only=matched_only,
+                    lifecycle=lifecycle,
+                    stats=stats,
+                    as_of=as_of,
+                    benchmark=benchmark,
+                    level=level,
+                    anchor=anchor,
+                    earnings_session=earnings_session,
+                    report_date=report_date,
+                    pivot_width=pivot_width,
+                    pivot_basis=pivot_basis,
+                    min_contractions=min_contractions,
+                    max_final_depth_pct=max_final_depth_pct,
+                    no_cache=no_cache,
+                    provider=provider,
+                )
+        except FinanceError as exc:
+            raise ToolError(json.dumps(exc.to_dict())) from exc
+        meta = {**activity.metadata, **result["metadata"]}
+        meta.setdefault("sources", [meta["source"]] if meta.get("source") else [])
+        return make_envelope(
+            "patterns", to_jsonable_python(result["data"]), to_jsonable_python(meta)
+        )
+
+    @tool
     def get_indicators(symbol: str) -> dict[str, Any]:
         """Technical snapshot (MAs, MACD, RSI, ATR, trend, support/resistance).
 

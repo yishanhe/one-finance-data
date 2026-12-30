@@ -899,7 +899,9 @@ def test_pattern_documentation_matches_cli_manifest() -> None:
         if names:
             documented[names[0]] = set(names[1:])
     assert documented == {k: set(v) for k, v in patterns["categories"].items()}
-    assert set().union(*documented.values()) == set(patterns["default"]) | set(patterns["optional"])
+    assert set().union(*documented.values()) == set(patterns["default"]) | set(
+        patterns["optional"]
+    ) | set(patterns["both"]["default"])
     assert f"runs {len(patterns['default'])} detectors" in readme
     help_text = runner.invoke(app, ["patterns", "--help"], terminal_width=200).stdout
     weekly = patterns["weekly"]
@@ -992,3 +994,125 @@ def test_weekly_annual_windows() -> None:
     assert scan_momentum(rows, [name], weekly=True)[name]["state"] == "matched"
     assert scan_momentum(rows, [name])[name]["state"] == "insufficient_data"
     assert anchored_vwap(rows, "high", year_bars=52)["anchor_date"] == rows[-1].date
+
+
+def test_confluence_uses_complete_weeks_and_prior_base() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.indicators.confluence import CONFLUENCE, scan_confluence
+
+    days = [date(2024, 1, 2) + timedelta(days=i) for i in range(256)]
+    days = [d for d in days if _is_trading_day(d)]
+    assert days[-1] == date(2024, 9, 13)
+    rows = [
+        b.model_copy(update={"date": d})
+        for b, d in zip(bars([100] * (len(days) - 1) + [110]), days, strict=True)
+    ]
+    results = scan_confluence(rows, [], list(CONFLUENCE), 1)
+    assert results["weekly-base-daily-breakout"]["state"] == "matched"
+    assert results["weekly-base-daily-breakout"]["base"]["end"] == date(2024, 9, 6)
+    assert results["multi-timeframe-rs"]["state"] == "insufficient_data"
+    up = [
+        b.model_copy(update={"date": d})
+        for b, d in zip(bars(list(range(100, 100 + len(days)))), days, strict=True)
+    ]
+    results = scan_confluence(up[:-1], rows[:-1], list(CONFLUENCE), 1)
+    assert results["trend-alignment"]["weekly_as_of"] == date(2024, 9, 6)
+    assert results["trend-alignment"]["state"] == "matched"
+    assert results["trend-conflict"]["state"] == "no_pattern"
+    assert results["multi-timeframe-rs"]["state"] == "matched"
+    up[-1] = up[-1].model_copy(update={"close": up[-2].close - 1, "low": up[-20].low})
+    assert (
+        scan_confluence(up, [], list(CONFLUENCE), 1)["weekly-uptrend-daily-pullback"]["state"]
+        == "matched"
+    )
+    for i in range(1, 11):
+        c = up[-40].close + i if i != 6 else up[-12].close
+        up[-i] = up[-i].model_copy(update=dict(open=c, close=c, low=c - 0.1, high=c + 0.1))
+    assert scan_confluence(up[:-1], [], list(CONFLUENCE), 1)["trend-conflict"]["state"] == "matched"
+    for i, b in enumerate(rows):
+        radius = 10 if i < len(rows) - 30 else 2 if i < len(rows) - 5 else 1
+        rows[i] = b.model_copy(
+            update={"high": 100 + radius, "low": 100 - radius, "open": 100, "close": 100}
+        )
+    assert (
+        scan_confluence(rows, [], list(CONFLUENCE), 1)["multi-timeframe-compression"]["state"]
+        == "matched"
+    )
+    rows[-12] = rows[-12].model_copy(update={"low": 90})
+    rows[-7] = rows[-7].model_copy(update={"high": 110})
+    result = scan_confluence(rows, [], list(CONFLUENCE), 1)
+    for name in ("support-confluence", "resistance-confluence"):
+        assert result[name]["state"] == "matched"
+        assert result[name]["distance_pct"] == 0
+
+
+def test_pattern_statistics_count_runs_and_censor_incomplete_paths() -> None:
+    from onefinance.indicators.replay import outcomes
+
+    rows = bars([100, 120, 90, 99, 100, 110, 120])
+    stats = outcomes(rows, [rows[i].date for i in (0, 1, 3, 6)])
+    assert stats["runs"] == 3
+    assert stats["horizons"]["1"]["samples"] == 2
+    five = stats["horizons"]["5"]
+    assert five["samples"] == 1
+    assert five["worst_drawdown_pct"] == pytest.approx(-25)
+    assert five["mean_return_pct"] == pytest.approx(10)
+    assert stats["horizons"]["10"]["mean_return_pct"] is None
+
+
+def test_patterns_batch_and_python_replay() -> None:
+    from onefinance.core.client import OneFinanceClient
+
+    rows = bars([101, 102, 103, 100])
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    runner = CliRunner()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = [
+            "patterns",
+            "SPY",
+            "QQQ",
+            "spy",
+            "BAD!",
+            "--include",
+            "level-hold,rs-lead",
+            "--level",
+            "100",
+            "--within",
+            "4",
+            "--stats",
+            "--lifecycle",
+            "--as-of",
+            "2024-01-05",
+        ]
+        payload = json.loads(runner.invoke(app, args).stdout)
+        assert client.get_price_series.call_count == 2
+        assert payload["metadata"]["partial"]
+        assert payload["data"]["errors"]["BAD!"]["code"] == "INVALID_ARGUMENT"
+        hit = payload["data"]["results"]["SPY"]["patterns"]["level-hold"]
+        assert [row["state"] for row in hit["lifecycle"]] == [
+            "insufficient_data",
+            "above",
+            "no_pattern",
+        ]
+        assert hit["stats"]["evaluated_bars"] == 2
+        assert hit["stats"]["match_rate_pct"] == 50
+        assert hit["stats"]["horizons"]["1"]["samples"] == 1
+        scan = OneFinanceClient.get_patterns(
+            client, "SPY", include="level-hold", level=100, within=4, stats=True, as_of="2024-01-05"
+        )
+        assert scan["data"]["patterns"]["level-hold"]["stats"] == hit["stats"]
+        for invalid in [
+            ["--timeframe", "both", "--include", "breakout"],
+            ["--stats"],
+            ["--lifecycle"],
+            ["--stats", "--within", "1261"],
+        ]:
+            assert (
+                json.loads(runner.invoke(app, ["patterns", "SPY", *invalid]).stdout)["error"][
+                    "code"
+                ]
+                == "INVALID_ARGUMENT"
+            )

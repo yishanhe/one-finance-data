@@ -17,6 +17,7 @@ from onefinance.core.models import EarningsCalendarEntry, PriceBar
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.bases import BASE_RULES, scan_base
 from onefinance.indicators.candles import CANDLES, scan_candles
+from onefinance.indicators.confluence import CONFLUENCE, scan_confluence
 from onefinance.indicators.continuation import (
     COMPRESSION,
     PULLBACKS,
@@ -41,6 +42,7 @@ from onefinance.indicators.growth import GROWTH, scan_growth
 from onefinance.indicators.levels import HORIZONTAL, LEVELS, scan_levels
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
+from onefinance.indicators.replay import outcomes
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
 from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
@@ -65,6 +67,7 @@ PATTERN_NAMES = (
     "double-top",
 )
 CATEGORIES = {
+    "confluence": CONFLUENCE,
     "growth": GROWTH,
     "channel": CHANNELS,
     "volume": ("volume-climax", "obv-divergence"),
@@ -125,6 +128,9 @@ def analyze(
     category: str | None = None,
     matched_only: bool = False,
     within: int = 1,
+    lifecycle: bool = False,
+    stats: bool = False,
+    series_cache: dict[str, PriceSeries] | None = None,
     timeframe: str = "daily",
     earnings_session: str | None = None,
     level: float | None = None,
@@ -139,19 +145,29 @@ def analyze(
     first: int = 4,
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    if timeframe not in ("daily", "weekly"):
-        raise InvalidArgumentError("Choose --timeframe daily or weekly.")
+    if timeframe not in ("daily", "weekly", "both"):
+        raise InvalidArgumentError("Choose --timeframe daily, weekly or both.")
     weekly = timeframe == "weekly"
-    if not 1 <= within <= 60:
-        raise InvalidArgumentError("--within must be between 1 and 60 completed bars.")
+    both = timeframe == "both" or category == "confluence"
+    if both and (weekly or category not in (None, "confluence")):
+        raise InvalidArgumentError("Use --timeframe both with the confluence category.")
+    if (stats or lifecycle) and within < 2:
+        raise InvalidArgumentError("Use --within 2 or more for --stats or --lifecycle.")
+    if not 1 <= within <= (1260 if stats else 60):
+        raise InvalidArgumentError(
+            "--within must be between 1 and 60 bars, or 2–1260 with --stats."
+        )
     selected = list(EARNINGS if category == "earnings" else PATTERN_NAMES)
+    if both:
+        selected = list(CONFLUENCE)
     if level is not None and category in (None, "levels"):
         selected.append("level-hold")
     if include is not None:
         selected = list(dict.fromkeys(name.strip().lower() for name in include.split(",")))
-        if not set(selected).issubset((*PATTERN_NAMES, *EARNINGS, "level-hold")):
+        if not set(selected).issubset((*PATTERN_NAMES, *EARNINGS, *CONFLUENCE, "level-hold")):
             raise InvalidArgumentError(
-                "Choose --include from " + ", ".join((*PATTERN_NAMES, *EARNINGS, "level-hold"))
+                "Choose --include from "
+                + ", ".join((*PATTERN_NAMES, *EARNINGS, *CONFLUENCE, "level-hold"))
             )
     if category is not None:
         if category not in CATEGORIES:
@@ -159,6 +175,12 @@ def analyze(
         selected = [name for name in selected if name in CATEGORIES[category]]
         if not selected:
             raise InvalidArgumentError("No selected patterns belong to this category.")
+    if both or set(selected).intersection(CONFLUENCE):
+        if weekly or not set(selected).issubset(CONFLUENCE) or earnings_session is not None:
+            raise InvalidArgumentError(
+                "Scan confluence separately from single-timeframe detectors."
+            )
+        both = True
     if earnings_session is not None and include is None and category is None:
         selected.append("earnings-gap")
     if weekly:
@@ -266,10 +288,14 @@ def analyze(
         name = normalize_symbol(name)
         if not uses_nyse_calendar(name):
             raise InvalidArgumentError(f"{name} requires a different session calendar.")
+        if series_cache is not None and name in series_cache:
+            return series_cache[name]
         series = client.get_price_series(
             name, fetch_start, end, provider=provider, no_cache=no_cache
         )
         _validated(series, end)
+        if series_cache is not None:
+            series_cache[name] = series
         return series
 
     series = fetch(symbol)
@@ -290,7 +316,7 @@ def analyze(
     params: dict[str, Any]
     comparison = []
     needs_benchmark = command == "patterns" and bool(
-        set(selected).intersection((*RELATIVE, "pead"))
+        set(selected).intersection((*RELATIVE, "pead", "multi-timeframe-rs"))
     )
     if command == "structure" or wants_vcp or needs_benchmark:
         benchmark = normalize_symbol(benchmark)
@@ -324,6 +350,8 @@ def analyze(
     else:
         params = {"timeframe": "weekly"} if weekly else {}
         reports: list[EarningsCalendarEntry] = []
+        if both:
+            params.update(timeframe="both", pivot_width=width)
         if needs_report and reaction is not None:
             params["report_date"] = report_day
             previous = last_expected_session(reaction - timedelta(days=1))
@@ -374,6 +402,10 @@ def analyze(
                     detections["vcp"] = evidence
             if command != "vcp":
                 params.update(include=selected, category=category, matched_only=matched_only)
+                if both:
+                    if needs_benchmark:
+                        params["benchmark"] = benchmark
+                    return scan_confluence(bars, comparison, selected, width)
                 if set(selected).intersection((*PULLBACKS, *TREND_EVENTS, *COMPRESSION)):
                     detections.update(scan_continuation(bars, selected, weekly=weekly))
                 if set(selected).intersection(SWING_PATTERNS):
@@ -438,6 +470,11 @@ def analyze(
             matches: dict[str, dict[str, Any]] = {}
             dates: dict[str, list[date]] = {name: [] for name in selected}
             unavailable: dict[str, list[date]] = {}
+            changes: dict[str, list[dict[str, Any]]] = {name: [] for name in selected}
+            if lifecycle:
+                params["lifecycle"] = True
+            if stats:
+                params["stats"] = True
             for day in sessions:
                 # Keep the same history as a standalone --as-of scan.
                 since = day - (
@@ -450,6 +487,10 @@ def analyze(
                     [b for b in comparison if since <= b.date <= day],
                 )
                 for name, evidence in detections.items():
+                    if lifecycle and (
+                        not changes[name] or changes[name][-1]["state"] != evidence["state"]
+                    ):
+                        changes[name].append(dict(date=day, state=evidence["state"]))
                     if evidence["state"] == "insufficient_data":
                         unavailable.setdefault(name, []).append(day)
                     elif evidence["state"] not in _NON_MATCHES:
@@ -463,6 +504,15 @@ def analyze(
                     matched_on=dates[name][-1] if dates[name] else None,
                     match_dates=dates[name],
                 )
+                if lifecycle:
+                    detections[name]["lifecycle"] = changes[name]
+                if stats:
+                    evaluated = within - len(unavailable.get(name, []))
+                    detections[name]["stats"] = dict(
+                        **outcomes(bars, dates[name]),
+                        evaluated_bars=evaluated,
+                        match_rate_pct=100 * len(dates[name]) / evaluated if evaluated else None,
+                    )
             meta["unavailable_sessions"] = unavailable
         if command == "vcp":
             result = detections["vcp"]

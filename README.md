@@ -33,6 +33,7 @@ These are computed locally from free data, so they work with no API key:
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
+| `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
 The CLI also supports [automatic charts](#automatic-daily-charts),
@@ -50,7 +51,7 @@ uvx --from onefinance ofclient filings AAPL --form 10-K -n 3 --format table
 
 ## Use with AI agents (MCP)
 
-onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
+onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
 
 ```bash
 # Claude Code
@@ -447,7 +448,7 @@ ofclient vcp NVDA --pivot-basis range --min-contractions 3
 ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
 ```
 
-These four CLI commands take one symbol per call. In a source checkout, use
+The `patterns` command accepts multiple symbols. The other three take one symbol. In a source checkout, use
 `uv run ofclient` for the examples here. The published 0.6.0 release supports
 `structure`, `ftd` and `vcp`. The combined scan and `--pivot-basis` are newer.
 
@@ -582,6 +583,7 @@ of `ofclient capabilities`.
 
 | Category | Detectors |
 |---|---|
+| `confluence` | `trend-alignment`, `trend-conflict`, `weekly-base-daily-breakout`, `weekly-uptrend-daily-pullback`, `multi-timeframe-compression`, `multi-timeframe-rs`, `support-confluence`, `resistance-confluence` |
 | `momentum` | `pocket-pivot`, `momentum-burst`, `52-week-high`, `gap-and-go`, `breakaway-gap` |
 | `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
 | `levels` | `support-bounce`, `resistance-rejection`, `sr-flip`, `breakdown`, `breakdown-retest`, `gap-fill`, `gap-support`, `level-hold` (requires `--level`) |
@@ -603,6 +605,87 @@ of `ofclient capabilities`.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
 
+#### Daily and weekly confluence
+
+```bash
+ofclient patterns NVDA --timeframe both
+ofclient patterns AAPL AMD --category confluence --within 5 --matched-only
+ofclient patterns NVDA --include support-confluence,resistance-confluence --pivot-width 2
+```
+
+`--timeframe both`, `--category confluence` or an explicit list of confluence
+names selects cross-timeframe analysis. Run these eight checks separately
+from single-timeframe scans. Each daily cutoff uses the same trailing
+400-calendar-day history for daily and completed weekly bars. `weekly_as_of`
+identifies the last complete week. Replay counts daily sessions. States are
+`matched`, `no_pattern` and `insufficient_data`.
+
+- `trend-alignment` requires both closes above their respective SMA10 above
+  SMA30, or both below SMA10 below SMA30. `trend-conflict` requires opposite
+  directions. Mixed ordering qualifies for neither.
+- `weekly-base-daily-breakout` requires a daily close crossing above the pivot
+  of a 25–50 week flat base completed before the breakout day.
+- `weekly-uptrend-daily-pullback` requires the weekly uptrend above, a
+  lower daily close and a daily low touching or crossing SMA20 with a close above it.
+- `multi-timeframe-compression` requires the last five average high–low
+  ranges to be at most 75% of the preceding 15-bar average on both scales.
+- `multi-timeframe-rs` compares the stock/benchmark closing ratio over 20
+  sessions and 13 weeks. Both percentage changes must have the same nonzero sign.
+- `support-confluence` compares the nearest confirmed daily and weekly swing
+  lows below the daily close. `resistance-confluence` compares the nearest
+  highs above it. The daily price must be within 1% of the weekly price.
+  `--pivot-width` applies independently to both scales.
+
+#### Batch screens and historical outcomes
+
+```bash
+ofclient patterns AMD NVDA AAPL --category growth --matched-only
+ofclient patterns NVDA --include breakout --within 60 --lifecycle
+ofclient patterns AAPL --include spring,upthrust --stats --within 756
+```
+
+Multiple arguments return `data.results[SYMBOL]` and `data.errors[SYMBOL]`.
+Duplicate tickers run once. `metadata.requested` lists unique tickers,
+`metadata.by_symbol` holds successful coverage and `metadata.partial`
+flags errors. With `--matched-only`, symbols without matches are omitted
+from results but retain metadata. A shared benchmark uses one history fetch.
+If every symbol fails, the first error becomes the command error.
+
+Use `--within` of at least 2 with either option below.
+
+- `--lifecycle` adds a per-detector `lifecycle` list with the first observed
+  `date` and `state`, then each state change. It preserves detector-specific
+  states such as `broken_out`, `retested` and `failed_breakout`. It does not
+  infer events before the window or identify distinct setups in one state.
+- `--stats` allows up to 1,260 bars subject to provider and calendar coverage.
+  Select a few detectors for long scans. `stats` counts `matching_bars`,
+  `evaluated_bars` and consecutive matching `runs`. `match_rate_pct` is the
+  share of evaluated bars matching, or null with no usable bars. The first observed close
+  of each run anchors raw returns. Unavailable bars interrupt runs.
+  `horizons` has keys 1, 5, 10 and 20 in the selected bar unit. Each reports
+  `samples`, `mean_return_pct`, `positive_rate_pct` and `worst_drawdown_pct`
+  (most negative peak-to-trough close change across complete paths).
+  Incomplete paths are excluded and empty metrics are null. Paths can overlap.
+  These descriptive statistics omit dividends, costs and trading rules.
+  Source revisions can affect replays.
+
+#### Python and MCP pattern scans
+
+```python
+from onefinance import OneFinanceClient
+
+with OneFinanceClient() as client:
+    scan = client.get_patterns("NVDA", category="confluence", within=5, lifecycle=True)
+    print(scan["data"]["patterns"], scan["metadata"])
+```
+
+`AsyncOneFinanceClient.get_patterns` takes the same arguments with `await`.
+The read-only MCP tool `get_patterns` returns the CLI envelope. Both interfaces
+take one ticker, ISO date strings, comma-separated `include` and Python-style
+option names such as `matched_only` and `pivot_width`. For example, pass
+`{"symbol":"AMD","include":"breakout","within":60,"stats":true}`.
+Use `ofclient capabilities` for names, categories and output fields.
+
 #### Weekly scans
 
 ```bash
@@ -611,7 +694,7 @@ ofclient patterns AAPL --timeframe weekly --include inside-week,three-weeks-tigh
 ofclient patterns SPY --timeframe weekly --level 600 --include level-hold --as-of 2026-04-02
 ```
 
-Only `patterns` accepts `--timeframe daily|weekly`. Daily is the default.
+Only `patterns` accepts `--timeframe daily|weekly|both`. Daily is the default.
 Weekly mode runs 78 detectors by default. Use `inside-week` in place of
 `inside-day`. Earnings scans and earnings anchors require daily bars.
 Explicitly requesting a daily-only detector on weekly data returns
@@ -643,7 +726,7 @@ ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
 ofclient patterns AAPL --category growth --within 5 --as-of 2026-09-21
 ```
 
-`--within N` scans 1–60 completed bars (daily sessions or weeks) ending at the inclusive
+`--within N` scans 1–60 completed bars (up to 1,260 with `--stats`) ending at the inclusive
 `--as-of` cutoff. The default of 1 preserves the single-session output.
 For larger windows, `--matched-only` keeps any detector that matched at
 least once. Each detector reports the following fields.

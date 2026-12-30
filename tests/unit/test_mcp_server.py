@@ -203,3 +203,24 @@ async def test_daily_price_history_carries_annotations(server: MCPServer) -> Non
     }
     meta = envelope["metadata"]
     assert (meta["data_quality"], meta["stale"], meta["rows"]) == ("complete", False, 3)
+
+
+@pytest.mark.asyncio
+async def test_patterns_tool_returns_replay(server: MCPServer) -> None:
+    result = await server.call_tool(
+        "get_patterns",
+        {
+            "symbol": "AAPL",
+            "include": "tight-closes",
+            "as_of": "2024-01-05",
+            "within": 3,
+            "stats": True,
+        },
+    )
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope is not None
+    assert envelope["command"] == "patterns"
+    hit = envelope["data"]["patterns"]["tight-closes"]
+    assert hit["matched_on"] == "2024-01-05"
+    assert hit["stats"]["runs"] == 1

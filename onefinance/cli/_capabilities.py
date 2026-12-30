@@ -79,6 +79,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns NVDA",
+        "ofclient patterns AAPL NVDA --timeframe both --matched-only",
+        "ofclient patterns AMD --include breakout --within 252 --lifecycle --stats",
         "ofclient patterns NVDA --timeframe weekly --category base --within 4",
         "ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only",
         "ofclient patterns NVDA --category compression --matched-only",
@@ -130,7 +132,7 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
-    ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly"]},
+    ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly", "both"]},
     ("patterns", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("vcp", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("chart", "--as-of"): {"type": "date"},
@@ -209,15 +211,33 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if name == "patterns":
-        from onefinance.cli._technicals import CATEGORIES, DAILY_ONLY, PATTERN_NAMES
         from onefinance.indicators.events import EARNINGS
+        from onefinance.indicators.scanner import CATEGORIES, DAILY_ONLY, PATTERN_NAMES
 
         for argument in capability["arguments"]:
             if argument["name"] == "--within":
-                argument.update(minimum=1, maximum=60)
+                argument.update(minimum=1, maximum=1260, maximum_without_stats=60)
             if argument["name"] == "--category":
                 argument.update(type="enum", allowed=list(CATEGORIES))
+        capability["batch"] = dict(
+            data_shape="dict",
+            fields=["results", "errors"],
+            metadata=["requested", "by_symbol", "partial"],
+        )
         capability["patterns"] = {
+            "both": {"default": list(CATEGORIES["confluence"]), "within_unit": "daily sessions"},
+            "lifecycle": {"requires": "--within >= 2", "fields": ["date", "state"]},
+            "stats": {
+                "requires": "--within 2–1260",
+                "fields": ["matching_bars", "evaluated_bars", "match_rate_pct", "runs", "horizons"],
+                "horizons": [1, 5, 10, 20],
+                "metrics": [
+                    "samples",
+                    "mean_return_pct",
+                    "positive_rate_pct",
+                    "worst_drawdown_pct",
+                ],
+            },
             "default": list(PATTERN_NAMES),
             "weekly": {
                 "default": [n for n in PATTERN_NAMES if n not in DAILY_ONLY],
@@ -232,6 +252,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             "within": {
                 "min": 1,
                 "max": 60,
+                "max_with_stats": 1260,
                 "default": 1,
                 "selection": "For N > 1, latest match or cutoff result when unmatched.",
                 "metadata": ["window_start", "unavailable_sessions"],

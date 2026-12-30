@@ -23,7 +23,6 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
-from onefinance.cli._technicals import CATEGORIES, PATTERN_NAMES, analyze
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -43,6 +42,7 @@ from onefinance.core.errors import (
     NotSupportedError,
 )
 from onefinance.core.quality import ratio_metadata, statement_quality
+from onefinance.indicators.scanner import CATEGORIES, PATTERN_NAMES, analyze
 from onefinance.options.core import chain_quote_summary
 
 BANNER = r"""[bold cyan]
@@ -136,10 +136,11 @@ app = typer.Typer(
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
       Use structure for price and volume metrics, ftd for index events,
-      vcp for contractions, or patterns for multiple detectors on one symbol.
+      vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
       Try patterns NVDA --within 5 --matched-only for recent matches.
-      Use patterns NVDA --timeframe weekly for completed NYSE weeks.
+      Use --timeframe weekly for complete weeks or both for confluence.
+      Try patterns NVDA AMD --include breakout --stats --lifecycle --within 252.
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -1659,17 +1660,23 @@ def vcp(
 
 @app.command()
 def patterns(
-    symbol: str = typer.Argument(..., help="One US ticker, e.g. NVDA."),
+    symbols: list[str] = typer.Argument(..., help="One or more US tickers, e.g. NVDA AMD."),
+    lifecycle: bool = typer.Option(
+        False, "--lifecycle", help="Initial state and subsequent changes over --within N (N >= 2)."
+    ),
+    stats: bool = typer.Option(
+        False, "--stats", help="Run counts, returns and close drawdowns over --within 2–1260 bars."
+    ),
     category: str | None = typer.Option(
         None,
         help="Restrict --include or the default scan to one category: " + ", ".join(CATEGORIES),
     ),
     timeframe: str = typer.Option(
         "daily",
-        help="daily or weekly. Complete NYSE weeks exclude inside-day and earnings.",
+        help="daily, weekly or both (confluence). Weekly excludes inside-day and earnings.",
     ),
     within: int = typer.Option(
-        1, help="Latest match in the last 1–60 completed bars through --as-of."
+        1, help="Latest match in the last 1–60 completed bars, up to 1260 with --stats."
     ),
     matched_only: bool = typer.Option(
         False,
@@ -1695,7 +1702,9 @@ def patterns(
         help="Comma-separated names. Default daily scans: "
         + ", ".join(PATTERN_NAMES)
         + ". Optional with --level: level-hold. With --earnings-session: "
-        + ", ".join(CATEGORIES["earnings"]),
+        + ", ".join(CATEGORIES["earnings"])
+        + ". Both: "
+        + ", ".join(CATEGORIES["confluence"]),
     ),
     benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
     pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
@@ -1716,7 +1725,12 @@ def patterns(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
 ) -> None:
-    """Scan one symbol and read each result under data.patterns[NAME].
+    """Scan one or more symbols. Read data.patterns[NAME] for one ticker or
+    data.results[SYMBOL].patterns[NAME] and data.errors for a batch.
+
+    Use --timeframe both or --category confluence for daily and completed
+    weekly evidence. Try patterns AAPL NVDA --category confluence --within 5.
+    With --stats each consecutive run counts once at its first observed close.
 
     Swing confirmation uses --pivot-width bars on each side. VCP, relative
     strength and PEAD use --benchmark. Use --category earnings with
@@ -1736,29 +1750,72 @@ def patterns(
 
     Example: ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
     """
-    data, meta = analyze(
-        _make_client(config),
-        "patterns",
-        symbol,
-        as_of,
-        provider,
-        no_cache,
-        include=include,
-        category=category,
-        matched_only=matched_only,
-        within=within,
-        timeframe=timeframe,
-        earnings_session=earnings_session,
-        level=level,
-        anchor=anchor,
-        report_date=report_date,
-        width=pivot_width,
-        benchmark=benchmark,
-        minimum=min_contractions,
-        pivot_basis=pivot_basis,
-        max_depth=max_final_depth_pct,
+    client = _make_client(config)
+    shared: dict[str, Any] = {}
+    results: dict[str, Any] = {}
+    errors: dict[str, Any] = {}
+    sources: dict[str, Any] = {}
+    unique = list(dict.fromkeys(s.strip().upper() for s in symbols))
+    first_error: FinanceError | None = None
+    for symbol in unique:
+        try:
+            normalize_symbol(symbol)
+        except InvalidArgumentError as exc:
+            errors[symbol] = exc.to_dict()
+            if first_error is None:
+                first_error = exc
+            continue
+        try:
+            data, meta = analyze(
+                client,
+                "patterns",
+                symbol,
+                as_of,
+                provider,
+                no_cache,
+                include=include,
+                category=category,
+                matched_only=matched_only,
+                series_cache=shared,
+                stats=stats,
+                lifecycle=lifecycle,
+                within=within,
+                timeframe=timeframe,
+                earnings_session=earnings_session,
+                level=level,
+                anchor=anchor,
+                report_date=report_date,
+                width=pivot_width,
+                benchmark=benchmark,
+                minimum=min_contractions,
+                pivot_basis=pivot_basis,
+                max_depth=max_final_depth_pct,
+            )
+        except FinanceError as exc:
+            if len(symbols) == 1 or isinstance(exc, InvalidArgumentError):
+                raise
+            if first_error is None:
+                first_error = exc
+            errors[symbol] = exc.to_dict()
+            continue
+        if len(symbols) == 1:
+            _emit(make_envelope("patterns", data, meta), fmt)
+            return
+        if symbol != benchmark.strip().upper():
+            shared.pop(symbol, None)
+        sources[symbol] = meta
+        if not matched_only or data["patterns"]:
+            results[symbol] = data
+    if not sources and first_error is not None:
+        raise first_error
+    _emit(
+        make_envelope(
+            "patterns",
+            dict(results=results, errors=errors),
+            dict(by_symbol=sources, requested=unique, partial=bool(errors)),
+        ),
+        fmt,
     )
-    _emit(make_envelope("patterns", data, meta), fmt)
 
 
 @app.command()

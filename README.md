@@ -478,9 +478,9 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 42 detectors on one price history. Use comma-separated
-names in `--include` to select a subset. Only VCP requests a benchmark (default
-SPY). The pivot width also applies to cups, double bottoms and swing analysis.
+By default, `patterns` runs 45 detectors on one price history. Use comma-separated
+names in `--include` to select a subset. VCP, relative strength and PEAD share a
+benchmark (default SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
 
 | JSON path | How to use it |
@@ -528,7 +528,7 @@ ofclient patterns AAPL --category trend --include power-trend,ma-cross
 
 Choose one category. Combining it with `--include` takes the intersection.
 An unknown name or empty selection returns `INVALID_ARGUMENT`. The optional
-`earnings-gap` scan uses its own session input outside these categories.
+`earnings` category requires `--earnings-session`.
 Discover the mapping under `patterns.categories` in the `patterns` entry
 of `ofclient capabilities`.
 
@@ -536,7 +536,9 @@ of `ofclient capabilities`.
 |---|---|
 | `momentum` | `pocket-pivot`, `momentum-burst`, `52-week-high`, `gap-and-go`, `breakaway-gap` |
 | `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
-| `trend` | `swing-structure`, `power-trend`, `ma-cross` |
+| `relative` | `rs-lead`, `rs-divergence` |
+| `earnings` | `earnings-gap`, `earnings-power-gap`, `pead` |
+| `trend` | `swing-structure`, `anchored-vwap`, `power-trend`, `ma-cross` |
 | `compression` | `nr4`, `nr7`, `inside-day`, `inside-week`, `bb-squeeze`, `ttm-squeeze`, `atr-contraction`, `volatility-expansion` |
 | `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle`, `bear-flag`, `rising-wedge`, `falling-wedge` |
 | `breakout` | `breakout`, `trendline-breakout` |
@@ -663,13 +665,57 @@ Cups and double bottoms remain visible for 20 sessions after confirmation.
 A close above the pivot records a breakout. A close below the handle low
 or lower bottom invalidates the setup.
 
+#### Anchored VWAP and relative strength
+
+```bash
+ofclient patterns NVDA --include anchored-vwap --anchor low
+ofclient patterns NVDA --category relative --benchmark QQQ
+ofclient patterns NVDA --include anchored-vwap --anchor earnings --earnings-session 2026-11-18
+```
+
+- `anchored-vwap` weights each session's (high + low + close) / 3 by daily
+  volume, including the anchor. This approximates intraday VWAP. The default
+  `high` and alternative `low` use the first occurrence of the extreme in
+  the last 252 sessions. Other anchors are the current `breakout` event,
+  `earnings` (the supplied reaction session), or a trading date in the
+  400-calendar-day price window. A close crossing above or below the line
+  returns `reclaimed` or `lost`. Missing volume prevents evaluation.
+- `rs-lead` returns `leading` when the close-to-benchmark close ratio exceeds
+  its prior 252-session high while today's high stays below the stock's
+  prior 252-session high.
+- `rs-divergence` returns `bullish` when the benchmark undercuts its prior
+  20-session low and the stock stays strictly above its own. Both scans
+  require aligned trading dates.
+
+#### Earnings reactions and drift
+
+```bash
+ofclient patterns NVDA --category earnings --report-date 2026-11-17 --earnings-session 2026-11-18 --as-of 2026-12-18
+```
+
 For an earnings reaction, supply `--include earnings-gap --earnings-session YYYY-MM-DD`
 with the first session opening after the announcement (the next trading day
-for an after-close release). Without `--include`, supplying the date adds this
+for an after-close release). With neither `--include` nor `--category`, the date adds only this
 analysis to the default scan. The caller supplies the event date. The CLI
 measures the opening gap from the prior close and raw returns from the
 reaction close through the cutoff and at 1/5/10/20 sessions. Horizons beyond
 `--as-of` are null. These returns include overall market moves.
+
+Select `--category earnings` for all three scans. Only the two additional
+scans query the calendar for actual and estimated EPS. They require one
+unambiguous report before the open or after the previous session's close.
+When timing is missing, supply `--report-date` to assert that pairing, as in
+the example above. Conflicting timing, estimated dates or missing EPS yield
+`insufficient_data`. Historical EPS uses the provider's current records and
+may reflect revisions since `--as-of`.
+
+- `earnings-power-gap` matches an EPS beat with an opening gain of at least
+  5% and reaction volume at least twice the prior 20-session average.
+- `pead` reports raw returns and excess over the benchmark in percentage
+  points at 1/5/10/20 sessions from the reaction close. It returns `positive`
+  or `negative` when both five-session returns have the same nonzero sign
+  as actual EPS minus estimated EPS. Without the five-session comparison
+  the state is `insufficient_data`.
 
 ### Reading data quality and recovery signals
 

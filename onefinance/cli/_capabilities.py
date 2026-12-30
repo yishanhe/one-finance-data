@@ -72,6 +72,8 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient patterns NVDA",
         "ofclient patterns NVDA --category compression --matched-only",
         "ofclient patterns NVDA --category momentum --matched-only",
+        "ofclient patterns NVDA --category relative",
+        "ofclient patterns NVDA --include anchored-vwap --anchor low",
         "ofclient patterns NVDA --include vcp,flat-base",
         "ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11",
     ],
@@ -182,6 +184,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     capability.update(_output_contract(name))
     if name == "patterns":
         from onefinance.cli._technicals import CATEGORIES, PATTERN_NAMES
+        from onefinance.indicators.events import EARNINGS
 
         for argument in capability["arguments"]:
             if argument["name"] == "--category":
@@ -189,7 +192,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["patterns"] = {
             "default": list(PATTERN_NAMES),
             "categories": {key: list(names) for key, names in CATEGORIES.items()},
-            "optional": {"earnings-gap": {"requires": "--earnings-session"}},
+            "optional": {name: {"requires": "--earnings-session"} for name in EARNINGS},
             "selection": "comma-separated --include",
         }
     if name == "indicators":

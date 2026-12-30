@@ -244,6 +244,9 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "pocket-pivot",
             "momentum-burst",
             "52-week-high",
+            "anchored-vwap",
+            "rs-lead",
+            "rs-divergence",
             "gap-and-go",
             "breakaway-gap",
             "failed-breakdown",
@@ -496,3 +499,89 @@ def test_wedges_require_convergence(name: str, sign: int) -> None:
     assert event["direction"] == ("down" if sign == 1 else "up")
     parallel = bars([100 + sign * x for x in [0, 10, -10, 12, -8, 4]])
     assert scan_swings(parallel, 1, [name])[name]["state"] == "no_pattern"
+
+
+def test_anchored_vwap_weights_and_crossings() -> None:
+    from onefinance.indicators.events import anchored_vwap
+
+    rows = bars([100, 90, 110])
+    start = rows[0].date
+    assert anchored_vwap(rows[:2], start)["state"] == "lost"
+    result = anchored_vwap(rows, start)
+    assert result["state"] == "reclaimed"
+    assert result["vwap"] == pytest.approx((10000 + 9090 + 11220) / 303)
+    rows[1] = rows[1].model_copy(update={"volume": 0})
+    assert anchored_vwap(rows, start)["reason"] == "missing_volume"
+    assert anchored_vwap(rows, rows[-1].date)["state"] == "no_pattern"
+    series = bars([100] * 251 + [110, 105])
+    assert anchored_vwap(series, "breakout")["anchor_date"] == series[-2].date
+    assert anchored_vwap(series, "high")["anchor_date"] == series[-2].date
+    assert anchored_vwap(series, "low")["anchor_date"] == series[1].date
+
+
+def test_relative_patterns_require_aligned_benchmark() -> None:
+    from onefinance.indicators.events import relative_signal
+
+    rows = bars([110] + [100] * 251 + [105])
+    ref = bars([100] * 252 + [90])
+    assert relative_signal(rows, ref, "rs-lead")["state"] == "leading"
+    assert relative_signal(rows, ref, "rs-divergence")["state"] == "bullish"
+    for name in ("rs-lead", "rs-divergence"):
+        assert relative_signal(rows, ref[:-1], name)["state"] == "insufficient_data"
+        assert relative_signal(rows, rows, name)["state"] == "no_pattern"
+
+
+def test_earnings_alignment_and_forward_cutoff() -> None:
+    from onefinance.core.models import EarningsCalendarEntry
+    from onefinance.indicators.events import EARNINGS, earnings_evidence
+
+    rows = bars([100] * 20 + [105] + [110] * 5)
+    rows[20] = rows[20].model_copy(update={"volume": 300})
+    ref = bars([100] * 21 + [102] * 5)
+    reaction = rows[20].date
+    report = EarningsCalendarEntry(
+        symbol="SPY",
+        report_date=rows[19].date,
+        eps_actual=2,
+        eps_estimate=1,
+        source="test",
+        fetched_at=rows[0].fetched_at,
+    )
+    names = list(EARNINGS)
+    for reports, day in [
+        ([report], None),
+        ([report, report], report.report_date),
+        ([report.model_copy(update={"time_of_day": "bmo"})], report.report_date),
+        ([report.model_copy(update={"date_is_estimate": True})], report.report_date),
+    ]:
+        result = earnings_evidence(rows, ref, reaction, reports, day, names)
+        assert result["pead"]["state"] == "insufficient_data"
+        assert result["earnings-gap"]["state"] == "gap_up"
+    result = earnings_evidence(rows, ref, reaction, [report], report.report_date, names)
+    assert result["earnings-power-gap"]["state"] == "matched"
+    assert result["pead"]["state"] == "positive"
+    assert result["pead"]["excess_returns_pp"]["5"] == pytest.approx(100 * 5 / 105 - 2)
+    assert result["pead"]["excess_returns_pp"]["10"] is None
+    timed = report.model_copy(update={"time_of_day": "amc"})
+    early = earnings_evidence(rows[:-1], ref, reaction, [timed], None, names)
+    assert early["pead"]["state"] == "insufficient_data"
+    assert early["earnings-power-gap"]["state"] == "matched"
+
+
+def test_earnings_cli_selection_and_anchor() -> None:
+    rows = bars([100, 101, 102, 103])
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    client.get_earnings_calendar.return_value = []
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = ["patterns", "SPY", "--as-of", "2024-01-05", "--earnings-session", "2024-01-04"]
+        runner = CliRunner()
+        anchored = runner.invoke(app, [*args, "--include", "anchored-vwap", "--anchor", "earnings"])
+        assert json.loads(anchored.stdout)["data"]["patterns"]["anchored-vwap"]["sessions"] == 2
+        client.get_earnings_calendar.assert_not_called()
+        result = runner.invoke(app, [*args, "--category", "earnings", "--matched-only"])
+        payload = json.loads(result.stdout)
+        assert list(payload["data"]["patterns"]) == ["earnings-gap"]
+        assert set(payload["metadata"]["insufficient_data"]) == {"pead", "earnings-power-gap"}

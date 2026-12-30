@@ -21,12 +21,18 @@ from onefinance.indicators.continuation import (
     TREND_EVENTS,
     scan_continuation,
 )
+from onefinance.indicators.events import (
+    EARNINGS,
+    RELATIVE,
+    anchored_vwap,
+    earnings_evidence,
+    relative_signal,
+)
 from onefinance.indicators.formations import (
     DAILY_PATTERNS,
     breakout,
     cup_handle,
     double_bottom,
-    earnings_gap,
     undercut_rally,
 )
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
@@ -44,13 +50,17 @@ PATTERN_NAMES = (
     *COMPRESSION,
     *MOMENTUM,
     *REVERSALS,
+    *RELATIVE,
+    "anchored-vwap",
     "double-top",
 )
 CATEGORIES = {
+    "relative": RELATIVE,
+    "earnings": EARNINGS,
     "momentum": MOMENTUM,
     "pullback": PULLBACKS,
     "compression": COMPRESSION,
-    "trend": ("swing-structure", *TREND_EVENTS),
+    "trend": ("swing-structure", "anchored-vwap", *TREND_EVENTS),
     "base": ("vcp", *BASE_RULES, "cup-with-handle", "triangle", "rising-wedge", "falling-wedge"),
     "breakout": ("breakout", "trendline-breakout"),
     "reversal": (
@@ -99,6 +109,8 @@ def analyze(
     category: str | None = None,
     matched_only: bool = False,
     earnings_session: str | None = None,
+    anchor: str | None = None,
+    report_date: str | None = None,
     benchmark: str = "SPY",
     width: int = 3,
     minimum: int = 2,
@@ -108,12 +120,12 @@ def analyze(
     first: int = 4,
     last: int = 10,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    selected = list(PATTERN_NAMES)
+    selected = list(EARNINGS if category == "earnings" else PATTERN_NAMES)
     if include is not None:
         selected = list(dict.fromkeys(name.strip().lower() for name in include.split(",")))
-        if not set(selected).issubset((*PATTERN_NAMES, "earnings-gap")):
+        if not set(selected).issubset((*PATTERN_NAMES, *EARNINGS)):
             raise InvalidArgumentError(
-                "Choose --include from " + ", ".join((*PATTERN_NAMES, "earnings-gap"))
+                "Choose --include from " + ", ".join((*PATTERN_NAMES, *EARNINGS))
             )
     if category is not None:
         if category not in CATEGORIES:
@@ -123,8 +135,26 @@ def analyze(
             raise InvalidArgumentError("No selected patterns belong to this category.")
     if earnings_session is not None and include is None and category is None:
         selected.append("earnings-gap")
-    if ("earnings-gap" in selected) != (earnings_session is not None):
-        raise InvalidArgumentError("Use earnings-gap together with --earnings-session YYYY-MM-DD.")
+    needs_report = bool(set(selected).intersection(EARNINGS[1:]))
+    needs_session = bool(set(selected).intersection(EARNINGS)) or anchor == "earnings"
+    if needs_session != (earnings_session is not None):
+        raise InvalidArgumentError("Pair earnings scans with --earnings-session YYYY-MM-DD.")
+    if report_date and not needs_report:
+        raise InvalidArgumentError("--report-date requires earnings-power-gap or pead.")
+    if anchor is not None and "anchored-vwap" not in selected:
+        raise InvalidArgumentError("--anchor requires anchored-vwap.")
+    try:
+        report_day = date.fromisoformat(report_date) if report_date is not None else None
+        anchor_value: str | date
+        raw_anchor = anchor if anchor is not None else "high"
+        if raw_anchor not in ("high", "low", "earnings", "breakout"):
+            anchor_value = date.fromisoformat(raw_anchor)
+        else:
+            anchor_value = raw_anchor
+    except ValueError as exc:
+        raise InvalidArgumentError(
+            "Use an ISO report date and a supported anchor or YYYY-MM-DD."
+        ) from exc
     reaction = None
     if earnings_session is not None:
         try:
@@ -158,6 +188,17 @@ def analyze(
             "Choose a completed earnings reaction session within the price window."
         )
 
+    if isinstance(anchor_value, date) and (
+        not start <= anchor_value <= end or last_expected_session(anchor_value) != anchor_value
+    ):
+        raise InvalidArgumentError("Choose a completed anchor session in the price window.")
+    if (
+        reaction
+        and report_day
+        and report_day not in (reaction, last_expected_session(reaction - timedelta(days=1)))
+    ):
+        raise InvalidArgumentError("Report date must be the reaction session or its prior session.")
+
     def fetch(name: str) -> PriceSeries:
         name = normalize_symbol(name)
         if not uses_nyse_calendar(name):
@@ -181,7 +222,10 @@ def analyze(
     oldest = min(b.fetched_at for b in bars)
     params: dict[str, Any]
     comparison = []
-    if command == "structure" or wants_vcp:
+    needs_benchmark = command == "patterns" and bool(
+        set(selected).intersection((*RELATIVE, "pead"))
+    )
+    if command == "structure" or wants_vcp or needs_benchmark:
         benchmark = normalize_symbol(benchmark)
         try:
             ref = series if series.symbol == benchmark else fetch(benchmark)
@@ -251,9 +295,48 @@ def analyze(
             if "cup-with-handle" in selected:
                 params["pivot_width"] = width
                 detections["cup-with-handle"] = cup_handle(bars, width)
+            if needs_benchmark:
+                params["benchmark"] = benchmark
+            for name in RELATIVE:
+                if name in selected:
+                    detections[name] = relative_signal(bars, comparison, name)
+            if "anchored-vwap" in selected:
+                params["anchor"] = anchor_value
+                if anchor_value == "earnings":
+                    assert reaction is not None
+                    anchor_value = reaction
+                detections["anchored-vwap"] = anchored_vwap(bars, anchor_value)
             if reaction is not None:
                 params["earnings_session"] = reaction
-                detections["earnings-gap"] = earnings_gap(bars, reaction)
+                reports = []
+                if needs_report:
+                    params["report_date"] = report_day
+                    previous = last_expected_session(reaction - timedelta(days=1))
+                    try:
+                        reports = client.get_earnings_calendar(
+                            report_day or previous,
+                            report_day or reaction,
+                            symbol=series.symbol,
+                            provider=provider,
+                            no_cache=no_cache,
+                        )
+                        if not reports and not provider:
+                            reports = client.get_earnings_calendar(
+                                report_day or previous,
+                                report_day or reaction,
+                                symbol=series.symbol,
+                                provider="yfinance",
+                                no_cache=True,
+                            )
+                    except FinanceError as exc:
+                        meta["earnings_calendar_error"] = exc.to_dict()
+                        warnings.append("Earnings calendar unavailable.")
+                    if reports:
+                        oldest = min(oldest, min(row.fetched_at for row in reports))
+                    meta["earnings_sources"] = sorted({row.source for row in reports})
+                detections.update(
+                    earnings_evidence(bars, comparison, reaction, reports, report_day, selected)
+                )
             for name in selected:
                 if name in BASE_RULES:
                     rule = BASE_RULES[name]

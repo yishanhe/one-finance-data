@@ -1521,8 +1521,15 @@ def patterns(
         "--matched-only",
         help="Show matches only. Unavailable detectors appear in metadata.insufficient_data.",
     ),
+    anchor: str | None = typer.Option(
+        None, help="Anchored VWAP start: high (default), low, breakout, earnings or YYYY-MM-DD."
+    ),
+    report_date: str | None = typer.Option(
+        None, help="EPS report date YYYY-MM-DD. Supply when calendar timing is missing."
+    ),
     earnings_session: str | None = typer.Option(
-        None, help="First session opening after the report (YYYY-MM-DD). Required for earnings-gap."
+        None,
+        help="First session opening after the report (YYYY-MM-DD). Required for earnings scans.",
     ),
     include: str | None = typer.Option(
         None, help="Comma-separated names. Default daily scans: " + ", ".join(PATTERN_NAMES)
@@ -1548,9 +1555,9 @@ def patterns(
 ) -> None:
     """Scan one symbol and read each result under data.patterns[NAME].
 
-    Swing confirmation uses --pivot-width sessions on each side. The benchmark
-    and contraction options apply to VCP. For earnings-gap, supply the reaction
-    date with --earnings-session. With --include, list earnings-gap explicitly.
+    Swing confirmation uses --pivot-width sessions on each side. VCP, relative
+    strength and PEAD use --benchmark. Use --category earnings with
+    --earnings-session to include the EPS and drift screens.
 
     Example: ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11
     """
@@ -1565,6 +1572,8 @@ def patterns(
         category=category,
         matched_only=matched_only,
         earnings_session=earnings_session,
+        anchor=anchor,
+        report_date=report_date,
         width=pivot_width,
         benchmark=benchmark,
         minimum=min_contractions,

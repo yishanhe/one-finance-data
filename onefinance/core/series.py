@@ -4,14 +4,26 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from dataclasses import dataclass, field
-from datetime import date
-from typing import Any, Literal
+from datetime import date, timedelta
+from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
-from onefinance.cache.manager import price_bar_is_settled, trailing_missing_sessions
+from onefinance._clock import get_clock
+from onefinance.cache.manager import (
+    last_expected_session,
+    price_bar_is_settled,
+    trailing_missing_sessions,
+    uses_nyse_calendar,
+)
+from onefinance.core._symbols import normalize_symbol
+from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.indicators.core import price_metadata
+
+if TYPE_CHECKING:
+    from onefinance.core.client import OneFinanceClient
 
 # Two independent feeds of the same split-adjusted close agree to well under
 # 0.01% (yfinance vs Nasdaq, 2 years, 5 symbols). 0.1% leaves room for rounding.
@@ -191,3 +203,50 @@ def _row_check(result: dict[str, Any] | None, bar: PriceBar) -> str | None:
     if any(m["date"] == day for m in result["mismatches"]):
         return "mismatch"
     return "match"
+
+
+def daily_prices(
+    client: OneFinanceClient,
+    symbol: str,
+    as_of: str | None,
+    provider: str | None,
+    no_cache: bool,
+    days: int = 400,
+) -> PriceSeries:
+    """Fetch a contiguous, split-safe window ending on a completed NYSE session."""
+    symbol = normalize_symbol(symbol)
+    if not uses_nyse_calendar(symbol):
+        raise InvalidArgumentError(f"{symbol} requires a different session calendar.")
+    today = get_clock().now().astimezone(ZoneInfo("America/New_York")).date()
+    try:
+        cutoff = date.fromisoformat(as_of) if as_of else today
+        end = last_expected_session(cutoff)
+        start = end - timedelta(days=days)
+    except (ValueError, OverflowError) as exc:
+        raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
+    if cutoff > today:
+        raise InvalidArgumentError("--as-of cannot be in the future.")
+    series = client.get_price_series(symbol, start, end, provider=provider, no_cache=no_cache)
+    _validate_daily_series(series, end)
+    return series
+
+
+def _validate_daily_series(series: PriceSeries, end: date) -> None:
+    meta = series.metadata
+    if not series.bars or series.bars[-1].date != end:
+        raise InsufficientDataError(f"{series.symbol} has no bar for {end}")
+    if (
+        meta["missing_sessions"] != []
+        or meta["unsettled_bars"]
+        or meta["unsafe_split_index"] is not None
+    ):
+        raise InsufficientDataError(
+            f"{series.symbol} requires contiguous settled bars on a consistent split basis"
+        )
+    if any(a.date >= b.date for a, b in zip(series.bars, series.bars[1:], strict=False)):
+        raise InsufficientDataError(f"{series.symbol} has duplicate or unordered daily bars")
+    if any(
+        not (0 < b.low <= min(b.close, b.open) <= max(b.close, b.open) <= b.high)
+        for b in series.bars
+    ):
+        raise InsufficientDataError(f"{series.symbol} has invalid OHLC values")

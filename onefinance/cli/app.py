@@ -38,6 +38,7 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import (
     ConfigError,
     FinanceError,
+    InsufficientDataError,
     InvalidArgumentError,
     NotSupportedError,
 )
@@ -1390,6 +1391,148 @@ def options_analytics(
         )
     except FinanceError as exc:
         _error_exit("options-analytics", exc)
+
+
+@app.command(
+    epilog=(
+        "Examples\n\n"
+        "ofclient chart NVDA -o ./charts\n\n"
+        "ofclient chart SOXX --intraday\n\n"
+        "ofclient chart SOXL --compact --no-walls --inspect"
+    )
+)
+def chart(
+    symbol: str = typer.Argument(..., help="US symbol or recognized leveraged ETF."),
+    window: int = typer.Option(90, help="Daily bars to display (20–250)."),
+    as_of: str | None = typer.Option(None, help="Replay through YYYY-MM-DD without live options."),
+    intraday: bool = typer.Option(
+        False,
+        "--intraday",
+        help="Add a forming candle during US regular hours. Cannot be used with --as-of.",
+    ),
+    underlying: str | None = typer.Option(None, help="Override the chart and options symbol."),
+    no_walls: bool = typer.Option(False, "--no-walls", help="Skip all options requests."),
+    expirations: int = typer.Option(6, help="Nearest option expirations to aggregate (1–24)."),
+    compact: bool = typer.Option(
+        False, "--compact", help="Skip RS comparisons and hide MA200 and secondary walls."
+    ),
+    vwap: bool = typer.Option(
+        True, "--vwap/--no-vwap", help="Daily HLC3 estimate of anchored VWAP."
+    ),
+    vwap_anchor: str = typer.Option(
+        "swing", help="AVWAP start: swing, high, low, start or displayed YYYY-MM-DD."
+    ),
+    benchmark: str = typer.Option("SPY", help="Market symbol for indexed relative strength."),
+    sector: str | None = typer.Option(None, help="Second RS comparison, e.g. SOXX."),
+    oi_profile: bool | None = typer.Option(
+        None, "--oi-profile/--no-oi-profile", help="Show OI by strike (on unless compact)."
+    ),
+    max_pain: bool = typer.Option(False, "--max-pain", help="Show nearest expiry max pain."),
+    gamma_flip: bool = typer.Option(False, "--gamma-flip", help="Show modeled gamma flip."),
+    ascending: tuple[str, str] | None = typer.Option(None, help="Two confirmed rising low dates."),
+    descending: tuple[str, str] | None = typer.Option(
+        None, help="Two confirmed falling high dates."
+    ),
+    rebound: tuple[str, str] | None = typer.Option(None, help="Two confirmed rebound low dates."),
+    entry: tuple[float, float] | None = typer.Option(
+        None, help="Entry band LOW HIGH in chart-symbol prices."
+    ),
+    stop: float | None = typer.Option(None, help="Stop price on the chart symbol."),
+    target: list[float] | None = typer.Option(None, help="Target price. Repeat up to five times."),
+    lang: str = typer.Option("zh", help="Chart label language, zh or en."),
+    output_dir: str = typer.Option(
+        ".", "-o", "--output-dir", help="Destination for timestamped PNG."
+    ),
+    inspect: bool = typer.Option(
+        False, "--inspect", help="Return bars, averages and overlays without rendering a PNG."
+    ),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Draw daily candles, confirmed swings, Fibonacci levels, trends and option walls.
+
+    Uses completed sessions by default. Known leveraged ETFs use a proxy for
+    prices, plan levels and options. PNG output requires the charts extra.
+    Read data.file for the path and data.warnings for omitted overlays.
+
+    With --intraday, gold hatching shows projected remaining volume. White caps
+    mark the 80% prediction interval when available. Check data.intraday for
+    estimated volume and RVOL, or null if only settled bars were available.
+    """
+    from pathlib import Path
+
+    from onefinance.charts import render_chart
+
+    data, meta = render_chart(
+        _make_client(config),
+        symbol,
+        window=window,
+        as_of=as_of,
+        intraday=intraday,
+        underlying=underlying,
+        no_walls=no_walls,
+        expirations=expirations,
+        compact=compact,
+        vwap=vwap,
+        vwap_anchor=vwap_anchor,
+        benchmark=benchmark,
+        sector=sector,
+        oi_profile=oi_profile,
+        max_pain=max_pain,
+        gamma_flip=gamma_flip,
+        ascending=ascending,
+        descending=descending,
+        rebound=rebound,
+        entry=entry,
+        stop=stop,
+        targets=tuple(target or ()),
+        lang=lang,
+        output_dir=Path(output_dir),
+        inspect=inspect,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(make_envelope("chart", data, meta), fmt)
+
+
+@app.command(epilog="Example\n\nofclient options-walls NVDA --expirations 6")
+def options_walls(
+    symbol: str = typer.Argument(..., help="US options symbol."),
+    expirations: int = typer.Option(6, help="Nearest option expirations to aggregate (1–24)."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Find the largest call OI above and put OI below the latest completed close.
+
+    Aggregate open interest by strike for the supplied symbol without chart
+    proxies. Check data.status and data.warning for missing or unreliable chains.
+    """
+    from dataclasses import asdict
+
+    from onefinance.core.series import daily_prices
+    from onefinance.options.walls import option_walls
+
+    client = _make_client(config)
+    symbol = normalize_symbol(symbol)
+    series = daily_prices(client, symbol, None, provider, no_cache, days=14)
+    if series.metadata["split_after_last_bar"]:
+        raise InsufficientDataError(
+            "No completed post-split close to compare with current options."
+        )
+    bar = series.bars[-1]
+    walls = option_walls(
+        client, symbol, bar.close, expirations, no_cache=no_cache, provider=provider
+    )
+    data = dict(symbol=symbol, as_of=bar.date, close=bar.close, **asdict(walls))
+    _emit(make_envelope("options-walls", data, series.metadata), fmt)
 
 
 @app.command()

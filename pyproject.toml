@@ -48,6 +48,9 @@ ofclient = "onefinance.cli.app:main"
 mcp = [
     "mcp>=2.3",
 ]
+charts = [
+    "matplotlib>=3.9",
+]
 
 [tool.hatch.version]
 source = "vcs"

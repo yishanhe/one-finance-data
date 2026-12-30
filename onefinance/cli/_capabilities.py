@@ -14,6 +14,8 @@ from typer._click.core import Command, Parameter
 from typer.core import TyperGroup
 
 _FRESHNESS: dict[str, str] = {
+    "chart": "B",
+    "options-walls": "B",
     "structure": "A",
     "ftd": "A",
     "vcp": "A",
@@ -65,6 +67,13 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient indicators AAPL --range 1y",
         "ofclient indicators NVDA,AMD --no-quote",
     ],
+    "chart": [
+        "ofclient chart NVDA -o ./charts",
+        "ofclient chart SOXX --intraday",
+        "ofclient chart SOXL --compact --no-walls --inspect",
+        "ofclient chart NVDA --as-of 2026-12-18",
+    ],
+    "options-walls": ["ofclient options-walls NVDA --expirations 6"],
     "structure": ["ofclient structure AAPL"],
     "ftd": ["ofclient ftd SPY"],
     "vcp": ["ofclient vcp NVDA"],
@@ -81,6 +90,15 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
+    ("chart", "--as-of"): {"type": "date"},
+    ("chart", "--vwap"): {"negative_flag": "--no-vwap"},
+    ("chart", "--oi-profile"): {"negative_flag": "--no-oi-profile"},
+    ("chart", "--lang"): {"type": "enum", "allowed": ["zh", "en"]},
+    ("chart", "--ascending"): {"nargs": 2},
+    ("chart", "--descending"): {"nargs": 2},
+    ("chart", "--rebound"): {"nargs": 2},
+    ("chart", "--entry"): {"nargs": 2},
+    ("chart", "--target"): {"multiple": True},
     ("price", "--range"): {
         "type": "enum",
         "allowed": ["1d", "5d", "1m", "3m", "6m", "1y", "2y", "5y"],
@@ -339,6 +357,15 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "chart": (
+            "requested_symbol symbol as_of close bars_used bars_displayed indicators "
+            "summary volume intraday relative_strength walls entry warnings pivots swing levels "
+            "trendlines file layout bars averages"
+        ),
+        "options-walls": (
+            "symbol as_of close status call put secondary_call secondary_put profile "
+            "max_pain gamma_flip expirations failed sources fetched_at warning"
+        ),
         "vcp": technical_fields
         + (
             "state contractions pivot_price from_pivot_pct "
@@ -383,6 +410,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             "providers check",
             "earnings-date",
             "providers budget",
+            "chart",
+            "options-walls",
             "structure",
             "ftd",
             "vcp",

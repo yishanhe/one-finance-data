@@ -23,6 +23,8 @@ These are computed locally from free data, so they work with no API key:
 
 | Command / MCP tool | What it gives you |
 |---|---|
+| `chart` (CLI) | Daily technical chart as a PNG, or inspect the underlying bars, levels and trendlines as JSON. |
+| `options-walls` (CLI) | Primary and secondary call and put walls by strike, with open interest and expiration coverage. |
 | `gex` / `get_gex` | Dealer gamma exposure by strike, total GEX, and the **gamma flip** level. When the provider has no greeks (Yahoo), gamma is estimated with Black-Scholes from each contract's IV, and `gamma_source` says so. |
 | `maxpain` / `get_max_pain` | Max-pain strike for an expiration, with the pain curve. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
@@ -32,6 +34,41 @@ These are computed locally from free data, so they work with no API key:
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
+
+### Automatic daily charts
+
+Install the renderer with `pip install 'onefinance[charts]'`. From a checkout,
+use `uv run --extra charts ofclient chart NVDA`.
+
+```bash
+ofclient chart NVDA -o ./charts
+ofclient chart SOXX --intraday -o ./charts
+ofclient chart SOXL --compact --inspect --no-walls
+ofclient options-walls NVDA --expirations 6
+```
+
+By default, `chart` draws 90 completed US sessions with EMA9/21/50, MA20/200,
+anchored VWAP, volume and relative strength. It selects the main swing from
+confirmed pivots, draws Fibonacci retracements and support/resistance, and
+connects trendlines to captions on the right. Option walls aggregate open
+interest by strike across the nearest six expirations. Recognized leveraged
+ETFs use a proxy for prices, plan levels and options (SOXL → SOXX, TQQQ → QQQ).
+`options-walls` uses the symbol supplied and the latest completed close.
+
+The JSON response includes the timestamped PNG path in `data.file`, the
+displayed date and price in `data.as_of` and `data.close`, and any omissions
+in `data.warnings`. Use `--inspect` for bars and overlays without writing a
+file. Inspection and standalone option walls work without the renderer.
+
+During regular US hours, `--intraday` adds a provisional candle. The solid
+volume bar shows shares traded so far. Gold hatching extends to the projected
+full-day volume, and white caps show the **80% prediction interval** when
+enough historical errors are available. The estimate badge shows projected
+RVOL against the previous 20 completed sessions. Outside regular hours or
+without a usable snapshot, the chart uses settled data and reports a warning.
+
+See the [chart CLI guide](docs/cli-usage.md) for examples, forecast methods,
+anchor selection, plan overlays and JSON fields.
 
 ### Daily technical analysis in the CLI
 
@@ -126,6 +163,7 @@ Each tool returns `{"status", "data", "metadata"}`. `metadata` has `sources`, `f
 
 ```bash
 pip install onefinance
+pip install 'onefinance[charts]'  # optional PNG rendering
 ```
 
 The `ofclient` CLI is included. If you're on a system with an externally-managed Python (e.g. Homebrew), install as a tool instead:
@@ -331,6 +369,9 @@ bars = client.get_price_history(
 
 ## CLI usage
 
+For chart options, output examples and handling incomplete sessions, see
+the [technical chart CLI guide](docs/cli-usage.md) or run `ofclient chart --help`.
+
 ```bash
 # Discovery
 ofclient search apple                       # find tickers by name or fragment
@@ -358,6 +399,13 @@ ofclient earnings AAPL
 ofclient estimates AAPL                     # forward-looking analyst estimates
 
 # Technical analysis
+ofclient chart NVDA -o ./charts              # daily PNG, absolute path in data.file
+ofclient chart SOXX --intraday               # forming candle and volume forecast when available
+ofclient chart NVDA --as-of 2026-12-18       # historical chart without current options
+ofclient chart SOXL --compact --no-walls --inspect  # SOXX bars and overlays as JSON
+ofclient structure AAPL
+ofclient ftd SPY
+ofclient vcp NVDA
 ofclient indicators AAPL                    # MA5-MA200, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
 ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
@@ -380,6 +428,7 @@ ofclient short-interest AAPL               # short interest and days-to-cover
 ofclient sentiment                          # market-wide put/call ratio
 
 # Options
+ofclient options-walls NVDA --expirations 6  # aggregate OI by strike across six expirations
 ofclient options AAPL                       # list available expiration dates
 ofclient options AAPL --expiration 2026-06-20   # full options chain (quote_quality, mid)
 

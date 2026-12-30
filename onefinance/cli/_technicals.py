@@ -29,6 +29,7 @@ from onefinance.indicators.formations import (
     earnings_gap,
     undercut_rally,
 )
+from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import SWING_PATTERNS, scan_swings
@@ -41,16 +42,22 @@ PATTERN_NAMES = (
     *PULLBACKS,
     *TREND_EVENTS,
     *COMPRESSION,
+    *MOMENTUM,
+    *REVERSALS,
+    "double-top",
 )
 CATEGORIES = {
+    "momentum": MOMENTUM,
     "pullback": PULLBACKS,
     "compression": COMPRESSION,
     "trend": ("swing-structure", *TREND_EVENTS),
-    "base": ("vcp", *BASE_RULES, "cup-with-handle", "triangle"),
+    "base": ("vcp", *BASE_RULES, "cup-with-handle", "triangle", "rising-wedge", "falling-wedge"),
     "breakout": ("breakout", "trendline-breakout"),
     "reversal": (
         "undercut-rally",
         "double-bottom",
+        "double-top",
+        *REVERSALS,
         "head-and-shoulders",
         "rsi-divergence",
         "macd-divergence",
@@ -236,9 +243,11 @@ def analyze(
                 detections["breakout"] = breakout(bars)
             if "undercut-rally" in selected:
                 detections["undercut-rally"] = undercut_rally(bars)
-            if "double-bottom" in selected:
-                params["pivot_width"] = width
-                detections["double-bottom"] = double_bottom(bars, width)
+            detections.update(scan_momentum(bars, selected))
+            for name in ("double-bottom", "double-top"):
+                if name in selected:
+                    params["pivot_width"] = width
+                    detections[name] = double_bottom(bars, width, top=name == "double-top")
             if "cup-with-handle" in selected:
                 params["pivot_width"] = width
                 detections["cup-with-handle"] = cup_handle(bars, width)

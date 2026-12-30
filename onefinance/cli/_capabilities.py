@@ -71,6 +71,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "patterns": [
         "ofclient patterns NVDA",
         "ofclient patterns NVDA --category compression --matched-only",
+        "ofclient patterns NVDA --category momentum --matched-only",
         "ofclient patterns NVDA --include vcp,flat-base",
         "ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11",
     ],

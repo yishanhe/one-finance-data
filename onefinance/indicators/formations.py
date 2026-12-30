@@ -76,39 +76,58 @@ def undercut_rally(bars: list[PriceBar]) -> dict[str, Any]:
     return dict(state="no_pattern")
 
 
-def _neckline(bars: list[PriceBar], confirmed: int, pivot: float, floor: float) -> dict[str, Any]:
+def _neckline(
+    bars: list[PriceBar], confirmed: int, pivot: float, floor: float, *, top: bool = False
+) -> dict[str, Any]:
     result: dict[str, Any] = dict(
         state="forming",
         confirmed_on=bars[confirmed].date,
         pivot_price=pivot,
-        low=floor,
+        **({"high": floor} if top else {"low": floor}),
         breakout=None,
         invalidated_on=None,
     )
+    direction = -1 if top else 1
     for j in range(confirmed, len(bars)):
-        if bars[j].close < floor:
+        if direction * (bars[j].close - floor) < 0:
             result.update(state="invalidated", invalidated_on=bars[j].date)
             break
-        if bars[j].close > pivot and result["breakout"] is None:
+        if direction * (bars[j].close - pivot) > 0 and result["breakout"] is None:
             result.update(state="broken_out", breakout=_event(bars, j))
     return result
 
 
-def double_bottom(bars: list[PriceBar], width: int) -> dict[str, Any]:
+def double_bottom(bars: list[PriceBar], width: int, *, top: bool = False) -> dict[str, Any]:
     required = 2 * width + 11
     if len(bars) < required:
         return dict(state="insufficient_data", required_bars=required)
-    lows = [p for p in pivots(bars, width) if p.kind == "low"]
-    for second in reversed(lows):
+    kind = "high" if top else "low"
+    points = [p for p in pivots(bars, width) if p.kind == kind]
+    for second in reversed(points):
         if len(bars) - 1 - second.index - width > 20:
             break
-        for first in reversed(lows):
+        for first in reversed(points):
             gap = second.index - first.index
             if gap > 65:
                 break
             if gap < 10 or abs(change(second.price, first.price)) > 5:
                 continue
             middle = bars[first.index + 1 : second.index]
+            if top:
+                ceiling = max(first.price, second.price)
+                if max(b.high for b in middle) > ceiling:
+                    continue
+                trough = min(middle, key=lambda b: b.low)
+                if change(trough.low, min(first.price, second.price)) > -10:
+                    continue
+                return dict(
+                    **_neckline(bars, second.index + width, trough.low, ceiling, top=True),
+                    first_high=first.price,
+                    first_date=first.date,
+                    second_high=second.price,
+                    second_date=second.date,
+                    neckline_date=trough.date,
+                )
             if min(b.low for b in middle) < min(first.price, second.price):
                 continue
             neck = max(middle, key=lambda b: b.high)

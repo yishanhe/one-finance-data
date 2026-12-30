@@ -238,6 +238,18 @@ def test_patterns_fetch_once_and_skip_unrequested_benchmark() -> None:
             "ttm-squeeze",
             "atr-contraction",
             "volatility-expansion",
+            "rising-wedge",
+            "falling-wedge",
+            "double-top",
+            "pocket-pivot",
+            "momentum-burst",
+            "52-week-high",
+            "gap-and-go",
+            "breakaway-gap",
+            "failed-breakdown",
+            "exhaustion-hammer",
+            "bull-trap",
+            "bear-trap",
         }
         assert results["flat-base"]["state"] == "insufficient_data"
         assert results["vcp"]["state"] == "no_pattern"
@@ -428,3 +440,59 @@ def test_category_filter_empty_matches_and_invalid_selection() -> None:
         assert payload["data"]["params"]["include"] == ["nr4", "nr7"]
         assert payload["metadata"]["insufficient_data"] == ["nr7"]
         assert client.get_price_series.call_count == 1
+
+
+def test_momentum_uses_prior_sessions_only() -> None:
+    from onefinance.indicators.momentum import MOMENTUM, scan_momentum
+
+    rows = bars([100] * 251 + [99, 104])
+    rows[-1] = rows[-1].model_copy(update={"open": 102, "low": 101, "high": 104.5, "volume": 1000})
+    results = scan_momentum(rows, list(MOMENTUM))
+    assert all(item["state"] == "matched" for item in results.values())
+    assert results["52-week-high"]["prior_high"] == 100.1
+    assert scan_momentum(rows[1:], ["52-week-high"])["52-week-high"]["state"] == "insufficient_data"
+    rows[-1] = rows[-1].model_copy(update={"volume": 0})
+    results = scan_momentum(rows, list(MOMENTUM))
+    assert results["52-week-high"]["state"] == "matched"
+    assert all(results[k]["state"] == "insufficient_data" for k in MOMENTUM if k != "52-week-high")
+
+
+def test_traps_and_hammer() -> None:
+    from onefinance.indicators.momentum import REVERSALS, scan_momentum
+
+    rows = bars([100] * 20 + [102, 99])
+    assert scan_momentum(rows, list(REVERSALS))["bull-trap"]["state"] == "matched"
+    rows = bars([100] * 20 + [98, 101])
+    result = scan_momentum(rows, list(REVERSALS))
+    assert result["bear-trap"]["state"] == result["failed-breakdown"]["state"] == "matched"
+    late = scan_momentum(bars([100] * 20 + [98, 98, 98, 98, 101]), list(REVERSALS))
+    assert late["bear-trap"]["state"] == "no_pattern"
+    assert late["failed-breakdown"]["state"] == "matched"
+    hammer = bars([100] * 19 + [94, 95])
+    hammer[-1] = hammer[-1].model_copy(update={"open": 94, "low": 88, "volume": 500})
+    assert scan_momentum(hammer, list(REVERSALS))["exhaustion-hammer"]["state"] == "matched"
+
+
+def test_bear_flag_and_double_top() -> None:
+    from onefinance.indicators.formations import double_bottom
+
+    rows = bars([100, 75, 80, 82, 79, 81, 72])
+    flag = scan_base(rows, BASE_RULES["bear-flag"])
+    assert flag["state"] == "broken_out"
+    assert flag["pivot_price"] == 74.9
+    assert flag["direction"] == "down"
+    rows = bars([105, 110, 107, 104, 101, 98, 100, 102, 104, 106, 108, 111, 108, 96])
+    assert double_bottom(rows[:-1], 1, top=True)["state"] == "forming"
+    assert double_bottom(rows, 1, top=True)["state"] == "broken_out"
+
+
+@pytest.mark.parametrize(("name", "sign"), [("rising-wedge", 1), ("falling-wedge", -1)])
+def test_wedges_require_convergence(name: str, sign: int) -> None:
+    from onefinance.indicators.swings import scan_swings
+
+    rows = bars([100 + sign * x for x in [0, 10, -10, 12, -4, 4, -6]])
+    assert scan_swings(rows[:-1], 1, [name])[name]["state"] == "forming"
+    event = scan_swings(rows, 1, [name])[name]["event"]
+    assert event["direction"] == ("down" if sign == 1 else "up")
+    parallel = bars([100 + sign * x for x in [0, 10, -10, 12, -8, 4]])
+    assert scan_swings(parallel, 1, [name])[name]["state"] == "no_pattern"

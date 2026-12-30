@@ -13,6 +13,8 @@ SWING_PATTERNS = (
     "swing-structure",
     "trendline-breakout",
     "triangle",
+    "rising-wedge",
+    "falling-wedge",
     "head-and-shoulders",
     "rsi-divergence",
     "macd-divergence",
@@ -75,7 +77,9 @@ def _trendline(bars: list[PriceBar], highs: list[Pivot], lows: list[Pivot]) -> d
     return max(lines, key=lambda line: line["event"]["date"]) if lines else dict(state="no_pattern")
 
 
-def _triangle(bars: list[PriceBar], points: list[Pivot], width: int) -> dict[str, Any]:
+def _convergence(
+    bars: list[PriceBar], points: list[Pivot], width: int, name: str
+) -> dict[str, Any]:
     four = points[-4:]
     if len(four) < 4 or any(a.kind == b.kind for a, b in zip(four, four[1:], strict=False)):
         return dict(state="no_pattern")
@@ -83,7 +87,15 @@ def _triangle(bars: list[PriceBar], points: list[Pivot], width: int) -> dict[str
     l1, l2 = [p for p in four if p.kind == "low"]
     upper = change(h2.price, h1.price)
     lower = change(l2.price, l1.price)
-    if abs(upper) <= 1 and lower > 1:
+    if name == "rising-wedge":
+        if upper <= 0 or lower <= 0:
+            return dict(state="no_pattern")
+        kind = "rising"
+    elif name == "falling-wedge":
+        if upper >= 0 or lower >= 0:
+            return dict(state="no_pattern")
+        kind = "falling"
+    elif abs(upper) <= 1 and lower > 1:
         kind = "ascending"
     elif abs(lower) <= 1 and upper < -1:
         kind = "descending"
@@ -197,7 +209,13 @@ def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[s
             continue
         offset = {"rsi-divergence": 14, "macd-divergence": 25}.get(name, 0)
         required = max(width, offset) + 2 * width + 2
-        if name in ("swing-structure", "triangle", "head-and-shoulders"):
+        if name in (
+            "swing-structure",
+            "triangle",
+            "rising-wedge",
+            "falling-wedge",
+            "head-and-shoulders",
+        ):
             required = max(required, 2 * width + (5 if name == "head-and-shoulders" else 4))
         if len(bars) < required:
             results[name] = dict(state="insufficient_data", required_bars=required)
@@ -205,8 +223,15 @@ def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[s
             results[name] = _structure(highs, lows)
         elif name == "trendline-breakout":
             results[name] = _trendline(bars, highs, lows)
-        elif name == "triangle":
-            results[name] = _triangle(bars, points, width)
+        elif name in ("triangle", "rising-wedge", "falling-wedge"):
+            # A reversal can confirm a new swing and break yesterday's wedge
+            # on the same bar. Evaluate the existing lines before replacing them.
+            if name != "triangle" and points and points[-1].confirmed_on == bars[-1].date:
+                prior = _convergence(bars, points[:-1], width, name)
+                if prior.get("event", {}).get("date") == bars[-1].date:
+                    results[name] = prior
+                    continue
+            results[name] = _convergence(bars, points, width, name)
         elif name == "head-and-shoulders":
             results[name] = _shoulders(bars, points, width)
         else:

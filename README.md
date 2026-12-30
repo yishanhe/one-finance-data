@@ -478,7 +478,7 @@ ofclient patterns AMD --include bull-flag,high-tight-flag
 ofclient patterns NVDA --include breakout,double-bottom,cup-with-handle,undercut-rally
 ```
 
-By default, `patterns` runs 29 detectors on one price history. Use comma-separated
+By default, `patterns` runs 42 detectors on one price history. Use comma-separated
 names in `--include` to select a subset. Only VCP requests a benchmark (default
 SPY). The pivot width also applies to cups, double bottoms and swing analysis.
 The VCP result shares its fields with `ofclient vcp`.
@@ -499,15 +499,18 @@ ofclient patterns NVDA --format json | jq '.data.patterns | map_values(.state)'
 | Pattern | Daily price rules |
 |---|---|
 | `flat-base` | 25–50 sessions, high-to-low depth ≤15%, overlapping price ranges in the first and last halves. |
+| `bear-flag` | Closing loss ≥25% over 1–20 sessions, then a 5–25 session flag recovering at most half the decline. |
 | `bull-flag` | Closing gain ≥25% over 1–20 sessions, then a 5–25 session flag retracing at most half of the advance. |
 | `high-tight-flag` | Closing gain ≥100% over 20–40 sessions, then a 5–20 session flag with high-to-low depth ≤25%. |
 
-For flat bases and both flags, the longest qualifying trailing window wins.
-A flag starts at its pole's closing high. Its pole starts at the lowest
+For flat bases and flags, the longest qualifying trailing window wins.
+A bullish flag starts at its pole's closing high. Its pole starts at the lowest
 eligible close and no later flag close may exceed the starting close.
 The scan compares today's close with yesterday's range first. A close above
 the high gives `broken_out` and a close below the low gives `invalidated`
-on that session. Otherwise the scan reports `consolidating` or `no_pattern`
+on that session. Bear flags reverse the rule, using the pole decline from a
+closing high to a closing low and testing for a close below flag support.
+Otherwise the scan reports `consolidating` or `no_pattern`
 using today's window. The event includes volume relative to the prior 20
 sessions. The setup includes dates, pivot, low, depth and mean volume in the
 last half divided by the first half (middle bar omitted for odd lengths).
@@ -516,6 +519,8 @@ Volume is supporting evidence and missing volume ratios are null.
 #### Categories and matches
 
 ```bash
+ofclient patterns NVDA --category momentum --matched-only
+ofclient patterns AMD --include double-top,bear-flag,falling-wedge
 ofclient patterns NVDA --category pullback --matched-only
 ofclient patterns AMD --category compression --as-of 2026-09-11
 ofclient patterns AAPL --category trend --include power-trend,ma-cross
@@ -529,18 +534,52 @@ of `ofclient capabilities`.
 
 | Category | Detectors |
 |---|---|
+| `momentum` | `pocket-pivot`, `momentum-burst`, `52-week-high`, `gap-and-go`, `breakaway-gap` |
 | `pullback` | `ema-pullback`, `ma50-bounce`, `ma-reclaim`, `volume-dry-up`, `first-pullback` |
 | `trend` | `swing-structure`, `power-trend`, `ma-cross` |
 | `compression` | `nr4`, `nr7`, `inside-day`, `inside-week`, `bb-squeeze`, `ttm-squeeze`, `atr-contraction`, `volatility-expansion` |
-| `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle` |
+| `base` | `vcp`, `flat-base`, `bull-flag`, `high-tight-flag`, `cup-with-handle`, `triangle`, `bear-flag`, `rising-wedge`, `falling-wedge` |
 | `breakout` | `breakout`, `trendline-breakout` |
-| `reversal` | `undercut-rally`, `double-bottom`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
+| `reversal` | `undercut-rally`, `double-bottom`, `double-top`, `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`, `head-and-shoulders`, `rsi-divergence`, `macd-divergence` |
 
 `--matched-only` omits `no_pattern`, `insufficient_data`, `invalidated`,
 `mixed` and `flat`. It retains developing setups and detected events such as
 `failed_breakout`. An empty `data.patterns` object is a successful scan.
 Check `metadata.insufficient_data` for skipped detectors and `data.params.include`
 for all requested names.
+
+#### Momentum and price reversals
+
+These daily screens use explicit thresholds. Relative volume compares the
+latest session with the prior 20-session mean unless specified otherwise.
+
+- `pocket-pivot` requires an up close on volume above every down day's volume
+  in the preceding ten sessions, a prior ten-session depth ≤15%, a close
+  above SMA50 and a close from SMA10 through 5% above it. With no usable
+  down-day volume comparison the result is `insufficient_data`.
+- `momentum-burst` requires a gain ≥4%, a high–low range ≥1.5 times the
+  prior 20-session mean range and relative volume ≥1.5.
+- `52-week-high` compares the close with the highest high in the preceding
+  252 sessions. Only a strictly higher close qualifies.
+- `gap-and-go` requires an opening gain ≥2% over the previous close, a close
+  above the open in the upper quarter of the day's range and relative volume ≥1.5.
+- `breakaway-gap` requires the entire session above the prior 20-session
+  high, prior range depth ≤15% and relative volume ≥1.5.
+- `bull-trap` and `bear-trap` detect today's first close back across a
+  prior 20-session boundary within three sessions of a close above resistance
+  or below support, respectively. `failed-breakdown` permits five sessions
+  below support before recovery, including the recovery session. Rules can overlap.
+- `exhaustion-hammer` requires a prior five-session loss ≥5%, lower wick
+  ≥60% of today's range, upper wick ≤15% and relative volume ≥1.5.
+- `double-top` mirrors double bottom with two highs within 5%, 10–65 sessions
+  apart. The intervening low must be at least 10% below the lower peak.
+  A close below that neckline confirms the breakdown. A close above both
+  peaks invalidates the setup.
+- `rising-wedge` and `falling-wedge` require four alternating confirmed
+  swings with both projected boundaries rising or both falling. Their gap
+  must shrink and remain positive. The event records which side broke on
+  a closing basis. A newly confirmed swing preserves a same-day break of
+  the preceding wedge.
 
 #### Pullbacks and moving averages
 

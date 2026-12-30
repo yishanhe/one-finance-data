@@ -44,7 +44,6 @@ from onefinance.core._cached_dispatch import CachedDispatcher
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.config import OneFinanceConfig, load_config
 from onefinance.core.errors import (
-    AllProvidersFailedError,
     FinanceError,
     InsufficientDataError,
     InvalidArgumentError,
@@ -1497,49 +1496,13 @@ class OneFinanceClient:
         aggregates puts and calls volume and open interest.  Relies on the
         per-chain cache (5-min TTL) rather than caching the derived result.
         """
-        import concurrent.futures
-
-        from onefinance.core.models import OptionsAnalytics
+        from onefinance.options.chains import fetch_chains
         from onefinance.options.core import assess_oi_reliability
 
         sym = normalize_symbol(symbol)
         expirations = self.get_options_expirations(sym, no_cache=no_cache, provider=provider)
         selected = sorted(expirations)[:max_expirations]
-
-        chains: list[OptionChain] = []
-        failed_expirations: list[date] = []
-        failures: list[tuple[str, FinanceError]] = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), 6)) as executor:
-            futures = {
-                executor.submit(
-                    _in_context(self.get_option_chain),
-                    sym,
-                    exp,
-                    no_cache=no_cache,
-                    provider=provider,
-                ): exp
-                for exp in selected
-            }
-            for future in concurrent.futures.as_completed(futures):
-                try:
-                    chains.append(future.result())
-                except FinanceError as exc:
-                    failed_expirations.append(futures[future])
-                    failures.append(("option_chain", exc))
-                except Exception as exc:  # noqa: BLE001 - preserve partial analytics context
-                    failed_expirations.append(futures[future])
-                    failures.append(
-                        (
-                            "option_chain",
-                            FinanceError(
-                                code="UNEXPECTED",
-                                message=f"{type(exc).__name__}: {exc}",
-                            ),
-                        )
-                    )
-
-        if not chains:
-            raise AllProvidersFailedError("option_chain", failures)
+        chains, failed_expirations = fetch_chains(self, sym, selected, no_cache, provider)
 
         total_call_vol = sum(c.volume or 0 for ch in chains for c in ch.calls)
         total_put_vol = sum(c.volume or 0 for ch in chains for c in ch.puts)

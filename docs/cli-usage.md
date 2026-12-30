@@ -1,0 +1,262 @@
+# Technical chart CLI guide
+
+Use `ofclient chart SYMBOL` to render a daily chart or inspect its inputs.
+Use `ofclient options-walls SYMBOL` to query option concentrations alone.
+Both commands return JSON by default.
+
+## Quick start
+
+Install the optional renderer once with `pip install 'onefinance[charts]'`.
+From a checkout, use `uv run --extra charts ofclient chart NVDA`.
+
+```bash
+ofclient chart NVDA
+ofclient chart NVDA --intraday              # add a forming daily candle during regular hours
+ofclient chart SOXL --output-dir ./charts    # SOXX prices and options
+ofclient chart TQQQ --lang en --window 120   # QQQ with English labels
+ofclient chart SOXX --compact                # 1800 × 1200, price and volume
+ofclient chart NVDA --benchmark SPY --sector SOXX
+ofclient chart SOXX --vwap-anchor low
+ofclient chart NVDA --no-vwap
+ofclient chart NVDA --oi-profile --max-pain --gamma-flip
+ofclient chart NVDA --as-of 2026-12-18       # historical prices only
+ofclient chart NVDA --inspect                # OHLCV, curves and anchors, no file
+ofclient options-walls NVDA --expirations 6
+```
+
+The default command writes a timestamped 2000 × 1500 PNG to the working
+directory. The JSON response includes the absolute path in `data.file`, the
+settled date and close, latest averages, confirmed pivots, main swing, levels,
+trendlines, wall coverage, layout decisions and warnings. `--inspect` includes
+the displayed `bars` and aligned `averages` instead of `file` and `layout`.
+Both inspection and `options-walls` work without Matplotlib. Charts use Chinese
+labels when a supported font is installed (Noto Serif CJK SC preferred) and
+fall back to English with a warning.
+
+## Inspect a result
+
+The examples below use `jq` to select JSON fields. Check `data.warnings` for
+omitted overlays and `data.layout.hidden_labels` for labels hidden to avoid
+collisions. With `--inspect`, the command still fetches option chains and
+comparison prices unless you use `--no-walls` and `--compact`, respectively.
+
+```bash
+ofclient chart NVDA -o ./charts | jq '.data | {file, as_of, close, warnings}'
+ofclient chart SOXL --inspect --no-walls --compact |
+  jq '.data | {requested_symbol, symbol, swing, pivots, trendlines}'
+ofclient chart SOXX --intraday --inspect |
+  jq '.data | {as_of, close, observed: .summary.volume, rvol: .summary.rvol20, intraday, warnings}'
+```
+
+## Intraday volume and uncertainty
+
+`--intraday` includes today's unfinished daily candle during the regular US
+session. The candle counts toward `--window`. The time in ET is the fetch
+time of a fresh daily OHLCV snapshot, which may be delayed. The price in
+`close` is provisional. The JSON marks the session in `metadata.unsettled_bars`
+and sets `metadata.stale` to `true` and `metadata.data_quality` to `partial`.
+Outside regular hours or without a usable snapshot, the command returns
+the settled chart with a warning and
+`data.intraday: null`. Historical `--as-of` and `--intraday` are mutually exclusive.
+
+The solid bar shows cumulative volume. Gold hatching above it represents the
+projected remaining volume. A horizontal cap and an estimate badge mark the
+estimated full-day total. When an 80% prediction interval is available,
+white caps on the last bar mark the lower and upper estimates in shares.
+A snapshot with fewer than five minutes of trading or no positive volume
+has no forecast.
+
+| JSON field | What it measures |
+|---|---|
+| `data.summary.volume` | Shares already traded |
+| `data.summary.rvol20` | Observed volume divided by the prior 20-session average |
+| `data.intraday.estimated_volume` | Projected full-day shares, including observed volume |
+| `data.intraday.estimated_rvol20` | Projected full-day volume divided by the same average |
+| `data.intraday.volume_interval_80` | Lower and upper bounds in shares, or `null` when unavailable |
+
+### Forecast methods
+
+- After one hour of a normal US session, `remaining_pace` adds predicted
+  remaining shares to observed volume. A per-symbol log ridge regression
+  uses cumulative volume and the last 12 closed five-minute bars. Inputs and
+  the remaining-volume target are normalized by each day's preceding 20-day
+  median daily volume. The model fits 60 usable prior sessions at the same
+  time of day. Historical intrahour volumes are interpolated from hourly
+  bars, with a 30-minute final bucket. The first hour boundary uses just
+  one feature. Incomplete historical profiles, nonpositive buckets and
+  intraday sums above the final daily volume are excluded. Yahoo volumes
+  before splits are converted to the daily series' share basis.
+- The **80% prediction interval** multiplies the forecast by the 10th and
+  90th percentiles of actual-to-predicted volume ratios from up to 60 prior
+  walk-forward predictions. Each fit uses only earlier sessions. The
+  bounds never fall below observed volume. At least 20 calibration errors
+  are needed. Historical coverage does not guarantee future coverage.
+- During the first hour, on shorter sessions or when inputs are insufficient,
+  `median_5m` divides observed volume by the median fraction traded by now
+  across the previous 20 sessions. Only complete profiles of the same length
+  qualify. With fewer than five usable profiles, `linear` uses elapsed trading
+  time to the XNYS closing bell. Fallback estimates omit the interval.
+
+`data.intraday` reports `fetched_at`, `session_close`, `estimated_volume`,
+`method`, `sample_sessions`, `volume_fraction` (fallback methods only),
+`recent_volume_60m`, `calibration_sessions` and `volume_interval_80`
+([lower, upper] in shares or null). The estimate can be unreliable around
+unusual activity or feed delays.
+
+The gold badge shows projected RVOL. The header shows observed RVOL.
+Both use full days for the baseline. Missing or zero volume in the baseline
+suppresses both ratios. Without a projection, estimated RVOL is null.
+
+The estimate never enters the OHLCV series, AVWAP, actual RVOL or volume MA.
+The chart suppresses volume and VCP badges on a partial day. Pivots, trend
+breaks and relative strength use completed sessions only. Moving averages,
+price distances and option wall selection use the latest available price.
+
+## Reading the chart
+
+The header shows the last displayed OHLC, daily change, volume, RVOL, distance
+to EMA9 and Wilder ATR14 as a percentage of close. Horizontal levels on the
+left include signed distances to the close. On the right, dashed arrows
+connect horizontal captions, status and anchor dates to the solid trendlines.
+The arrows' actual session indices and prices are in `layout.trend_labels`.
+Prices and contract counts for nearby levels stay distinct when labels merge.
+
+- The pink diamond marks the start of anchored VWAP, by default the later
+  endpoint of the confirmed main swing. This is a **daily estimate** using
+  cumulative (high + low + close) / 3 weighted by volume from the anchor
+  through each session. It cannot reproduce trade-by-trade intraday VWAP.
+  Select `--vwap-anchor high`, `low`, `start` (window start), `swing` (default)
+  or a displayed session date. `--no-vwap` hides the line. A date outside the
+  displayed sessions returns `INVALID_ARGUMENT`. A missing swing or missing
+  volume from the anchor onward omits the estimate with a warning.
+  The result includes `indicators.avwap`, `summary.avwap` and the aligned
+  series under `averages.avwap` in inspection mode.
+- `summary` includes a simple MA stage heuristic. If MA50 exceeds MA200, stage
+  2 requires a close above MA50 and a rising MA200 over 20 sessions, otherwise
+  the tag is 3. If MA50 is at or below MA200, stage 4 requires a close below
+  MA50 and a falling MA200, otherwise the tag is 1. The separate alignment
+  badge compares EMA9, EMA21, EMA50 and MA200. A VCP badge uses the same
+  default contraction rules as `ofclient vcp`. These are descriptive rules.
+- `volume` contains a trailing 20-session mean including each bar. RVOL
+  divides each bar's volume by the preceding 20 sessions, excluding that bar.
+  Missing or zero inputs suppress the ratio. Bars below 0.5× are muted,
+  1.5× or more are bright, 2× are blue and 3× are purple. Up to four
+  separated spikes receive labels when space permits. The price/volume badge
+  uses 0.8× and 1.5× thresholds for light and heavy volume.
+- `relative_strength` divides closes on matching trading dates and rebases
+  each ratio to 100 at the start of the display window. RS20 is the percentage
+  change in that ratio over 20 sessions. The default market benchmark is SPY.
+  Selected tickers also have a comparison ETF, including SOXX for NVDA
+  and XLK for SOXX. Override these with `--benchmark` and `--sector`.
+  Missing comparisons are omitted with warnings. `--compact` skips these
+  requests and hides the extra panel, MA200 and secondary walls.
+
+## Swing, levels and trendlines
+
+- Show the last 90 completed NYSE sessions by default (`--window` accepts
+  20–250). Compute EMA9/21/50 locally from the first close in the full fetch
+  using alpha 2/(span+1), and MA20/MA200 as simple averages. Fetch at least 400
+  calendar days, extending the lookback to 2 × window + 300 days when longer.
+  Suppress values until their span is available. Exclude the open session by default.
+  A missing expected close, interior gap, unsettled bar or unsafe split
+  returns `INSUFFICIENT_DATA`.
+- A high or low must be a strict extreme across three sessions on each side.
+  The main swing is the largest absolute move between opposite confirmed
+  pivots enclosing the intervening range. Ties favor the later endpoint.
+  Retracements measure 38.2%, 50% and 61.8% back from the endpoint toward
+  the start. Anchor indices count displayed sessions from zero.
+- Group prior lows below and highs above the close within 30% of the median
+  daily high-low range. Keep the nearest group on each side and one more
+  by touch count, then distance. Each price comes from the latest group member.
+- Anchor descending resistance and rising support at the main high and low.
+  Candidates must be at least five sessions apart with a price change above
+  the grouping tolerance. Allow intervening closes up to 0.2 ATR14 through
+  the line in windows of 20 or more bars. Prefer endpoints in the main leg,
+  then reversals of at least 3 ATR from the prior ten sessions within the
+  leg, then the earliest qualifying pivot. Rising channels use a parallel
+  through an intervening high that contains the intervening closes.
+  Check the last two confirmed lows within 25 sessions for a distinct rising
+  rebound line. Duplicate lines are drawn once. The first close through
+  a line after the second anchor sets `broken_on`. Its extension fades
+  through the latest bar. `beyond_now` reports the current side.
+  Override an individual line with `--ascending DATE DATE`,
+  `--descending DATE DATE` or `--rebound DATE DATE`. Use ordered ISO dates
+  from the displayed confirmed pivots. Overrides bypass noise filters and
+  retain direction and date checks.
+
+To reproduce a set of anchors, keep the same symbol, window and cutoff
+for both inspection and rendering. For example, these SOXX dates select
+two falling highs and two pairs of rising lows.
+
+```bash
+ofclient chart SOXX --as-of 2026-12-29 --inspect | jq '.data.pivots'
+ofclient chart SOXX --as-of 2026-12-29 \
+  --descending 2026-10-02 2026-11-11 \
+  --ascending 2026-11-25 2026-12-15 \
+  --rebound 2026-12-15 2026-12-22
+```
+
+## Option walls
+
+```bash
+ofclient options-walls NVDA --expirations 6 |
+  jq '.data | {status, as_of, close, call, put, secondary_call, secondary_put, warning}'
+ofclient chart NVDA --no-oi-profile --max-pain --gamma-flip
+```
+
+- Aggregate positive call and put open interest separately by strike across
+  the nearest six active expirations (`--expirations` accepts 1–24).
+  Use the largest and second-largest call OI strictly above and put OI
+  strictly below the reference price. Ties favor the nearer strike. Each
+  wall has a `strike` and an `oi` count in contracts. Charts use the last
+  displayed price, including a provisional price with `--intraday`. The
+  standalone command always uses the latest completed close.
+  `--as-of` and `--no-walls` skip current options. The standalone
+  `options-walls` command uses the literal symbol supplied.
+- The right OI profile mirrors puts on the left and calls on the right
+  at their strikes, using a common scale over the visible price range.
+  `walls.profile` contains all included strikes as [strike, call OI, put OI].
+  Use `--no-oi-profile` to hide it or `--oi-profile` to enable it in compact
+  mode. Optional `--max-pain` uses the nearest expiry. `--gamma-flip` estimates
+  the nearest zero crossing from IV with the existing Black-Scholes model
+  (4% rate, excluding same-day expirations). Both reuse the same chains.
+
+Check `data.walls.status` on charts or `data.status` on standalone queries.
+`ok` means both primary walls are present. `missing_side` retains the
+available side. `unavailable`, `incomplete` and `unreliable` suppress the
+walls. Inspect `warning`, `expirations` and `failed` for details.
+`--no-walls` sets the chart status to `disabled`.
+
+## Chart symbols and plan overlays
+
+Chart proxies apply to candles, levels, option chains and any supplied plan.
+Built-in mappings cover SOXL/SOXS → SOXX, TQQQ/SQQQ/QLD/QID/PSQ → QQQ,
+SPXL/SPXS/UPRO/SPXU/SH/SSO/SDS → SPY, TNA/TZA → IWM,
+NVDL/NVDU/NVD → NVDA and TSLL/TSLQ/TSLS → TSLA. Other symbols pass
+through unchanged. Use `--underlying SYMBOL` to specify another proxy.
+The JSON reports both `requested_symbol` and the chart `symbol`.
+
+Optional plan overlays use caller-supplied prices in chart-symbol units.
+Pass `--entry LOW HIGH` for a shaded band, `--stop PRICE` for a stop
+and `--target PRICE` up to five times. The chart never generates orders
+or chooses a trading plan.
+
+```bash
+# All prices in this example refer to SOXX, the proxy for SOXL.
+ofclient chart SOXL --entry 130 135 --stop 125 --target 145 --target 155
+```
+
+## Reproduce the volume study from a checkout
+
+```bash
+uv run python scripts/backtest_volume.py --out /tmp/volume-study
+uv run python scripts/backtest_volume.py --validation --out /tmp/volume-validation
+```
+
+The default study compares candidate estimators on SOXX and NVDA. The
+validation run uses hourly data for SPY, QQQ, AAPL and MSFT. Each run writes
+the input bars as JSONL plus `predictions.csv`, `metrics.csv` and
+`price_fit.csv`. To reuse the saved bars, pass `--replay DIR` and the
+original `--end YYYY-MM-DD` with the same choice of `--validation`.
+The study approximates cumulative volume from historical intraday bars.
+It does not measure live feed delays or validate the chart's 80% interval.

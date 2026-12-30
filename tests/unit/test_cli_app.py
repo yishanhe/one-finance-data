@@ -649,6 +649,24 @@ class TestCapabilitiesCommand:
         assert "indicators" in commands
         assert "providers check" in commands
 
+    def test_chart_manifest_documents_render_and_inspect_modes(self) -> None:
+        from dataclasses import fields
+
+        from onefinance.options.walls import Walls
+
+        commands = {c["name"]: c for c in build_capabilities(app)["commands"]}
+        chart = commands["chart"]
+        assert {"file", "layout", "bars", "averages", "intraday", "walls"} <= set(chart["fields"])
+        arguments = {arg["name"]: arg for arg in chart["arguments"]}
+        assert arguments["--vwap"]["negative_flag"] == "--no-vwap"
+        assert arguments["--oi-profile"]["negative_flag"] == "--no-oi-profile"
+        assert set(commands["options-walls"]["fields"]) == {
+            "symbol",
+            "as_of",
+            "close",
+            *(field.name for field in fields(Walls)),
+        }
+
     def test_indicators_manifest_documents_fields(self) -> None:
         """The indicators command manifest must enumerate every returned field."""
         result = runner.invoke(app, ["capabilities"])
@@ -1046,13 +1064,24 @@ def test_capabilities_can_include_offline_availability() -> None:
 
 def test_capabilities_argument_types_come_from_annotations() -> None:
     manifest = build_capabilities(app)
-    allowed_types = {"string", "integer", "number", "boolean", "date", "enum", "list[string]"}
+    allowed_types = {
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "date",
+        "enum",
+        "list[string]",
+        "list[number]",
+    }
     arguments = {
         (command["name"], argument["name"]): argument
         for command in manifest["commands"]
         for argument in command["arguments"]
     }
     assert {argument["type"] for argument in arguments.values()} <= allowed_types
+    assert arguments[("chart", "--entry")]["type"] == "list[number]"
+    assert arguments[("chart", "--target")]["type"] == "list[number]"
     assert arguments[("price", "--max-workers")]["type"] == "integer"
     assert arguments[("price", "--no-cache")]["type"] == "boolean"
     assert arguments[("quotes", "symbols")]["type"] == "list[string]"

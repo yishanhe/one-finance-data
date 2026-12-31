@@ -238,7 +238,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
     @tool
     def get_forward_estimates(symbol: str) -> dict[str, Any]:
-        """Analyst forward estimates for revenue and EPS."""
+        """Revenue and EPS consensus by fiscal date or relative horizon.
+
+        Check frequency and eps_basis. Only estimate_as_of dates the consensus.
+        """
         return _call("estimates", lambda: c().get_forward_estimates(symbol))
 
     @tool

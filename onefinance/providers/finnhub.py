@@ -800,33 +800,39 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         rev_data = self._get("stock/revenue-estimate", params={"symbol": sym})
         eps_data = self._get("stock/eps-estimate", params={"symbol": sym})
 
-        raw: dict[str, dict[str, Any]] = {}
-
-        if rev_data and "data" in rev_data:
-            for item in rev_data["data"]:
+        # Do not join quarterly and annual estimates ending on the same day.
+        raw: dict[tuple[str, str | None], dict[str, float | None]] = {}
+        for payload, metric in ((rev_data, "revenue"), (eps_data, "eps")):
+            if not payload:
+                continue
+            for item in payload.get("data") or []:
                 period = item.get("period")
-                if not period:
+                if not isinstance(period, str) or not period:
                     continue
-                raw.setdefault(period, {})["revenue_estimate"] = _safe_float(item.get("revenueAvg"))
+                freq = item.get("freq") or payload.get("freq")
+                if freq not in ("annual", "quarterly"):
+                    freq = None
+                raw.setdefault((period, freq), {})[metric] = _safe_float(item.get(metric + "Avg"))
 
-        if eps_data and "data" in eps_data:
-            for item in eps_data["data"]:
-                period = item.get("period")
-                if not period:
-                    continue
-                raw.setdefault(period, {})["eps_estimate"] = _safe_float(item.get("epsAvg"))
-
-        return [
-            ForwardEstimates(
-                symbol=sym,
-                period=period,
-                revenue_estimate=fields.get("revenue_estimate"),
-                eps_estimate=fields.get("eps_estimate"),
-                source=_SOURCE,
-                fetched_at=now,
+        results = []
+        for (period, freq), fields in raw.items():
+            try:
+                end = parse_iso_date(period)
+            except ValueError:
+                end = None
+            results.append(
+                ForwardEstimates(
+                    symbol=sym,
+                    period=period,
+                    fiscal_date=end,
+                    frequency=freq if freq in ("annual", "quarterly") else None,
+                    revenue_estimate=fields.get("revenue"),
+                    eps_estimate=fields.get("eps"),
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
             )
-            for period, fields in raw.items()
-        ]
+        return results
 
     # -------------------------------------------------------------------
     # get_earnings_calendar — Type A

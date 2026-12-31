@@ -815,6 +815,15 @@ class TestGetTreasuryRates:
 
 
 class TestGetForwardEstimates:
+    def test_stable_estimates_keys(self, provider: FMPProvider) -> None:
+        data = [{"date": "2031-09-26", "epsAvg": 0, "estimatedEpsAvg": 3, "revenueAvg": 100}]
+        with patch.object(provider._client, "get", return_value=_mock_response(data)):
+            row = provider.get_forward_estimates("AAPL")[0]
+        assert row.frequency == "annual"
+        assert row.fiscal_date == date(2031, 9, 26)
+        assert row.estimate_as_of is None and row.horizon is None
+        assert row.eps_estimate == 0 and row.revenue_estimate == 100
+
     _estimates_data = [
         {
             "date": "2024-12-31",

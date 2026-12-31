@@ -3590,8 +3590,10 @@ def estimates(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch forward-looking analyst estimates.
+    """Fetch analyst estimates with fiscal dates or relative horizons.
 
+    frequency separates annual and quarterly rows. estimate_as_of is the source
+    timestamp when published. fetched_at is retrieval time. Missing dates stay null.
     Empty results fall through to other providers unless --provider is set.
     """
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):

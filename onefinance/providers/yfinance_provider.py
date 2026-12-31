@@ -1363,29 +1363,31 @@ class YFinanceProvider(BaseProvider):
             "-1y": "prev_FY",
         }
 
+        # Keep each horizon once in source order, including EPS-only coverage.
+        revenues = dict(rev_est.iterrows()) if rev_est is not None else {}
+        earnings = dict(eps_est.iterrows()) if eps_est is not None else {}
         results = []
-        # revenue_estimate typically has index like ['0q', '+1q', '0y', '+1y']
-        # Columns like ['avg', 'low', 'high', 'year_ago_rev', 'growth']
-        if rev_est is not None and not rev_est.empty:
-            for period_label, row in rev_est.iterrows():
-                eps_val = None
-                if eps_est is not None and period_label in eps_est.index:
-                    eps_val = _safe_float(eps_est.loc[period_label, "avg"])
-
-                readable_period = _PERIOD_LABEL_MAP.get(str(period_label), str(period_label))
-                results.append(
-                    ForwardEstimates(
-                        symbol=sym,
-                        period=readable_period,
-                        fiscal_date=None,
-                        eps_estimate=eps_val,
-                        revenue_estimate=_safe_float(row.get("avg")),
-                        revenue_growth=_safe_float(row.get("growth")),
-                        source=_SOURCE,
-                        fetched_at=now,
-                    )
+        for label in dict.fromkeys([*revenues, *earnings]):
+            revenue = revenues.get(label, {})
+            eps = earnings.get(label, {})
+            horizon = str(label)
+            unit = re.fullmatch(r"[+-]?\d+([qy])", horizon)
+            results.append(
+                ForwardEstimates(
+                    symbol=sym,
+                    period=_PERIOD_LABEL_MAP.get(horizon, horizon),
+                    horizon=horizon,
+                    frequency=("quarterly" if unit[1] == "q" else "annual") if unit else None,
+                    eps_basis=_cell_str(eps.get("methodology")),
+                    eps_currency=_cell_str(eps.get("currency")),
+                    revenue_currency=_cell_str(revenue.get("currency")),
+                    eps_estimate=_safe_float(eps.get("avg")),
+                    revenue_estimate=_safe_float(revenue.get("avg")),
+                    revenue_growth=_safe_float(revenue.get("growth")),
+                    source=_SOURCE,
+                    fetched_at=now,
                 )
-
+            )
         return results
 
     # -------------------------------------------------------------------

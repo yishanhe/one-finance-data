@@ -1345,6 +1345,14 @@ an empty list and uses a separate cache. With automatic routing, inspect
 `metadata.cache_status` for stale results and `error.effective_code` for
 `DATA_NOT_FOUND` when coverage is exhausted.
 
+`estimates` includes independent EPS and revenue coverage. Yahoo provides
+relative `horizon` labels such as `0q` and `+1y`, `eps_basis` when disclosed,
+and separate `eps_currency` and `revenue_currency` fields. FMP returns annual
+fiscal dates, which can include past periods. Finnhub rows keep their period
+and parsed fiscal date. `frequency` is annual, quarterly or null. A fiscal end
+does not establish an announcement date. `estimate_as_of` stays null when the
+source omits the consensus timestamp. `fetched_at` only dates retrieval.
+
 Ratios use fractions for yields, margins and returns. For example, a Yahoo
 yield of 0.33 percentage points becomes `{"dividend_yield": 0.0033}`. Remove
 any caller-side division by 100 for normalized fields. Yahoo debt/equity

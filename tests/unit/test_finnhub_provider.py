@@ -658,6 +658,26 @@ class TestGetAnalystData:
 
 
 class TestGetForwardEstimates:
+    def test_frequency_and_date_separate_consensus_rows(self, provider: FinnhubProvider) -> None:
+        responses = [
+            _mock_response({"freq": "annual", "data": [{"period": "2026-12-31", "revenueAvg": 1}]}),
+            _mock_response(
+                {
+                    "freq": "quarterly",
+                    "data": [
+                        {"period": "2026-12-31", "epsAvg": 2},
+                        {"period": "FY+2", "epsAvg": 3},
+                    ],
+                }
+            ),
+        ]
+        with patch.object(provider._client, "get", side_effect=responses):
+            annual, quarter, relative = provider.get_forward_estimates("TEST")
+        assert annual.frequency == "annual" and annual.eps_estimate is None
+        assert annual.fiscal_date == quarter.fiscal_date == date(2026, 12, 31)
+        assert quarter.frequency == "quarterly" and quarter.revenue_estimate is None
+        assert relative.fiscal_date is None and relative.eps_estimate == 3
+
     _rev_data = {
         "data": [
             {"period": "2024-12-31", "revenueAvg": 400_000_000_000},

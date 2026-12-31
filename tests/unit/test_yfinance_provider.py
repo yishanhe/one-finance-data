@@ -954,6 +954,32 @@ class TestGetSectorOverview:
 
 
 class TestGetForwardEstimates:
+    @pytest.mark.parametrize("revenue_only", [True, False])
+    def test_partial_estimate_coverage(
+        self, provider: YFinanceProvider, revenue_only: bool
+    ) -> None:
+        ticker = MagicMock()
+        ticker.revenue_estimate = (
+            pd.DataFrame({"avg": [120], "currency": ["USD"]}, index=["0q"])
+            if revenue_only
+            else None
+        )
+        ticker.earnings_estimate = pd.DataFrame(
+            {"avg": [0.0], "currency": ["EUR"], "methodology": ["gaap"]}, index=["+1y"]
+        )
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
+            rows = provider.get_forward_estimates("TEST")
+        assert len(rows) == (2 if revenue_only else 1)
+        if revenue_only:
+            assert rows[0].frequency == "quarterly"
+            assert rows[0].eps_estimate is None
+            assert rows[0].revenue_currency == "USD"
+        last = rows[-1]
+        assert (last.frequency, last.horizon, last.period) == ("annual", "+1y", "next_FY")
+        assert last.eps_estimate == 0.0 and last.revenue_estimate is None
+        assert last.eps_currency == "EUR" and last.eps_basis == "gaap"
+        assert last.estimate_as_of is None and last.fiscal_date is None
+
     def test_returns_estimates(self, provider: YFinanceProvider) -> None:
         rev_index = pd.Index(["0q", "+1q", "0y", "+1y"])
         rev_df = pd.DataFrame(

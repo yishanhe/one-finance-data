@@ -1019,8 +1019,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                     symbol=sym,
                     period=period,
                     fiscal_date=f_date,
-                    eps_estimate=_safe_float(item.get("estimatedEpsAvg")),
-                    revenue_estimate=_safe_float(item.get("estimatedRevenueAvg")),
+                    frequency="annual",
+                    eps_estimate=_first_float(item, "epsAvg", "estimatedEpsAvg"),
+                    revenue_estimate=_first_float(item, "revenueAvg", "estimatedRevenueAvg"),
                     revenue_growth=None,  # Not directly in this endpoint
                     source=_SOURCE,
                     fetched_at=now,

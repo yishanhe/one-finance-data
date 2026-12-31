@@ -32,10 +32,10 @@ within a priority. Check each item in its implementation commit.
   and fetch time. Handle non-December issuers, 53-week years and stub periods.
   - [x] Separate announcement dates from fiscal dates in FMP, Twelve Data and
     unmatched Yahoo earnings.
-- [ ] R035 **Dated consensus** (Adapter)
+- [x] R035 **Dated consensus** (Adapter)
   Expose fiscal dates, horizon, quarterly or annual frequency, GAAP or adjusted
   basis, source estimate time and retrieval time. Retain EPS-only rows.
-  - [ ] Keep Yahoo EPS-only periods and expose the union of EPS and revenue
+  - [x] Keep Yahoo EPS-only periods and expose the union of EPS and revenue
     estimates.
 - [ ] R002 **Metric citations** (Adapter)
   Carry accession, filing URL, form, tag, original unit, period, source field

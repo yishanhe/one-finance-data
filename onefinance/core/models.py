@@ -12,7 +12,7 @@ response) for full audit trail.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -282,6 +282,12 @@ class ForwardEstimates(FinanceModel):
     symbol: Symbol
     period: str  # e.g., "+1y", "2025-FY"
     fiscal_date: date | None = None
+    frequency: Literal["annual", "quarterly"] | None = None
+    horizon: str | None = None  # Provider-relative period, e.g. 0q or +1y.
+    eps_basis: str | None = None  # Reported methodology, never inferred from actuals.
+    estimate_as_of: datetime | None = None  # Provider vintage, distinct from fetched_at.
+    eps_currency: str | None = None
+    revenue_currency: str | None = None
     eps_estimate: float | None = None
     revenue_estimate: float | None = None
     revenue_growth: float | None = None  # e.g., 0.15 for 15%

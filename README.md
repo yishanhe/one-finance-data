@@ -1558,3 +1558,18 @@ Percentile is 100 × (ranked − rank) / (ranked − 1), null for a single membe
 Positive rank_change_21 means improvement since 21 sessions ago. Check
 ranked and ranked_21_ago for changes in coverage. rs_high_252 compares
 the current close ratio to its 252-session high. Ranks apply only to this list.
+
+## Watchlist breadth
+
+```bash
+ofclient breadth NVDA AMD MU --as-of 2026-12-29
+```
+
+Accepts the same ticker list or --symbols-file as rank. current and previous
+(5 and 20 completed sessions ago) show advances, declines, unchanged and
+their advance/decline ratio (null without declines). participation gives
+count, eligible and pct for closes above 20/50/150/200-session simple averages,
+252-session highs/lows including ties, confirmed weekly stages 0–4 (35 weeks
+minimum), and fresh breakout or failure events using the breakout detector.
+Unknown stages are excluded. changes_pp subtracts earlier percentages from
+current values. Check eligible at both dates because membership can differ.

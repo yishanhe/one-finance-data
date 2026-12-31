@@ -18,6 +18,7 @@ _FRESHNESS: dict[str, str] = {
     "options-walls": "B",
     "structure": "A",
     "rank": "A",
+    "breadth": "A",
     "stage": "A",
     "ftd": "A",
     "patterns": "A",
@@ -79,6 +80,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
+    "breadth": ["ofclient breadth NVDA AMD MU"],
     "stage": [
         "ofclient stage NVDA --history",
         "ofclient stage NVDA --to-stage 2 --stats --benchmark QQQ",
@@ -594,6 +596,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
+        "breadth": "as_of errors current previous changes_pp",
         "stage": technical_fields
         + (
             "weeks_used stage base_count bases stage_2_maturity phase previous_stage "
@@ -660,6 +663,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "options-walls",
             "structure",
             "rank",
+            "breadth",
             "stage",
             "ftd",
             "patterns",

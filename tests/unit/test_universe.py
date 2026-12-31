@@ -59,3 +59,18 @@ def test_rank_cli_file(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.stdout
     assert json.loads(result.stdout)["metadata"]["requested"] == ["SPY", "AMD"]
     assert client.get_price_series.call_count == 2
+
+
+def test_breadth_eligibility_and_changes() -> None:
+    from onefinance.indicators.universe import breadth
+
+    result = breadth({"A": series(1), "B": series(-0.2), "NEW": series(1, 21)})
+    now = result["current"]
+    assert now["advances"] == 2 and now["declines"] == 1
+    assert now["participation"]["above_ma200"] == dict(count=1, eligible=2, pct=50)
+    assert now["participation"]["above_ma20"]["eligible"] == 3
+    assert result["previous"]["5"]["participation"]["above_ma20"]["eligible"] == 2
+    assert now["participation"]["high_252"]["count"] == 1
+    assert now["unknown_stage"] == 1
+    assert result["changes_pp"]["20"]["above_ma200"] == 0
+    assert breadth({"A": series(1, 3)})["current"]["advance_decline_ratio"] is None

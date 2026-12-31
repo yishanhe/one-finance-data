@@ -107,7 +107,14 @@ def scan_universe(
     end: date | None = None
     for name in dict.fromkeys([*names, *([benchmark] if benchmark else [])]):
         try:
-            series = daily_prices(client, name, str(end) if end else as_of, provider, no_cache, 460)
+            series = daily_prices(
+                client,
+                name,
+                str(end) if end else as_of,
+                provider,
+                no_cache,
+                1900 if command == "breadth" else 460,
+            )
         except FinanceError as exc:
             if name == benchmark:
                 raise
@@ -124,6 +131,72 @@ def scan_universe(
             ref = series.bars
     if not rows and first_error:
         raise first_error
-    data = ranking(rows, ref)
-    data.update(as_of=end, errors=errors, benchmark=benchmark)
+    data = breadth(rows) if command == "breadth" else ranking(rows, ref)
+    data.update(as_of=end, errors=errors)
+    if benchmark:
+        data["benchmark"] = benchmark
     return data, dict(by_symbol=meta, requested=names, partial=bool(errors), covered=len(rows))
+
+
+def _participation(flags: list[bool]) -> Row:
+    return dict(
+        count=sum(flags), eligible=len(flags), pct=100 * sum(flags) / len(flags) if flags else None
+    )
+
+
+def _breadth(rows: History, lag: int) -> Row:
+    from datetime import timedelta
+
+    from onefinance.indicators.formations import breakout
+    from onefinance.indicators.stage import stage_timeline
+
+    sample = [r[: len(r) - lag] for r in rows.values() if len(r) > lag]
+    moves = [b[-1].close - b[-2].close for b in sample if len(b) > 1]
+    up = sum(m > 0 for m in moves)
+    down = sum(m < 0 for m in moves)
+    flags = {
+        f"above_ma{n}": _participation(
+            [b[-1].close > fmean(x.close for x in b[-n:]) for b in sample if len(b) >= n]
+        )
+        for n in (20, 50, 150, 200)
+    }
+    flags["high_252"] = _participation(
+        [b[-1].high >= max(x.high for x in b[-252:]) for b in sample if len(b) >= 252]
+    )
+    flags["low_252"] = _participation(
+        [b[-1].low <= min(x.low for x in b[-252:]) for b in sample if len(b) >= 252]
+    )
+    labels = []
+    events = []
+    for bars in sample:
+        day = bars[-1].date
+        labels.append(stage_timeline(bars, [day])[day])
+        recent = [b for b in bars if b.date >= day - timedelta(days=400)]
+        if len(recent) >= 21:
+            events.append((day, breakout(recent)))
+    for label in ("0", "1", "2", "3", "4"):
+        flags["stage_" + label] = _participation([x == label for x in labels if x != "unknown"])
+    for event in ("breakout", "failure"):
+        flags[event] = _participation([(r.get(event) or {}).get("date") == d for d, r in events])
+    return dict(
+        as_of=sample[0][-1].date if sample else None,
+        covered=len(sample),
+        advances=up,
+        declines=down,
+        unchanged=moves.count(0),
+        advance_decline_ratio=up / down if down else None,
+        unknown_stage=labels.count("unknown"),
+        participation=flags,
+    )
+
+
+def breadth(rows: History) -> Row:
+    now = _breadth(rows, 0)
+    prior = {str(n): _breadth(rows, n) for n in (5, 20)}
+    changes: dict[str, Row] = {}
+    for lag, snapshot in prior.items():
+        changes[lag] = {}
+        for k, v in now["participation"].items():
+            old = snapshot["participation"][k]["pct"]
+            changes[lag][k] = v["pct"] - old if v["pct"] is not None and old is not None else None
+    return dict(current=now, previous=prior, changes_pp=changes)

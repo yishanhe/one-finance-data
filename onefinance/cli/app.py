@@ -145,6 +145,7 @@ app = typer.Typer(
       Use breadth for moving averages, weekly stages and breakout participation.
       Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
       Use matrix for pairwise close ratios, relative returns and 20-day momentum z-scores.
+      Use profile for estimated volume by price, POC, VAH and VAL.
       Use rotation for sector ETF strength and changes in leadership.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
       Python and MCP expose get_structure, get_ftd and get_vcp.
@@ -1870,6 +1871,36 @@ def rotation(
         min_interval_ms,
     )
     _emit(make_envelope("rotation", data, meta), fmt)
+
+
+@app.command()
+def profile(
+    symbol: str = typer.Argument(...),
+    window: int = typer.Option(60, help="Daily sessions 1–1260."),
+    bins: int = typer.Option(24, help="Price bins 2–200."),
+    value_area: float = typer.Option(70, help="Target volume percent (0,100]."),
+    as_of: str | None = typer.Option(None, help="Completed US session through YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Use profile for estimated volume by price, POC, VAH and VAL.
+
+    Example: ofclient profile AAPL --window 60 --bins 24 --value-area 70
+    """
+    from onefinance.core.series import daily_prices
+    from onefinance.indicators.price_views import profile
+
+    if not 1 <= window <= 1260 or not 2 <= bins <= 200 or not 0 < value_area <= 100:
+        raise InvalidArgumentError(
+            "Use 1–1260 sessions, 2–200 bins and value area above 0 through 100."
+        )
+    series = daily_prices(_make_client(config), symbol, as_of, provider, no_cache, window * 2 + 14)
+    if len(series.bars) < window:
+        raise InsufficientDataError("Not enough sessions for --window.")
+    data = profile(series.bars[-window:], bins, value_area)
+    _emit(make_envelope("profile", data, series.metadata), fmt)
 
 
 @app.command()

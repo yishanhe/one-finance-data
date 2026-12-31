@@ -213,3 +213,20 @@ def test_matrix_direction_and_missing_baseline() -> None:
     assert pairs["A"]["B"]["z20"] is not None
     assert pairs["C"]["B"]["roc_pct"]["20"] is None
     assert "A" not in pairs["A"]
+
+
+def test_profile_allocates_volume_and_handles_flat_prices() -> None:
+    import pytest
+
+    from onefinance.core.errors import InsufficientDataError
+    from onefinance.indicators.price_views import profile
+
+    a, b = series(0, 2)
+    a = a.model_copy(update=dict(low=90, high=110))
+    b = b.model_copy(update=dict(low=110, high=110, close=110, open=110))
+    data = profile([a, b], 4, 70)
+    assert [v["volume"] for v in data["bins"]] == [25, 25, 25, 125]
+    assert (data["val"], data["vah"], data["poc"]) == (100, 110, 107.5)
+    assert profile([b], 10, 70)["poc"] == 110
+    with pytest.raises(InsufficientDataError):
+        profile([a.model_copy(update={"volume": 0})], 4, 70)

@@ -531,3 +531,16 @@ reports percentage changes in this ratio across 1/5/20/60/126/252 sessions.
 z20 standardizes the latest 20-session change against the preceding 252
 changes using population deviation. Short history or zero deviation gives
 null. Nonmatching dates return unaligned. Output grows quadratically.
+
+## Estimated volume profile
+
+```bash
+ofclient profile AAPL --window 60 --bins 24 --value-area 70
+```
+
+profile spreads each completed daily bar's volume uniformly across its
+low–high range. This approximates volume by price without tick data.
+Flat bars use one bin. Missing volume or a short window prevents calculation.
+POC is the busiest bin midpoint. Expand to the higher-volume neighbor
+until the target percentage is covered, preferring lower prices on ties.
+VAL and VAH are the outside edges. covered_pct reports actual coverage.

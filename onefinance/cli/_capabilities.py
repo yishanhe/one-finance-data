@@ -23,6 +23,7 @@ _FRESHNESS: dict[str, str] = {
     "breadth": "A",
     "regime": "A",
     "matrix": "A",
+    "profile": "A",
     "rotation": "A",
     "stage": "A",
     "ftd": "A",
@@ -96,6 +97,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "breadth": ["ofclient breadth NVDA AMD MU"],
     "regime": ["ofclient regime XLK XLF XLE --benchmark SPY"],
     "matrix": ["ofclient matrix QQQ SMH XLF --benchmark SPY"],
+    "profile": ["ofclient profile AAPL --window 60 --bins 24 --value-area 70"],
     "rotation": ["ofclient rotation XLK XLF XLE --benchmark SPY"],
     "stage": [
         "ofclient stage NVDA --history",
@@ -668,6 +670,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         "breadth": "as_of errors current previous changes_pp",
         "regime": "as_of errors benchmark ftd breadth rotation universe",
         "matrix": "as_of errors benchmark symbols pairs",
+        "profile": "symbol as_of method bars_used bins poc vah val total_volume "
+        + "value_area_pct covered_pct",
         "rotation": "as_of errors benchmark results counts",
         "stage": technical_fields
         + (
@@ -740,6 +744,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "breadth",
             "regime",
             "matrix",
+            "profile",
             "rotation",
             "stage",
             "ftd",

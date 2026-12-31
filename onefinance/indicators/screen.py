@@ -6,13 +6,13 @@ from math import isfinite
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
-from onefinance.core.series import build_price_series, daily_prices
+from onefinance.core.series import build_price_series
 from onefinance.indicators.patterns import trend_checks
 from onefinance.indicators.scanner import _NON_MATCHES, PATTERN_NAMES, analyze
 from onefinance.indicators.stage import weekly_stage
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, trend, volume_ratio
-from onefinance.indicators.universe import Row, ranking, read_symbols
+from onefinance.indicators.universe import Row, load_histories, ranking, read_symbols
 from onefinance.indicators.weekly import WEEK_COUNT, weekly_bars
 
 
@@ -34,6 +34,8 @@ def screen(
     min_rvol: float | None,
     exclude_earnings_days: int | None,
     sort: str,
+    max_workers: int,
+    min_interval_ms: int,
     diff: int | None,
     matched_only: bool,
     provider: str | None,
@@ -63,17 +65,11 @@ def screen(
     if diff is not None and (not 1 <= diff <= 252 or exclude_earnings_days is not None):
         raise InvalidArgumentError("Use --diff 1–252 without earnings exclusion.")
     days = 1900 + 2 * (diff or 0)
-    ref = daily_prices(client, benchmark, as_of, provider, no_cache, days)
+    series, errors = load_histories(
+        client, names, benchmark, as_of, provider, no_cache, days, max_workers, min_interval_ms
+    )
+    ref = series[benchmark]
     end = ref.end
-    series = {benchmark: ref}
-    errors = {}
-    for name in names:
-        if name == benchmark:
-            continue
-        try:
-            series[name] = daily_prices(client, name, str(end), provider, no_cache, days)
-        except FinanceError as exc:
-            errors[name] = exc.to_dict()
 
     def evaluate(lag: int) -> tuple[dict[str, Row], int]:
         end = ref.bars[-1 - lag].date

@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import date
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import fmean
+from threading import Lock
+from time import monotonic, sleep
 from typing import Any
 
 from onefinance.core._symbols import normalize_symbol
-from onefinance.core.client import OneFinanceClient
+from onefinance.core.client import OneFinanceClient, _in_context
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import PriceBar
-from onefinance.core.series import daily_prices
+from onefinance.core.series import PriceSeries, daily_prices, daily_window
 from onefinance.indicators.structure import change
 
 SECTORS = "XLB XLC XLE XLF XLI XLK XLP XLRE XLU XLV XLY".split()
@@ -92,6 +94,52 @@ def read_symbols(symbols: list[str], filename: str | None) -> list[str]:
     return names
 
 
+def load_histories(
+    client: OneFinanceClient,
+    names: list[str],
+    benchmark: str | None,
+    as_of: str | None,
+    provider: str | None,
+    no_cache: bool,
+    days: int,
+    max_workers: int,
+    min_interval_ms: int,
+) -> tuple[dict[str, PriceSeries], dict[str, Row]]:
+    """Share one validated history per ticker and preserve caller order and audit context."""
+    if not 1 <= max_workers <= 8 or not 0 <= min_interval_ms <= 60000:
+        raise InvalidArgumentError("Use --max-workers 1–8 and --min-interval-ms 0–60000.")
+    _, end = daily_window(as_of, days)
+    requested = list(dict.fromkeys([*names, *([benchmark] if benchmark else [])]))
+    lock = Lock()
+    next_start = 0.0
+
+    def fetch(name: str) -> PriceSeries:
+        nonlocal next_start
+        with lock:
+            wait = next_start - monotonic()
+            if wait > 0:
+                sleep(wait)
+            next_start = monotonic() + min_interval_ms / 1000
+        return daily_prices(client, name, str(end), provider, no_cache, days)
+
+    histories = {}
+    errors = {}
+    first_error = None
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        tasks = {name: pool.submit(_in_context(fetch), name) for name in requested}
+        for name, task in tasks.items():
+            try:
+                histories[name] = task.result()
+            except FinanceError as exc:
+                if name == benchmark:
+                    raise
+                first_error = first_error or exc
+                errors[name] = exc.to_dict()
+    if first_error and not any(name in histories for name in names):
+        raise first_error
+    return histories, errors
+
+
 def scan_universe(
     client: OneFinanceClient,
     command: str,
@@ -101,44 +149,32 @@ def scan_universe(
     provider: str | None,
     no_cache: bool,
     benchmark: str | None,
+    max_workers: int = 2,
+    min_interval_ms: int = 0,
 ) -> tuple[Row, Row]:
     if command == "rotation" and not symbols and filename is None:
         symbols = SECTORS
     names = read_symbols(symbols, filename)
     if benchmark:
         benchmark = normalize_symbol(benchmark)
-    rows: History = {}
-    errors = {}
-    meta = {}
-    ref: list[PriceBar] = []
-    first_error = None
-    end: date | None = None
-    for name in dict.fromkeys([*names, *([benchmark] if benchmark else [])]):
-        try:
-            series = daily_prices(
-                client,
-                name,
-                str(end) if end else as_of,
-                provider,
-                no_cache,
-                1900 if command == "breadth" else 460,
-            )
-        except FinanceError as exc:
-            if name == benchmark:
-                raise
-            first_error = first_error or exc
-            errors[name] = exc.to_dict()
-            continue
-        end = series.end
-        meta[name] = dict(
-            series.metadata, fetched_at=min(b.fetched_at for b in series.bars).isoformat()
-        )
-        if name in names:
-            rows[name] = series.bars
-        if name == benchmark:
-            ref = series.bars
-    if not rows and first_error:
-        raise first_error
+    histories, errors = load_histories(
+        client,
+        names,
+        benchmark,
+        as_of,
+        provider,
+        no_cache,
+        1900 if command == "breadth" else 460,
+        max_workers,
+        min_interval_ms,
+    )
+    end = next(iter(histories.values())).end
+    rows = {s: histories[s].bars for s in names if s in histories}
+    ref = histories[benchmark].bars if benchmark else []
+    meta = {
+        s: dict(v.metadata, fetched_at=min(b.fetched_at for b in v.bars).isoformat())
+        for s, v in histories.items()
+    }
     if command == "rotation":
         data = rotation(rows, ref)
     elif command == "breadth":

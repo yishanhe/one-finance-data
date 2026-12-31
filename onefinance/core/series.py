@@ -217,6 +217,14 @@ def daily_prices(
     symbol = normalize_symbol(symbol)
     if not uses_nyse_calendar(symbol):
         raise InvalidArgumentError(f"{symbol} requires a different session calendar.")
+    start, end = daily_window(as_of, days)
+    series = client.get_price_series(symbol, start, end, provider=provider, no_cache=no_cache)
+    _validate_daily_series(series, end)
+    return series
+
+
+def daily_window(as_of: str | None, days: int) -> tuple[date, date]:
+    """Pin a single cutoff for all members of a batch."""
     today = get_clock().now().astimezone(ZoneInfo("America/New_York")).date()
     try:
         cutoff = date.fromisoformat(as_of) if as_of else today
@@ -226,9 +234,7 @@ def daily_prices(
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
     if cutoff > today:
         raise InvalidArgumentError("--as-of cannot be in the future.")
-    series = client.get_price_series(symbol, start, end, provider=provider, no_cache=no_cache)
-    _validate_daily_series(series, end)
-    return series
+    return start, end
 
 
 def _validate_daily_series(series: PriceSeries, end: date) -> None:

@@ -140,6 +140,7 @@ app = typer.Typer(
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
+      Adjust --max-workers and --min-interval-ms for watchlist data requests.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
       Use rotation for sector ETF strength and changes in leadership.
@@ -1611,6 +1612,10 @@ def watchlist(
 def scan(
     symbols: list[str] | None = typer.Argument(None),
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
     symbols_file: str | None = typer.Option(None),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
     fmt: str = typer.Option("json", "--format"),
@@ -1651,6 +1656,8 @@ def scan(
         min_rvol=min_rvol,
         exclude_earnings_days=exclude_earnings_days,
         sort=sort,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
         diff=diff,
         matched_only=matched_only,
         provider=provider,
@@ -1663,6 +1670,10 @@ def scan(
 def rank(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1690,6 +1701,8 @@ def rank(
         provider,
         no_cache,
         benchmark,
+        max_workers,
+        min_interval_ms,
     )
     _emit(make_envelope("rank", data, meta), fmt)
 
@@ -1698,6 +1711,10 @@ def rank(
 def breadth(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1724,6 +1741,8 @@ def breadth(
         provider,
         no_cache,
         None,
+        max_workers,
+        min_interval_ms,
     )
     _emit(make_envelope("breadth", data, meta), fmt)
 
@@ -1732,6 +1751,10 @@ def breadth(
 def rotation(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1759,6 +1782,8 @@ def rotation(
         provider,
         no_cache,
         benchmark,
+        max_workers,
+        min_interval_ms,
     )
     _emit(make_envelope("rotation", data, meta), fmt)
 

@@ -260,6 +260,16 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if name in {"scan", "rank", "breadth", "rotation"}:
+        for arg in capability["arguments"]:
+            if arg["name"] == "--max-workers":
+                arg.update(minimum=1, maximum=8)
+            if arg["name"] == "--min-interval-ms":
+                arg.update(minimum=0, maximum=60000)
+        capability["examples"] = [
+            *capability["examples"],
+            f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
+        ]
     if name in {"scan", "ftd", "structure", "vcp", "stage", "patterns"}:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
     if name == "stage":

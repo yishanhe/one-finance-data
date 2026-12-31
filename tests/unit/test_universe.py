@@ -147,3 +147,48 @@ def test_diff_replays_history_and_keeps_exits() -> None:
     assert data["diff"]["exited"] == ["SPY"]
     assert data["diff"]["as_of"] == rows[-6].date
     assert client.get_price_series.call_count == 1
+
+
+def test_parallel_history_batch_deduplicates_and_preserves_context() -> None:
+    from contextvars import ContextVar
+    from threading import Barrier
+
+    from onefinance.core.errors import InsufficientDataError
+    from onefinance.indicators.universe import load_histories
+
+    gate = Barrier(2)
+    marker: ContextVar[str] = ContextVar("marker")
+    marker.set("batch")
+
+    def request(name: str, *args: object, **kwargs: object) -> object:
+        assert marker.get() == "batch"
+        if name == "BAD":
+            raise InsufficientDataError("unavailable")
+        gate.wait(timeout=5)
+        rows = series()
+        return build_price_series(name, rows, rows[0].date, rows[-1].date)
+
+    client = Mock()
+    client.get_price_series.side_effect = request
+    data, errors = load_histories(
+        client, ["B", "A", "BAD", "A"], "B", "2024-01-05", None, True, 460, 2, 0
+    )
+    assert list(data) == ["B", "A"]
+    assert errors["BAD"]["code"] == "INSUFFICIENT_DATA"
+    assert client.get_price_series.call_count == 3
+
+
+def test_history_rate_limit() -> None:
+    from onefinance.indicators.universe import load_histories
+
+    client = Mock()
+    rows = series()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    with (
+        patch("onefinance.indicators.universe.monotonic", return_value=10),
+        patch("onefinance.indicators.universe.sleep") as wait,
+    ):
+        load_histories(client, ["A", "B"], None, "2024-01-05", None, True, 460, 1, 250)
+    wait.assert_called_once_with(0.25)

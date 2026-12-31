@@ -491,3 +491,17 @@ entered, exited and changed (before/after checks, stage, percentile and
 pattern states). Missing histories and indeterminate matches are unavailable.
 --matched-only limits today's results while preserving exits. Current earnings
 exclusions cannot be replayed. Python, async and MCP use diff.
+
+## Watchlist request limits
+
+```bash
+ofclient scan NVDA AMD MU --max-workers 2 --min-interval-ms 250 --diff 5
+```
+
+scan, rank, breadth and rotation request one history per distinct ticker
+including the benchmark. Use 1–8 workers (default 2) and 0–60000 milliseconds
+between history starts (default 0). Use one worker for serial requests.
+These limits apply per invocation to history jobs. Provider fallback, retries
+and earnings requests are separate. Scan API arguments are max_workers and
+min_interval_ms. Failed tickers stay under errors. Missing required benchmark
+data fails the comparison.

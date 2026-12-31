@@ -775,3 +775,80 @@ def test_earnings_and_mtf_detectors_explain() -> None:
     mc_exp = explain_pattern("support-confluence", miss_conf, {})
     assert mc_exp["failed"] == ["Weekly pivot exists"]
     assert mc_exp["unknown"] == ["Daily and weekly levels agree"]
+
+
+def test_swing_reversal_and_nested_detectors_explain() -> None:
+    from onefinance.indicators.events import anchored_vwap
+    from onefinance.indicators.formations import undercut_rally
+    from onefinance.indicators.growth import scan_growth
+    from onefinance.indicators.momentum import scan_momentum
+    from onefinance.indicators.swings import scan_swings
+
+    flat = _bars([100.0] * 60, spread=0.5)
+    for name in (
+        "exhaustion-hammer",
+        "spring",
+        "upthrust",
+        "bull-trap",
+        "bear-trap",
+        "failed-breakdown",
+    ):
+        res = scan_momentum(flat, [name])[name]
+        exp = explain_pattern(name, res, {})
+        assert exp["coverage"] == "rules" and exp["checks"], (name, exp)
+        assert exp["failed"], (name, exp)
+
+    vwap_res = anchored_vwap(flat, flat[-1].date)
+    vwap_exp = explain_pattern("anchored-vwap", vwap_res, {})
+    assert vwap_exp["coverage"] == "rules" and vwap_exp["failed"] == ["Prior bar after anchor"]
+    assert explain_pattern("anchored-vwap", dict(state="no_pattern", reason="no_breakout"), {})[
+        "failed"
+    ] == ["Breakout anchor exists"]
+
+    ur_miss = undercut_rally(flat)
+    assert explain_pattern("undercut-rally", ur_miss, {})["failed"] == ["Undercut prior 20-bar low"]
+
+    growth = scan_growth(flat, ["ascending-base", "base-on-base"], 2)
+    for name in ("ascending-base", "base-on-base"):
+        exp = explain_pattern(name, growth[name], {})
+        assert exp["coverage"] == "rules" and exp["failed"], (name, exp)
+
+    swing_names = [
+        "swing-structure",
+        "trendline-breakout",
+        "triangle",
+        "rising-wedge",
+        "falling-wedge",
+        "head-and-shoulders",
+        "price-channel",
+        "channel-breakout",
+        "rectangle",
+        "triple-top",
+        "triple-bottom",
+        "rsi-divergence",
+        "macd-divergence",
+        "obv-divergence",
+    ]
+    swings = scan_swings(flat, 2, swing_names)
+    for name in swing_names:
+        exp = explain_pattern(name, swings[name], {})
+        assert exp["coverage"] == "rules" and exp["checks"], (name, exp)
+        assert exp["failed"] or exp["unknown"], (name, exp)
+
+    hs_inv = dict(
+        state="invalidated", kind="top", confirmed_on="2026-01-10", invalidated_on="2026-01-12"
+    )
+    assert explain_pattern("head-and-shoulders", hs_inv, {})["failed"] == ["Head level held"]
+    tt_inv = dict(state="invalidated", neckline=90.0)
+    assert explain_pattern("triple-top", tt_inv, {})["failed"] == ["Extreme level held"]
+
+
+def test_all_catalog_patterns_have_rule_coverage() -> None:
+    from onefinance.cli.catalog import RULES
+
+    missing = [
+        name
+        for name in sorted(RULES)
+        if explain_pattern(name, dict(state="insufficient_data"), {})["coverage"] != "rules"
+    ]
+    assert missing == []

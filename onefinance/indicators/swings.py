@@ -42,7 +42,10 @@ def _cross(bars: list[PriceBar], i: int, level: float, direction: str) -> dict[s
 
 def _structure(highs: list[Pivot], lows: list[Pivot]) -> dict[str, Any]:
     if len(highs) < 2 or len(lows) < 2:
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(high_count=len(highs), low_count=len(lows)),
+        )
     h1, h2 = highs[-2:]
     l1, l2 = lows[-2:]
     high = "HH" if h2.price > h1.price else "LH" if h2.price < h1.price else "EH"
@@ -60,26 +63,41 @@ def _structure(highs: list[Pivot], lows: list[Pivot]) -> dict[str, Any]:
 
 def _trendline(bars: list[PriceBar], highs: list[Pivot], lows: list[Pivot]) -> dict[str, Any]:
     lines = []
+    diag: dict[str, Any] = {}
     for points, direction in ((highs, "up"), (lows, "down")):
         if len(points) < 2:
+            diag[direction] = dict(reason="insufficient_pivots", pivot_count=len(points))
             continue
         a, b = points[-2:]
         sign = 1 if direction == "up" else -1
         if sign * (b.price - a.price) >= 0:
+            diag[direction] = dict(reason="wrong_slope", price_change_pct=change(b.price, a.price))
             continue
         if any(sign * (bars[i].close - _level(a, b, i)) > 0 for i in range(a.index + 1, b.index)):
+            diag[direction] = dict(reason="violated_between_anchors")
             continue
         # Reject crossings before confirmation instead of backdating them.
         event = None
+        pre_cross: dict[str, Any] | None = None
         for i in range(b.index + 1, len(bars)):
             level = _level(a, b, i)
             if sign * (bars[i].close - level) > 0:
                 if bars[i].date >= b.confirmed_on and level > 0:
                     event = _cross(bars, i, level, direction)
+                else:
+                    pre_cross = dict(
+                        reason="crossed_before_confirmation", date=bars[i].date, level=level
+                    )
                 break
         if event:
             lines.append(dict(state="broken_out", anchors=[asdict(a), asdict(b)], event=event))
-    return max(lines, key=lambda line: line["event"]["date"]) if lines else dict(state="no_pattern")
+        elif pre_cross is not None:
+            diag[direction] = pre_cross
+        else:
+            diag[direction] = dict(reason="no_crossing", current_level=_level(a, b, len(bars) - 1))
+    if lines:
+        return max(lines, key=lambda line: line["event"]["date"])
+    return dict(state="no_pattern", diagnostics=dict(**diag, close=bars[-1].close))
 
 
 def _convergence(
@@ -87,18 +105,37 @@ def _convergence(
 ) -> dict[str, Any]:
     four = points[-4:]
     if len(four) < 4 or any(a.kind == b.kind for a, b in zip(four, four[1:], strict=False)):
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(reason="not_alternating", pivot_count=len(four)),
+        )
     h1, h2 = [p for p in four if p.kind == "high"]
     l1, l2 = [p for p in four if p.kind == "low"]
     upper = change(h2.price, h1.price)
     lower = change(l2.price, l1.price)
     if name == "rising-wedge":
         if upper <= 0 or lower <= 0:
-            return dict(state="no_pattern")
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(
+                    reason="slope_mismatch",
+                    pivot_count=4,
+                    upper_change_pct=upper,
+                    lower_change_pct=lower,
+                ),
+            )
         kind = "rising"
     elif name == "falling-wedge":
         if upper >= 0 or lower >= 0:
-            return dict(state="no_pattern")
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(
+                    reason="slope_mismatch",
+                    pivot_count=4,
+                    upper_change_pct=upper,
+                    lower_change_pct=lower,
+                ),
+            )
         kind = "falling"
     elif abs(upper) <= 1 and lower > 1:
         kind = "ascending"
@@ -107,13 +144,28 @@ def _convergence(
     elif upper < -1 and lower > 1:
         kind = "symmetrical"
     else:
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(
+                reason="slope_mismatch",
+                pivot_count=4,
+                upper_change_pct=upper,
+                lower_change_pct=lower,
+            ),
+        )
     start = four[0].index
     confirmed = four[-1].index + width
     initial = _level(h1, h2, start) - _level(l1, l2, start)
     gap = _level(h1, h2, confirmed) - _level(l1, l2, confirmed)
+    geom = dict(
+        pivot_count=4,
+        upper_change_pct=upper,
+        lower_change_pct=lower,
+        initial_gap=initial,
+        confirmed_gap=gap,
+    )
     if not 0 < gap < initial:
-        return dict(state="no_pattern")
+        return dict(state="no_pattern", diagnostics=dict(reason="not_converging", **geom))
     result: dict[str, Any] = dict(
         state="forming",
         kind=kind,
@@ -123,10 +175,18 @@ def _convergence(
     for i in range(four[-1].index + 1, len(bars)):
         top, bottom = _level(h1, h2, i), _level(l1, l2, i)
         if top <= bottom:
-            return dict(state="no_pattern")
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(reason="lines_crossed", crossed_on=bars[i].date, **geom),
+            )
         if not bottom <= bars[i].close <= top:
             if i < confirmed:
-                return dict(state="no_pattern")
+                return dict(
+                    state="no_pattern",
+                    diagnostics=dict(
+                        reason="pre_confirmation_break", broke_on=bars[i].date, **geom
+                    ),
+                )
             up = bars[i].close > top
             result.update(
                 state="broken_out",
@@ -139,17 +199,28 @@ def _convergence(
 def _shoulders(bars: list[PriceBar], points: list[Pivot], width: int) -> dict[str, Any]:
     five = points[-5:]
     if len(five) < 5 or any(a.kind == b.kind for a, b in zip(five, five[1:], strict=False)):
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(reason="not_alternating", pivot_count=len(five)),
+        )
     left, a, head, b, right = five
     inverse = head.kind == "low"
     sign = -1 if inverse else 1
-    if (
-        abs(change(right.price, left.price)) > 5
-        or min(sign * change(head.price, p.price) for p in (left, right)) < 3
-    ):
-        return dict(state="no_pattern")
+    shoulder_diff = abs(change(right.price, left.price))
+    head_margin = min(sign * change(head.price, p.price) for p in (left, right))
+    geom = dict(
+        pivot_count=5,
+        kind="bottom" if inverse else "top",
+        shoulder_diff_pct=shoulder_diff,
+        head_margin_pct=head_margin,
+    )
+    if shoulder_diff > 5 or head_margin < 3:
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(reason="shoulder_or_head_geometry", **geom),
+        )
     if any(sign * (p.price - _level(a, b, p.index)) <= 0 for p in (left, head, right)):
-        return dict(state="no_pattern")
+        return dict(state="no_pattern", diagnostics=dict(reason="neckline_violation", **geom))
     result: dict[str, Any] = dict(
         state="forming",
         kind="bottom" if inverse else "top",
@@ -159,7 +230,10 @@ def _shoulders(bars: list[PriceBar], points: list[Pivot], width: int) -> dict[st
     for i in range(right.index + 1, len(bars)):
         neck = _level(a, b, i)
         if i < right.index + width and sign * (bars[i].close - neck) < 0:
-            return dict(state="no_pattern")
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(reason="pre_confirmation_break", broke_on=bars[i].date, **geom),
+            )
         if sign * (bars[i].close - head.price) > 0:
             result.update(state="invalidated", invalidated_on=bars[i].date)
             break
@@ -194,11 +268,19 @@ def _divergence(
         ][25:]
         offset = 25
     matches = []
-    for points, side in ((highs, 1), (lows, -1)):
+    diag: dict[str, Any] = {}
+    for key, points, side in (("high_pair", highs, 1), ("low_pair", lows, -1)):
         if len(points) < 2:
+            diag[key] = dict(reason="insufficient_pivots", pivot_count=len(points))
             continue
         a, b = points[-2:]
-        if a.index < offset or side * (b.price - a.price) <= 0:
+        if a.index < offset:
+            diag[key] = dict(reason="before_indicator_start")
+            continue
+        if side * (b.price - a.price) <= 0:
+            diag[key] = dict(
+                reason="price_not_extending", price_change_pct=change(b.price, a.price)
+            )
             continue
         first, second = values[a.index - offset], values[b.index - offset]
         if side * (second - first) < 0:
@@ -210,7 +292,16 @@ def _divergence(
                     second=dict(**asdict(b), oscillator=second),
                 )
             )
-    return max(matches, key=lambda m: m["confirmed_on"]) if matches else dict(state="no_pattern")
+        else:
+            diag[key] = dict(
+                reason="no_oscillator_divergence",
+                price_change_pct=change(b.price, a.price),
+                oscillator_first=first,
+                oscillator_second=second,
+            )
+    if matches:
+        return max(matches, key=lambda m: m["confirmed_on"])
+    return dict(state="no_pattern", diagnostics=diag)
 
 
 def scan_swings(bars: list[PriceBar], width: int, selected: list[str]) -> dict[str, Any]:
@@ -265,11 +356,16 @@ def _channel(bars: list[PriceBar], points: list[Pivot], name: str) -> dict[str, 
     # Freeze the rails at yesterday's close, even when a swing confirms today.
     group = [p for p in points if p.confirmed_on < bars[-1].date][-4:]
     if len(group) < 4 or any(a.kind == b.kind for a, b in zip(group, group[1:], strict=False)):
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(reason="not_alternating", pivot_count=len(group)),
+        )
     h1, h2 = [p for p in group if p.kind == "high"]
     l1, l2 = [p for p in group if p.kind == "low"]
     end = len(bars) - 1
-    flat = abs(change(h2.price, h1.price)) <= 1 and abs(change(l2.price, l1.price)) <= 1
+    upper_pct = change(h2.price, h1.price)
+    lower_pct = change(l2.price, l1.price)
+    flat = abs(upper_pct) <= 1 and abs(lower_pct) <= 1
     if flat:
         direction = "horizontal"
         ceiling = max(h1.price, h2.price)
@@ -277,19 +373,40 @@ def _channel(bars: list[PriceBar], points: list[Pivot], name: str) -> dict[str, 
         rails = [(ceiling, floor)] * (end - group[0].index + 1)
     else:
         if name == "rectangle" or (h2.price - h1.price) * (l2.price - l1.price) <= 0:
-            return dict(state="no_pattern")
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(
+                    reason="direction_mismatch",
+                    pivot_count=4,
+                    upper_change_pct=upper_pct,
+                    lower_change_pct=lower_pct,
+                ),
+            )
         direction = "rising" if h2.price > h1.price else "falling"
         rails = [(_level(h1, h2, j), _level(l1, l2, j)) for j in range(group[0].index, end + 1)]
     spread = rails[0][0] - rails[0][1]
     upper, lower = rails[-1]
+    width_ratio = (upper - lower) / spread if spread > 0 else None
+    geom = dict(
+        pivot_count=4,
+        upper_change_pct=upper_pct,
+        lower_change_pct=lower_pct,
+        width_ratio=width_ratio,
+    )
     if spread <= 0 or lower <= 0 or not 0.8 * spread <= upper - lower <= 1.2 * spread:
-        return dict(state="no_pattern")
+        return dict(state="no_pattern", diagnostics=dict(reason="not_parallel", **geom))
     if any(
         not low <= b.close <= high
         for b, (high, low) in zip(bars[group[0].index : -1], rails[:-1], strict=True)
     ):
-        return dict(state="no_pattern")
-    facts = dict(direction=direction, upper=upper, lower=lower, swings=[asdict(p) for p in group])
+        return dict(state="no_pattern", diagnostics=dict(reason="containment_broken", **geom))
+    facts = dict(
+        direction=direction,
+        upper=upper,
+        lower=lower,
+        close=bars[-1].close,
+        swings=[asdict(p) for p in group],
+    )
     if bars[-1].close > upper or bars[-1].close < lower:
         up = bars[-1].close > upper
         return dict(
@@ -304,13 +421,25 @@ def _triple(bars: list[PriceBar], points: list[Pivot], top: bool, width: int) ->
     group = points[-5:]
     kind = "high" if top else "low"
     if len(group) < 5 or any((p.kind == kind) != (i % 2 == 0) for i, p in enumerate(group)):
-        return dict(state="no_pattern")
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(reason="not_alternating", pivot_count=len(group)),
+        )
     tests = [p.price for p in group[::2]]
     neck = max(p.price for p in group[1::2]) if not top else min(p.price for p in group[1::2])
-    if change(max(tests), min(tests)) > 3 or any(
-        (1 if top else -1) * change(p.price, tests[i]) > -5 for i, p in enumerate(group[1::2])
-    ):
-        return dict(state="no_pattern")
+    spread = change(max(tests), min(tests))
+    reactions = [(1 if top else -1) * change(p.price, tests[i]) for i, p in enumerate(group[1::2])]
+    min_reaction = min(-r for r in reactions)
+    if spread > 3 or any(r > -5 for r in reactions):
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(
+                reason="geometry",
+                pivot_count=5,
+                spread_pct=spread,
+                min_reaction_pct=min_reaction,
+            ),
+        )
     facts = dict(neckline=neck, swings=[asdict(p) for p in group])
     for i in range(group[-1].index + width, len(bars)):
         close = bars[i].close

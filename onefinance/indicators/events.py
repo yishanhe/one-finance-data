@@ -60,6 +60,7 @@ def anchored_vwap(
         sessions=len(window),
         vwap=value,
         previous_vwap=previous,
+        previous_close=window[-2].close if len(window) >= 2 else None,
         close=window[-1].close,
         distance_pct=change(window[-1].close, value),
     )

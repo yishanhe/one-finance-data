@@ -90,8 +90,14 @@ def undercut_rally(bars: list[PriceBar]) -> dict[str, Any]:
     """Most recent breach of a prior 20-session low, with five bars to reclaim."""
     if len(bars) < 21:
         return dict(state="insufficient_data", required_bars=21)
+    bars_checked = 0
+    closest_margin_pct: float | None = None
     for i in range(len(bars) - 1, max(19, len(bars) - 6), -1):
         support = min(bars[i - 20 : i], key=lambda b: b.low)
+        bars_checked += 1
+        margin = change(bars[i].low, support.low)
+        if closest_margin_pct is None or margin < closest_margin_pct:
+            closest_margin_pct = margin
         if bars[i].low >= support.low:
             continue
         reclaimed = next((j for j in range(i, len(bars)) if bars[j].close > support.low), None)
@@ -109,7 +115,15 @@ def undercut_rally(bars: list[PriceBar]) -> dict[str, Any]:
             reclaim=_event(bars, reclaimed) if reclaimed else None,
             invalidated_on=bars[failed].date if failed else None,
         )
-    return dict(state="no_pattern")
+    return dict(
+        state="no_pattern",
+        diagnostics=dict(
+            bars_checked=bars_checked,
+            closest_margin_pct=closest_margin_pct,
+            prior_20_low=min(b.low for b in bars[-21:-1]),
+            close=bars[-1].close,
+        ),
+    )
 
 
 def _neckline(

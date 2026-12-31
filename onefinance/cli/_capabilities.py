@@ -362,12 +362,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             ],
             check_fields=["name", "passed", "actual", "threshold"],
             coverage=dict(
-                rules="checks list the detector rules: vcp, tight-closes, three-weeks-tight, "
-                "breakout, flat-base, bull-flag, bear-flag, high-tight-flag, "
-                "cup-with-handle, double-bottom, double-top, rs-lead, pocket-pivot, "
-                "ma-reclaim, ema-pullback, ma50-bounce, volume-dry-up, nr7, nr4, "
-                "inside-day, inside-week",
-                evidence_only="other detectors report their scalar evidence without rule checks",
+                rules="checks list the detector rules for all 91 built-in patterns",
+                evidence_only="only unregistered or custom detectors omit rule checks",
             ),
             table="--format table prints a checklist",
         )

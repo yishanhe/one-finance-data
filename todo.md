@@ -5,14 +5,11 @@ Mark completed items with `[x]` when they ship, and add new items as they come u
 
 ## Explainability (`--explain`)
 
-Shipped: `patterns` (vcp, tight-closes, three-weeks-tight, breakout, flat-base,
-bull-flag, bear-flag, high-tight-flag, cup-with-handle, double-bottom, double-top,
-rs-lead, pocket-pivot, ma-reclaim, ema-pullback, ma50-bounce, volume-dry-up, nr7,
-nr4, inside-day, inside-week), `vcp`, `scan`, `stage`, `rank`, `breadth`, `rotation`,
-`regime`, `frames`, `ftd`, `structure`.
+Shipped: `patterns` (all 91 built-in detectors), `vcp`, `scan`, `stage`, `rank`,
+`breadth`, `rotation`, `regime`, `frames`, `ftd`, `structure`.
 
-The other 70 detectors still return `evidence_only`. Python, Async and MCP expose
-the same explanations via `explain=True` on the matching `get_*` methods.
+Python, Async and MCP expose the same explanations via `explain=True` on the
+matching `get_*` methods.
 
 ### Remaining pattern rule checks
 
@@ -30,7 +27,7 @@ Start with detectors that already return the facts a check needs. Add
 - [x] Candlestick detectors: `engulfing`, `hammer`, `shooting-star`,
   `morning-star`, `evening-star`, `outside-reversal`, `key-reversal`,
   `island-reversal`.
-- [ ] Nested-search detectors that need near-miss diagnostics, in the same
+- [x] Nested-search detectors that need near-miss diagnostics, in the same
   style as `cup-with-handle` and `double-bottom`: `triangle`, `rising-wedge`,
   `falling-wedge`, `price-channel`, `channel-breakout`, `rectangle`,
   `trendline-breakout`, `head-and-shoulders`, `triple-top`, `triple-bottom`,

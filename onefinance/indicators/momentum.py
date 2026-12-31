@@ -56,6 +56,8 @@ def _range_reversal(bars: list[PriceBar], spring: bool) -> dict[str, Any]:
         prior_high=high,
         first_touch=prior[touches[0]].date,
         last_touch=prior[touches[-1]].date,
+        touch_span=touches[-1] - touches[0],
+        sweep=sweep,
         extreme=today.low if spring else today.high,
         close=today.close,
         close_location=location,
@@ -68,12 +70,18 @@ def _trap(bars: list[PriceBar], name: str) -> dict[str, Any]:
     up = name == "bull-trap"
     direction = 1 if up else -1
     limit = 5 if name == "failed-breakdown" else 3
+    breaches_found = 0
+    earlier_reversals = 0
     for i in range(max(20, len(bars) - 1 - limit), len(bars) - 1):
         prior = bars[i - 20 : i]
         level = max(b.high for b in prior) if up else min(b.low for b in prior)
-        if direction * (bars[i].close - level) <= 0 or direction * (bars[-1].close - level) >= 0:
+        if direction * (bars[i].close - level) <= 0:
+            continue
+        breaches_found += 1
+        if direction * (bars[-1].close - level) >= 0:
             continue
         if any(direction * (b.close - level) < 0 for b in bars[i + 1 : -1]):
+            earlier_reversals += 1
             continue
         return _result(
             True,
@@ -84,7 +92,15 @@ def _trap(bars: list[PriceBar], name: str) -> dict[str, Any]:
             close=bars[-1].close,
             sessions=len(bars) - 1 - i,
         )
-    return _result(False)
+    return _result(
+        False,
+        diagnostics=dict(
+            window_bars=limit,
+            breaches_found=breaches_found,
+            earlier_reversals=earlier_reversals,
+            close=bars[-1].close,
+        ),
+    )
 
 
 def _pocket(bars: list[PriceBar]) -> dict[str, Any]:

@@ -1062,6 +1062,633 @@ def _confluence_level(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, dict(weekly_as_of=result.get("weekly_as_of"))
 
 
+def _exhaustion_hammer(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    lower, upper = result.get("lower_wick_pct"), result.get("upper_wick_pct")
+    checks = [
+        _check(
+            "Prior 5-bar decline",
+            result["prior_5_pct"] <= -5,
+            _pct(result["prior_5_pct"]),
+            "<= -5%",
+        ),
+        _check("Lower wick share", None if lower is None else lower >= 60, _pct(lower), ">= 60%"),
+        _check("Upper wick share", None if upper is None else upper <= 15, _pct(upper), "<= 15%"),
+        _check(
+            "Volume expansion",
+            result["volume_to_prior_20"] >= 1.5,
+            f"{result['volume_to_prior_20']:.2f}x",
+            ">= 1.5x prior 20-bar mean",
+        ),
+    ]
+    return checks, {}
+
+
+def _range_reversal(result: Row, params: Row, spring: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    close, lo, hi = result["close"], result["prior_low"], result["prior_high"]
+    loc = result.get("close_location")
+    checks = [
+        _check(
+            "Repeated range tests",
+            result["touch_span"] >= 3,
+            result["touch_span"],
+            ">= 3 bars apart",
+        ),
+        _check(
+            "One-sided range sweep",
+            bool(result["sweep"]),
+            f"extreme {result['extreme']:.2f} vs [{lo:.2f}, {hi:.2f}]",
+            "sweeps one boundary without breaking the other",
+        ),
+        _check(
+            "Close back inside range",
+            lo < close < hi,
+            f"{close:.2f} vs ({lo:.2f}, {hi:.2f})",
+            "prior_low < close < prior_high",
+        ),
+        _check(
+            "Reversal close location",
+            None if loc is None else (loc >= 0.5 if spring else loc <= 0.5),
+            f"{loc:.2f}" if loc is not None else None,
+            ">= 0.50" if spring else "<= 0.50",
+        ),
+    ]
+    return checks, dict(
+        level=result.get("level"), volume_to_prior_20=result.get("volume_to_prior_20")
+    )
+
+
+def _anchored_vwap(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    if result.get("reason") == "no_breakout":
+        return [_check("Breakout anchor exists", False, "no breakout found", "dated breakout")], {}
+    prev_vwap, prev_close = result.get("previous_vwap"), result.get("previous_close")
+    if prev_vwap is None or prev_close is None:
+        return [
+            _check(
+                "Prior bar after anchor",
+                False,
+                f"{result.get('sessions')} session(s)",
+                ">= 2 sessions since anchor",
+            )
+        ], dict(anchor_date=result.get("anchor_date"), vwap=result.get("vwap"))
+    close, vwap = result["close"], result["vwap"]
+    crossed = (prev_close <= prev_vwap and close > vwap) or (
+        prev_close >= prev_vwap and close < vwap
+    )
+    checks = [
+        _check(
+            "Close crosses anchored VWAP",
+            crossed,
+            f"prior {prev_close:.2f} vs {prev_vwap:.2f}; close {close:.2f} vs {vwap:.2f}",
+            "crosses VWAP on latest bar",
+        )
+    ]
+    return checks, dict(
+        anchor_date=result.get("anchor_date"), distance_pct=result.get("distance_pct")
+    )
+
+
+def _trap(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        breaches = d.get("breaches_found", 0)
+        earlier = d.get("earlier_reversals", 0)
+        second = (
+            "not reached"
+            if not breaches
+            else f"{earlier} reversed earlier"
+            if earlier
+            else f"close {d['close']:.2f} has not reversed"
+        )
+        checks = [
+            _check(
+                "Channel breach in window",
+                breaches > 0,
+                f"{breaches} breach(es) in {d.get('window_bars')} bars",
+                "prior close beyond 20-bar range",
+            ),
+            _check(
+                "First close back inside today",
+                None if not breaches else False,
+                second,
+                "first reversal close on latest bar",
+            ),
+        ]
+        return checks, {}
+    checks = [
+        _check(
+            "Channel breach in window",
+            True,
+            f"{result['breach_date']} close {result['breach_close']:.2f} vs {result['level']:.2f}",
+            "prior close beyond 20-bar range",
+        ),
+        _check(
+            "First close back inside today",
+            True,
+            f"{result['reversal_date']} ({result['sessions']} bars)",
+            "first reversal close on latest bar",
+        ),
+    ]
+    return checks, dict(level=result.get("level"))
+
+
+def _undercut_rally(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        checks = [
+            _check(
+                "Undercut prior 20-bar low",
+                False,
+                f"closest {_pct(d.get('closest_margin_pct'))} over {d.get('bars_checked')} bars",
+                "low < prior 20-bar low",
+            )
+        ]
+        return checks, dict(prior_20_low=d.get("prior_20_low"))
+    reclaim = result.get("reclaim")
+    checks = [
+        _check(
+            "Undercut prior 20-bar low",
+            True,
+            f"{result['undercut_date']}: {result['low']:.2f} < {result['support']:.2f}",
+            "low < prior 20-bar low",
+        ),
+        _check(
+            "Reclaimed support close",
+            reclaim is not None,
+            reclaim.get("date") if reclaim else "not yet reclaimed",
+            "close > support within 5 bars",
+        ),
+        _check(
+            "Reclaim held",
+            None if reclaim is None else result["state"] != "invalidated",
+            f"invalidated {result['invalidated_on']}" if result.get("invalidated_on") else "held",
+            "close stays >= support",
+        ),
+    ]
+    return checks, dict(support=result.get("support"))
+
+
+def _ascending_base(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        checks = [
+            _check(
+                "Alternating H/L/H/L/H/L pivots",
+                False,
+                d.get("pivot_kinds"),
+                ["high", "low", "high", "low", "high", "low"],
+            ),
+            _check("Pullback depths 5-20%", None, "not reached", "each depth in 5-20%"),
+            _check("Higher highs and lows", None, "not reached", "each high/low > prior"),
+            _check("Close at or above final low", None, "not reached", "close >= last pivot low"),
+        ]
+        return checks, {}
+    depths = result["depths_pct"]
+    swings = result["swings"]
+    rising = all(swings[i]["price"] > swings[i - 2]["price"] for i in range(2, 6))
+    checks = [
+        _check("Alternating H/L/H/L/H/L pivots", True, "6 alternating pivots", "H-L-H-L-H-L"),
+        _check(
+            "Pullback depths 5-20%",
+            all(5 <= v <= 20 for v in depths),
+            [_pct(v) for v in depths],
+            "each depth in 5-20%",
+        ),
+        _check(
+            "Higher highs and lows",
+            rising,
+            "rising" if rising else "not strictly rising",
+            "HH + HL",
+        ),
+        _check(
+            "Close at or above final low",
+            result["close"] >= swings[-1]["price"],
+            f"{result['close']:.2f} vs {swings[-1]['price']:.2f}",
+            "close >= last pivot low",
+        ),
+    ]
+    return checks, {}
+
+
+def _base_on_base(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        breakouts = d.get("prior_base_breakouts", 0)
+        depth = d.get("min_shelf_depth_pct")
+        ext = d.get("min_extension_pct")
+        checks = [
+            _check(
+                "Prior base breakout (10-31 bars ago)",
+                breakouts > 0,
+                f"{breakouts} of {d.get('candidates_tested')} candidates",
+                "prior 20-bar range <= 15% deep, broken out",
+            ),
+            _check(
+                "Higher tight shelf",
+                None if not breakouts else False,
+                f"min depth {_pct(depth)}, min extension {_pct(ext)}"
+                if breakouts
+                else "not reached",
+                "shelf >= level, <= 20% extended, <= 10% deep",
+            ),
+        ]
+        return checks, {}
+    checks = [
+        _check(
+            "Prior base breakout (10-31 bars ago)",
+            True,
+            f"{result['breakout_date']} above {result['level']:.2f}",
+            "prior 20-bar range <= 15% deep, broken out",
+        ),
+        _check(
+            "Higher tight shelf",
+            True,
+            f"{result['sessions']} bars [{result['low']:.2f}, {result['high']:.2f}]",
+            "shelf >= level, <= 20% extended, <= 10% deep",
+        ),
+    ]
+    return checks, {}
+
+
+def _swing_structure(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        checks = [
+            _check(
+                "Enough alternating swings",
+                False,
+                f"{d.get('high_count')} highs, {d.get('low_count')} lows",
+                ">= 2 highs and >= 2 lows",
+            ),
+            _check("Directional swing alignment", None, "not reached", "HH+HL or LH+LL"),
+        ]
+        return checks, {}
+    hi, lo = result["high"], result["low"]
+    aligned = (hi == "HH" and lo == "HL") or (hi == "LH" and lo == "LL")
+    checks = [
+        _check("Enough alternating swings", True, "2+ highs and lows", ">= 2 highs and >= 2 lows"),
+        _check(
+            "Directional swing alignment",
+            aligned,
+            f"{hi}, {lo}",
+            "HH+HL (uptrend) or LH+LL (downtrend)",
+        ),
+    ]
+    return checks, dict(confirmed_on=result.get("confirmed_on"))
+
+
+def _trendline_breakout(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        ev = result["event"]
+        checks = [
+            _check(
+                "Valid trendline anchors",
+                True,
+                result["anchors"][-1]["date"],
+                "2 unviolated pivots",
+            ),
+            _check(
+                "Confirmed crossing after pivot",
+                True,
+                f"{ev['direction']} on {ev['date']}: {ev['close']:.2f} vs {ev['level']:.2f}",
+                "close crosses line on or after confirmation",
+            ),
+        ]
+        return checks, {}
+    checks = []
+    for key, label in (
+        ("up", "Descending resistance trendline"),
+        ("down", "Ascending support trendline"),
+    ):
+        info = d.get(key) or {}
+        reason = info.get("reason")
+        if reason == "insufficient_pivots":
+            checks.append(_check(label, None, f"{info.get('pivot_count')} pivot(s)", ">= 2 pivots"))
+        elif reason == "no_crossing":
+            checks.append(
+                _check(
+                    label,
+                    False,
+                    f"close {d['close']:.2f} vs line {info['current_level']:.2f}",
+                    "close crosses trendline",
+                )
+            )
+        else:
+            checks.append(
+                _check(label, False, str(reason).replace("_", " "), "unviolated confirmed break")
+            )
+    return checks, {}
+
+
+def _convergence(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        checks = [
+            _check(
+                "Alternating 4 swings", True, "4 alternating pivots", "4 alternating H/L pivots"
+            ),
+            _check(
+                "Boundary slopes match pattern", True, result.get("kind"), "matching slope signs"
+            ),
+            _check("Boundaries converge", True, "gap narrows", "0 < confirmed gap < initial gap"),
+            _check(
+                "No pre-confirmation break",
+                True,
+                result.get("confirmed_on"),
+                "stays inside until confirmed",
+            ),
+        ]
+        return checks, dict(event=result.get("event"))
+    reason = d.get("reason")
+    alt = reason != "not_alternating"
+    slope_ok = None if not alt else reason != "slope_mismatch"
+    conv_ok = None if not slope_ok else reason != "not_converging"
+    break_ok = None if not conv_ok else False
+    checks = [
+        _check(
+            "Alternating 4 swings",
+            alt,
+            f"{d.get('pivot_count')} pivot(s)",
+            "4 alternating H/L pivots",
+        ),
+        _check(
+            "Boundary slopes match pattern",
+            slope_ok,
+            f"upper {_pct(d.get('upper_change_pct'))}, lower {_pct(d.get('lower_change_pct'))}"
+            if alt
+            else "not reached",
+            "matching slope signs",
+        ),
+        _check(
+            "Boundaries converge",
+            conv_ok,
+            f"initial {d['initial_gap']:.2f} -> confirmed {d['confirmed_gap']:.2f}"
+            if slope_ok and d.get("initial_gap") is not None
+            else "not reached",
+            "0 < confirmed gap < initial gap",
+        ),
+        _check(
+            "No pre-confirmation break",
+            break_ok,
+            str(reason).replace("_", " ") if conv_ok else "not reached",
+            "stays inside until confirmed",
+        ),
+    ]
+    return checks, {}
+
+
+def _head_and_shoulders(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        checks = [
+            _check(
+                "Alternating 5 swings", True, "5 alternating pivots", "5 alternating H/L pivots"
+            ),
+            _check(
+                "Shoulders within 5% and head >= 3%",
+                True,
+                result.get("kind"),
+                "shoulders <= 5%, head >= 3%",
+            ),
+            _check(
+                "Head and shoulders beyond neckline",
+                True,
+                result.get("confirmed_on"),
+                "all 3 past neckline",
+            ),
+            _check(
+                "Head level held",
+                result["state"] != "invalidated",
+                f"invalidated {result['invalidated_on']}"
+                if result.get("invalidated_on")
+                else "held",
+                "close stays inside head",
+            ),
+        ]
+        return checks, dict(event=result.get("event"))
+    reason = d.get("reason")
+    alt = reason != "not_alternating"
+    geom_ok = None if not alt else reason != "shoulder_or_head_geometry"
+    neck_ok = None if not geom_ok else reason != "neckline_violation"
+    checks = [
+        _check(
+            "Alternating 5 swings",
+            alt,
+            f"{d.get('pivot_count')} pivot(s)",
+            "5 alternating H/L pivots",
+        ),
+        _check(
+            "Shoulders within 5% and head >= 3%",
+            geom_ok,
+            f"shoulders {_pct(d.get('shoulder_diff_pct'))}, head {_pct(d.get('head_margin_pct'))}"
+            if alt
+            else "not reached",
+            "shoulders <= 5%, head >= 3%",
+        ),
+        _check(
+            "Head and shoulders beyond neckline",
+            neck_ok,
+            str(reason).replace("_", " ") if geom_ok else "not reached",
+            "all 3 past neckline",
+        ),
+        _check(
+            "No pre-confirmation break",
+            None if not neck_ok else False,
+            f"broke {d.get('broke_on')}" if neck_ok else "not reached",
+            "holds neckline until confirmed",
+        ),
+    ]
+    return checks, {}
+
+
+def _channel_pattern(result: Row, params: Row, breakout_only: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        checks = [
+            _check(
+                "Alternating 4 swings", True, "4 alternating pivots", "4 alternating H/L pivots"
+            ),
+            _check(
+                "Rail directions match",
+                True,
+                result.get("direction"),
+                "both flat or same slope sign",
+            ),
+            _check("Rails parallel (0.8-1.2x)", True, "parallel", "0.8 <= width ratio <= 1.2"),
+            _check("Prior closes inside rails", True, "contained", "prior closes within rails"),
+        ]
+        if breakout_only:
+            close, lo, hi = result["close"], result["lower"], result["upper"]
+            checks.append(
+                _check(
+                    "Close beyond channel boundary",
+                    close > hi or close < lo,
+                    f"{close:.2f} vs [{lo:.2f}, {hi:.2f}]",
+                    "close > upper or close < lower",
+                )
+            )
+        return checks, dict(event=result.get("event"))
+    reason = d.get("reason")
+    alt = reason != "not_alternating"
+    dir_ok = None if not alt else reason != "direction_mismatch"
+    par_ok = None if not dir_ok else reason != "not_parallel"
+    cont_ok = None if not par_ok else False
+    checks = [
+        _check(
+            "Alternating 4 swings",
+            alt,
+            f"{d.get('pivot_count')} pivot(s)",
+            "4 alternating H/L pivots",
+        ),
+        _check(
+            "Rail directions match",
+            dir_ok,
+            f"upper {_pct(d.get('upper_change_pct'))}, lower {_pct(d.get('lower_change_pct'))}"
+            if alt
+            else "not reached",
+            "both flat or same slope sign",
+        ),
+        _check(
+            "Rails parallel (0.8-1.2x)",
+            par_ok,
+            f"{d['width_ratio']:.2f}x"
+            if dir_ok and d.get("width_ratio") is not None
+            else "not reached",
+            "0.8 <= width ratio <= 1.2",
+        ),
+        _check(
+            "Prior closes inside rails",
+            cont_ok,
+            "broken" if par_ok else "not reached",
+            "prior closes within rails",
+        ),
+    ]
+    return checks, {}
+
+
+def _triple(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        checks = [
+            _check(
+                "Alternating 5 swings", True, "5 alternating pivots", "5 alternating H/L pivots"
+            ),
+            _check("Three tests within 3%", True, "within 3%", "<= 3% spread"),
+            _check("Reactions >= 5%", True, "each >= 5%", ">= 5% from each test"),
+            _check(
+                "Extreme level held",
+                result["state"] != "invalidated",
+                "invalidated" if result["state"] == "invalidated" else result["state"],
+                "close does not break outer tests",
+            ),
+        ]
+        return checks, dict(neckline=result.get("neckline"), event=result.get("event"))
+    reason = d.get("reason")
+    alt = reason != "not_alternating"
+    spread = d.get("spread_pct")
+    reaction = d.get("min_reaction_pct")
+    checks = [
+        _check(
+            "Alternating 5 swings",
+            alt,
+            f"{d.get('pivot_count')} pivot(s)",
+            "5 alternating H/L pivots",
+        ),
+        _check(
+            "Three tests within 3%",
+            None if not alt or spread is None else spread <= 3,
+            _pct(spread) if alt else "not reached",
+            "<= 3% spread",
+        ),
+        _check(
+            "Reactions >= 5%",
+            None if not alt or reaction is None else reaction >= 5,
+            _pct(reaction) if alt else "not reached",
+            ">= 5% from each test",
+        ),
+    ]
+    return checks, {}
+
+
+def _divergence(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        a, b = result["first"], result["second"]
+        checks = [
+            _check(
+                "Price extends to new swing",
+                True,
+                f"{a['price']:.2f} -> {b['price']:.2f}",
+                "higher high or lower low",
+            ),
+            _check(
+                "Oscillator diverges",
+                True,
+                f"{a['oscillator']:.2f} -> {b['oscillator']:.2f}",
+                "opposite move in oscillator",
+            ),
+        ]
+        return checks, dict(confirmed_on=result.get("confirmed_on"))
+    checks = []
+    for key, label in (
+        ("high_pair", "High swing pair divergence"),
+        ("low_pair", "Low swing pair divergence"),
+    ):
+        info = d.get(key) or {}
+        reason = info.get("reason")
+        if reason in ("insufficient_pivots", "before_indicator_start"):
+            checks.append(
+                _check(label, None, str(reason).replace("_", " "), "2 swings after indicator start")
+            )
+        elif reason == "price_not_extending":
+            checks.append(
+                _check(
+                    label,
+                    False,
+                    f"price change {_pct(info.get('price_change_pct'))}",
+                    "new higher high or lower low",
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    label,
+                    False,
+                    f"osc {info['oscillator_first']:.2f} -> {info['oscillator_second']:.2f}",
+                    "opposite move in oscillator",
+                )
+            )
+    return checks, {}
+
+
 EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "first-pullback": _first_pullback,
     "power-trend": _power_trend,
@@ -1109,4 +1736,28 @@ EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "multi-timeframe-rs": _mtf_rs,
     "support-confluence": _confluence_level,
     "resistance-confluence": _confluence_level,
+    "exhaustion-hammer": _exhaustion_hammer,
+    "spring": lambda r, p: _range_reversal(r, p, True),
+    "upthrust": lambda r, p: _range_reversal(r, p, False),
+    "anchored-vwap": _anchored_vwap,
+    "bull-trap": _trap,
+    "bear-trap": _trap,
+    "failed-breakdown": _trap,
+    "undercut-rally": _undercut_rally,
+    "ascending-base": _ascending_base,
+    "base-on-base": _base_on_base,
+    "swing-structure": _swing_structure,
+    "trendline-breakout": _trendline_breakout,
+    "triangle": _convergence,
+    "rising-wedge": _convergence,
+    "falling-wedge": _convergence,
+    "head-and-shoulders": _head_and_shoulders,
+    "price-channel": lambda r, p: _channel_pattern(r, p, False),
+    "channel-breakout": lambda r, p: _channel_pattern(r, p, True),
+    "rectangle": lambda r, p: _channel_pattern(r, p, False),
+    "triple-top": _triple,
+    "triple-bottom": _triple,
+    "rsi-divergence": _divergence,
+    "macd-divergence": _divergence,
+    "obv-divergence": _divergence,
 }

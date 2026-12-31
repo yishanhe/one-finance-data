@@ -39,14 +39,27 @@ def _signal(match: bool, **facts: Any) -> dict[str, Any]:
 
 def _stacked(bars: list[PriceBar]) -> dict[str, Any]:
     # Reconstruct the initial range before the break, then test the higher shelf.
+    candidates_tested = 0
+    prior_base_breakouts = 0
+    failed_shelf = 0
+    min_shelf_depth_pct: float | None = None
+    min_extension_pct: float | None = None
     for i in range(len(bars) - 11, max(19, len(bars) - 32), -1):
+        candidates_tested += 1
         prior = bars[i - 20 : i]
         level = max(b.high for b in prior)
         if bars[i].close <= level or min(b.low for b in prior) < level * 0.85:
             continue
+        prior_base_breakouts += 1
         shelf = bars[i + 1 :]
         high = max(b.high for b in shelf)
         low = min(b.low for b in shelf)
+        depth = -change(low, high)
+        ext = change(max(high, bars[i].high), level)
+        if min_shelf_depth_pct is None or depth < min_shelf_depth_pct:
+            min_shelf_depth_pct = depth
+        if min_extension_pct is None or ext < min_extension_pct:
+            min_extension_pct = ext
         if (
             low >= level
             and high <= level * 1.2
@@ -61,7 +74,17 @@ def _stacked(bars: list[PriceBar]) -> dict[str, Any]:
                 low=low,
                 sessions=len(shelf),
             )
-    return _signal(False)
+        failed_shelf += 1
+    return _signal(
+        False,
+        diagnostics=dict(
+            candidates_tested=candidates_tested,
+            prior_base_breakouts=prior_base_breakouts,
+            failed_shelf=failed_shelf,
+            min_shelf_depth_pct=min_shelf_depth_pct,
+            min_extension_pct=min_extension_pct,
+        ),
+    )
 
 
 def _gap(bars: list[PriceBar]) -> dict[str, Any]:
@@ -158,7 +181,7 @@ def _scan(bars: list[PriceBar], name: str, width: int, weekly: bool) -> dict[str
     if name == "ascending-base":
         points = pivots(bars, width)[-6:]
         if [p.kind for p in points] != ["high", "low"] * 3:
-            return _signal(False)
+            return _signal(False, diagnostics=dict(pivot_kinds=[p.kind for p in points]))
         depths = [-change(b.price, a.price) for a, b in zip(points[::2], points[1::2], strict=True)]
         match = all(5 <= d <= 20 for d in depths) and all(
             points[i].price > points[i - 2].price for i in range(2, 6)
@@ -167,6 +190,7 @@ def _scan(bars: list[PriceBar], name: str, width: int, weekly: bool) -> dict[str
             match and bars[-1].close >= points[-1].price,
             swings=[asdict(p) for p in points],
             depths_pct=depths,
+            close=bars[-1].close,
         )
     if name == "base-on-base":
         return _stacked(bars)

@@ -361,3 +361,19 @@ Individual detector histories keep their own dates. No joint match yields
 empty patterns or omission from batch results. Python and MCP use require_all
 and min_matches. Use --timeframe both with the confluence category for
 detectors that combine daily and weekly evidence.
+
+## Breakout quality
+
+```bash
+ofclient patterns NVDA --include breakout --within 60
+```
+
+A close above the preceding 20-bar high fixes the pivot. Inspect
+breakout.quality for trigger and ending close distance above that pivot,
+peak high extension including the trigger, close position in the trigger range
+and volume expansion (at least 1.5 times the preceding 20-bar mean).
+The first low touching the pivot while closing at or above it records a
+retest, its depth and volume relative to the trigger. A close below the pivot
+ends measurement at failure. All elapsed times count bars after the trigger.
+An active run expires after 20 subsequent bars. Unobserved events, zero-range
+close positions and unavailable volume comparisons are null.

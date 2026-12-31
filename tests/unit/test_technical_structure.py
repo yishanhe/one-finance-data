@@ -304,6 +304,15 @@ def test_breakout_retest_and_failure() -> None:
     assert result["pivot_price"] == 100.1
     assert result["state"] == "failed_breakout"
     assert result["failure"]["date"] == rows[-1].date
+    quality = result["quality"]
+    assert quality["bars_to_retest"] == 2 and quality["bars_to_failure"] == 3
+    assert quality["retest_low_vs_pivot_pct"] < 0
+    assert quality["retest_volume_to_trigger"] == pytest.approx(122 / 120)
+    assert breakout(rows[:21])["quality"]["bars_to_failure"] is None
+    assert breakout(rows + [rows[-1]])["quality"] == quality
+    rows[20] = rows[20].model_copy(update={"volume": 0, "high": 102, "low": 102})
+    assert breakout(rows)["quality"]["close_location_pct"] is None
+    assert breakout(rows)["quality"]["volume_expansion"] is None
     rows = bars([100] * 20 + [98, 101, 99])
     assert undercut_rally(rows[:21])["state"] == "undercut"
     assert undercut_rally(rows[:22])["state"] == "reclaimed"

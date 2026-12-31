@@ -24,6 +24,8 @@ def breakout(bars: list[PriceBar]) -> dict[str, Any]:
         return dict(state="insufficient_data", required_bars=21)
     result: dict[str, Any] = dict(state="no_pattern")
     level = None
+    origin = -1
+    retest = failure = None
     expires = -1
     for i in range(20, len(bars)):
         b = bars[i]
@@ -33,6 +35,8 @@ def breakout(bars: list[PriceBar]) -> dict[str, Any]:
         if level is None:
             prior = max(p.high for p in bars[i - 20 : i])
             if b.close > prior:
+                origin = i
+                retest = failure = None
                 expires = i + 21
                 level = prior
                 result = dict(
@@ -43,10 +47,34 @@ def breakout(bars: list[PriceBar]) -> dict[str, Any]:
                     failure=None,
                 )
         elif b.close < level:
+            failure = i
             result.update(state="failed_breakout", failure=_event(bars, i))
             level = None
         elif b.low <= level and result["retest"] is None:
+            retest = i
             result.update(state="retested", retest=_event(bars, i))
+    if "breakout" in result:
+        trigger = bars[origin]
+        pivot = result["pivot_price"]
+        end = failure if failure is not None else len(bars) - 1
+        span = trigger.high - trigger.low
+        ratio = result["breakout"]["volume_to_prior_20"]
+        result["quality"] = dict(
+            through=bars[end].date,
+            bars_observed=end - origin,
+            trigger_extension_pct=change(trigger.close, pivot),
+            close_location_pct=100 * (trigger.close - trigger.low) / span if span else None,
+            volume_to_prior_20=ratio,
+            volume_expansion=ratio >= 1.5 if ratio is not None else None,
+            end_extension_pct=change(bars[end].close, pivot),
+            peak_extension_pct=change(max(b.high for b in bars[origin : end + 1]), pivot),
+            bars_to_retest=retest - origin if retest is not None else None,
+            retest_low_vs_pivot_pct=change(bars[retest].low, pivot) if retest is not None else None,
+            retest_volume_to_trigger=volume_ratio([bars[retest]], [trigger])
+            if retest is not None
+            else None,
+            bars_to_failure=failure - origin if failure is not None else None,
+        )
     return result
 
 

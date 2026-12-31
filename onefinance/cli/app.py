@@ -144,6 +144,7 @@ app = typer.Typer(
       Use stage NVDA --history for weekly stages, Stage 2 bases and daily trend checks.
       Use stage NVDA --stats for returns after stage changes versus SPY.
       Try stage NVDA AMD --to-stage 2 --within 8 --vcp for recent transitions.
+      Use patterns NVDA --include breakout for volume, extension and retest quality.
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
@@ -1942,6 +1943,7 @@ def patterns(
     ofclient patterns NVDA --timeframe weekly --category base --within 4
 
     Growth scans include three-weeks-tight (completed NYSE weeks only).
+    Inspect breakout.quality for pivot extension, 1.5x volume and retest or failure timing.
     Channel breakouts use boundaries confirmed before the latest session.
 
     With --within greater than 1, state and evidence describe the latest

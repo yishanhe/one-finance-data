@@ -341,6 +341,25 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "breakout_quality": dict(
+                field="breakout.quality",
+                prior_bars=20,
+                volume_multiple=1.5,
+                fields=[
+                    "through",
+                    "bars_observed",
+                    "trigger_extension_pct",
+                    "close_location_pct",
+                    "volume_to_prior_20",
+                    "volume_expansion",
+                    "end_extension_pct",
+                    "peak_extension_pct",
+                    "bars_to_retest",
+                    "retest_low_vs_pivot_pct",
+                    "retest_volume_to_trigger",
+                    "bars_to_failure",
+                ],
+            ),
             "combination": dict(
                 flags=["--require-all", "--min-matches"],
                 same_bar=True,

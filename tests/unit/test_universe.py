@@ -379,3 +379,89 @@ def test_live_ratio_screen_and_replay_guard() -> None:
     )
     assert item["fundamentals"]["source"] == "test"
     assert payload["metadata"]["unknown_fundamentals"] == {"SPY": ["return_on_equity"]}
+
+
+def test_earnings_exclusion_live_and_historical() -> None:
+    import pytest
+
+    from onefinance.cache.manager import completed_sessions
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
+    from onefinance.core.models import EarningsCalendarEntry, EarningsRecord
+    from onefinance.core.series import daily_window
+
+    end = daily_window(None, 400)[1]
+    rows = [
+        b.model_copy(update={"date": d, "fetched_at": datetime.now(UTC)})
+        for b, d in zip(series(count=400), completed_sessions(400), strict=True)
+    ]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series("SPY", rows, rows[0].date, end)
+    client.get_next_earnings.return_value = EarningsCalendarEntry(
+        symbol="SPY",
+        report_date=end + timedelta(days=3),
+        source="test",
+        fetched_at=datetime.now(UTC),
+    )
+    live = OneFinanceClient.get_scan(client, ["SPY"], exclude_earnings_days=5)
+    assert live["data"]["results"]["SPY"]["checks"]["earnings"] is False
+    client.get_next_earnings.assert_called()
+    client.get_earnings.assert_not_called()
+
+    as_of = rows[-1].date
+    client.get_earnings.return_value = [
+        EarningsRecord(
+            symbol="SPY",
+            period="2023-Q4",
+            fiscal_date=as_of - timedelta(days=40),
+            report_date=as_of - timedelta(days=10),
+            source="test",
+            fetched_at=datetime.now(UTC),
+        ),
+        EarningsRecord(
+            symbol="SPY",
+            period="2024-Q1",
+            report_date=as_of + timedelta(days=12),
+            source="test",
+            fetched_at=datetime.now(UTC),
+        ),
+    ]
+    historical = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of=str(as_of), exclude_earnings_days=5
+    )
+    item = historical["data"]["results"]["SPY"]
+    assert item["checks"]["earnings"] is True
+    assert item["earnings"]["report_date"] == str(as_of + timedelta(days=12))
+    client.get_earnings.assert_called()
+
+    replay = OneFinanceClient.get_scan(
+        client,
+        ["SPY"],
+        as_of=str(as_of),
+        replay=12,
+        holding_days=5,
+        exclude_earnings_days=5,
+    )
+    assert replay["data"]["replay"]["cohorts"]
+    assert client.get_earnings.call_count >= 1
+
+    diffed = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of=str(as_of), diff=5, exclude_earnings_days=20
+    )
+    assert diffed["data"]["diff"]["as_of"] == rows[-6].date
+    assert diffed["data"]["results"]["SPY"]["checks"]["earnings"] is False
+
+    client.get_earnings.return_value = [
+        EarningsRecord(
+            symbol="SPY",
+            period="2024-Q1",
+            fiscal_date=as_of - timedelta(days=20),
+            source="test",
+            fetched_at=datetime.now(UTC),
+        )
+    ]
+    unknown = OneFinanceClient.get_scan(client, ["SPY"], as_of=str(as_of), exclude_earnings_days=5)
+    assert unknown["data"]["results"]["SPY"]["checks"]["earnings"] is None
+
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(client, ["SPY"], exclude_earnings_days=-1)

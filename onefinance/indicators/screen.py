@@ -1,7 +1,8 @@
 """Technical screens over one common, settled price universe."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from math import isfinite
+from typing import Any
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
@@ -114,10 +115,10 @@ def screen(
         raise InvalidArgumentError("Use nonnegative thresholds and RS percentile 0–100.")
     if max_pivot_distance is not None and not selected:
         raise InvalidArgumentError("Pivot distance requires --patterns.")
-    if exclude_earnings_days is not None and (as_of or exclude_earnings_days < 0):
-        raise InvalidArgumentError("Earnings exclusion needs live dates and nonnegative days.")
-    if diff is not None and (not 1 <= diff <= 252 or exclude_earnings_days is not None):
-        raise InvalidArgumentError("Use --diff 1–252 without earnings exclusion.")
+    if exclude_earnings_days is not None and exclude_earnings_days < 0:
+        raise InvalidArgumentError("Use nonnegative --exclude-earnings-days.")
+    if diff is not None and not 1 <= diff <= 252:
+        raise InvalidArgumentError("Use --diff 1–252.")
     if holding_days is not None and replay is None:
         raise InvalidArgumentError("--holding-days requires --replay.")
     if cost_bps and replay is None:
@@ -125,21 +126,15 @@ def screen(
     if not isfinite(cost_bps) or not 0 <= cost_bps <= 1000:
         raise InvalidArgumentError("Use --cost-bps 0-1000 basis points per side.")
     step = 5 if holding_days is None else holding_days
-    if replay is not None and (
-        not 2 <= replay <= 252
-        or not 1 <= step <= 252
-        or diff is not None
-        or exclude_earnings_days is not None
-    ):
-        raise InvalidArgumentError(
-            "Use --replay 2–252 and holding days 1–252 without diff or earnings exclusion."
-        )
+    if replay is not None and (not 2 <= replay <= 252 or not 1 <= step <= 252 or diff is not None):
+        raise InvalidArgumentError("Use --replay 2–252 and holding days 1–252 without diff.")
     days = 1900 + 2 * (diff or replay or 0)
     series, errors = load_histories(
         client, names, benchmark, as_of, provider, no_cache, days, max_workers, min_interval_ms
     )
     ref = series[benchmark]
     end = ref.end
+    earnings_history: dict[str, list[Any] | FinanceError] = {}
 
     def evaluate(lag: int) -> tuple[dict[str, Row], int]:
         end = ref.bars[-1 - lag].date
@@ -205,10 +200,33 @@ def screen(
                 )
             earnings = None
             if exclude_earnings_days is not None:
+                live = as_of is None and lag == 0
                 try:
-                    event = client.get_next_earnings(name, provider=provider, no_cache=no_cache)
-                    earnings = event.model_dump(mode="json")
-                    checks["earnings"] = (event.report_date - end).days > exclude_earnings_days
+                    if live:
+                        event = client.get_next_earnings(name, provider=provider, no_cache=no_cache)
+                        earnings = event.model_dump(mode="json")
+                        checks["earnings"] = (event.report_date - end).days > exclude_earnings_days
+                    else:
+                        cached = earnings_history.get(name)
+                        if cached is None:
+                            try:
+                                cached = client.get_earnings(
+                                    name, provider=provider, no_cache=no_cache
+                                )
+                            except FinanceError as exc:
+                                cached = exc
+                            earnings_history[name] = cached
+                        if isinstance(cached, FinanceError):
+                            raise cached
+                        recorded = _next_recorded_report(cached, end)
+                        if recorded is None:
+                            earnings = {"report_date": None}
+                            checks["earnings"] = None
+                        else:
+                            earnings = recorded.model_dump(mode="json")
+                            checks["earnings"] = (
+                                recorded.report_date - end
+                            ).days > exclude_earnings_days
                 except FinanceError as exc:
                     earnings = exc.to_dict()
                     checks["earnings"] = None
@@ -222,8 +240,6 @@ def screen(
                 except FinanceError as exc:
                     fundamental_errors[name] = exc.to_dict()
                 if ratios:
-                    from datetime import date
-
                     row = max(ratios, key=lambda r: r.fiscal_date or date.min)
                     fundamentals = dict(
                         source=row.source,
@@ -379,6 +395,18 @@ def screen(
     if active:
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
     return dict(data=data, metadata=metadata)
+
+
+def _next_recorded_report(records: list[Any], cutoff: date) -> Any | None:
+    """Earliest recorded report on or after *cutoff*, if history covers the cutoff."""
+    dated = [row for row in records if getattr(row, "report_date", None) is not None]
+    if not dated:
+        return None
+    report_dates = [row.report_date for row in dated]
+    upcoming = [row for row in dated if row.report_date >= cutoff]
+    if not upcoming or min(report_dates) > cutoff:
+        return None
+    return min(upcoming, key=lambda row: row.report_date)
 
 
 def compare(previous: dict[str, Row], current: dict[str, Row], names: list[str]) -> Row:

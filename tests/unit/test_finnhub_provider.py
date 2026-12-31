@@ -465,6 +465,8 @@ class TestGetEarnings:
         assert results[0].eps_estimate == 2.10
         assert results[0].eps_surprise == 0.08
         assert results[0].period == "2024-Q2"
+        assert results[0].fiscal_date == date(2024, 3, 31)
+        assert results[0].report_date is None
         assert results[0].source == "finnhub"
 
     def test_empty_response_returns_empty(self, provider: FinnhubProvider) -> None:

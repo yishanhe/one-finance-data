@@ -371,6 +371,7 @@ class TestGetEarnings:
         assert earnings[0].eps_actual == 2.01
         assert earnings[0].eps_estimate == 1.95
         assert earnings[0].eps_surprise == 0.06  # 2.01 - 1.95
+        assert earnings[0].report_date == date(2026, 4, 30)
 
     def test_earnings_with_null_actuals(self, provider: FMPProvider) -> None:
         """Future earnings with no actuals yet."""

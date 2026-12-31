@@ -344,6 +344,7 @@ class TestEarningsRecord:
             fetched_at=NOW,
         )
         assert e.eps_surprise == 0.04
+        assert e.report_date is None
 
 
 class TestInsiderTrade:

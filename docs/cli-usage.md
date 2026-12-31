@@ -622,9 +622,13 @@ A false check fails the row. Otherwise a missing input gives null and
 template uses the six stage price checks. RVOL compares with the preceding
 20 sessions. Any selected daily pattern can qualify. Distance is signed
 percent from the nearest matched pivot, filtered by absolute magnitude.
---exclude-earnings-days N requires a live scan and excludes scheduled or
-estimated reports through N calendar days after the cutoff. Unknown dates
-stay null. Inspect results, checks, evidence, errors and metadata.by_symbol.
+--exclude-earnings-days N excludes scheduled or estimated reports through N
+calendar days after the cutoff, including the cutoff day. A live scan uses
+the next announced date. --as-of, --diff and --replay use the earliest
+recorded report date on or after each cutoff. Those recorded dates can
+include later revisions and estimates. Unknown dates stay null. A provider
+that publishes only fiscal period ends leaves the check null. Inspect
+results, checks, evidence, errors and metadata.by_symbol.
 Sync, async and MCP get_scan accept a list of symbols and snake_case options.
 
 ## Local ticker groups
@@ -749,9 +753,9 @@ for a `net_compounded_return_pct` beside the gross return; each cohort
 reports `traded_pct`, `cost_pct` and `net_return_pct`. Weight drift within a
 held name is not charged.
 Today's fixed universe and missing histories can bias results. Inspect
-errors and cohort unavailable lists. Current earnings filters and --diff
-cannot be combined with replay. get_scan uses replay, holding_days and
-cost_bps.
+errors and cohort unavailable lists. --diff cannot be combined with replay.
+Earnings exclusion uses recorded report dates on each replay cutoff.
+get_scan uses replay, holding_days and cost_bps.
 
 ## Combined technical and fundamental screens
 

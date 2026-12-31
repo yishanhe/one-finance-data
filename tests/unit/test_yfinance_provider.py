@@ -1242,11 +1242,55 @@ class TestGetEarnings:
         assert r.symbol == "AAPL"
         assert r.period == "2025-Q1"
         assert r.fiscal_date == date(2025, 3, 29)
+        assert r.report_date is None
         assert r.eps_actual == pytest.approx(1.65)
         assert r.eps_estimate == pytest.approx(1.56)
         assert r.eps_surprise == pytest.approx(0.09)
         assert r.revenue_actual is None
         assert r.source == "yfinance"
+
+    def test_joins_report_dates_and_keeps_unmatched_announcements(
+        self, provider: YFinanceProvider
+    ) -> None:
+        history = pd.DataFrame(
+            {
+                "epsActual": [1.65, 1.57],
+                "epsEstimate": [1.56, 1.43],
+                "epsDifference": [0.09, 0.14],
+                "surprisePercent": [0.0577, 0.0979],
+            },
+            index=pd.DatetimeIndex(
+                [datetime(2025, 3, 29), datetime(2025, 6, 28)],
+                name="quarter",
+            ),
+        )
+        dates = pd.DataFrame(
+            {
+                "EPS Estimate": [1.56, 1.43, 1.70],
+                "Reported EPS": [1.65, 1.57, float("nan")],
+                "Surprise(%)": [5.77, 9.79, float("nan")],
+            },
+            index=pd.DatetimeIndex(
+                [
+                    datetime(2025, 5, 1, 16),
+                    datetime(2025, 7, 31, 16),
+                    datetime(2025, 10, 30, 16),
+                ],
+                name="Earnings Date",
+            ),
+        )
+        mock_ticker = MagicMock()
+        mock_ticker.earnings_history = history
+        mock_ticker.earnings_dates = dates
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            results = provider.get_earnings("AAPL")
+        assert [(r.fiscal_date, r.report_date) for r in results] == [
+            (date(2025, 3, 29), date(2025, 5, 1)),
+            (date(2025, 6, 28), date(2025, 7, 31)),
+            (None, date(2025, 10, 30)),
+        ]
+        assert results[2].eps_actual is None
+        assert results[2].eps_estimate == pytest.approx(1.70)
 
     def test_period_label_q2(self, provider: YFinanceProvider) -> None:
         index = pd.DatetimeIndex([datetime(2025, 6, 28)], name="quarter")

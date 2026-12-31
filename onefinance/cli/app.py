@@ -1703,7 +1703,8 @@ def scan(
         None, help="Minimum volume multiple vs the previous 20 sessions, e.g. 1.5."
     ),
     exclude_earnings_days: int | None = typer.Option(
-        None, help="Exclude reports within N calendar days, including today. Live only."
+        None,
+        help="Exclude reports within N calendar days, including the cutoff day.",
     ),
     sort: str = typer.Option("rs-percentile", help="Sort by rs-percentile, rvol or symbol."),
     replay: int | None = typer.Option(None, help="Replay the last 2–252 sessions."),
@@ -1730,7 +1731,7 @@ def scan(
 
     Rank the entire list before filtering. Combine filters with AND.
     Use patterns for detailed evidence or screen to discover tickers by FMP query.
-    Live earnings and ratios cannot be combined with --as-of, --diff or --replay.
+    Ratio filters cannot be combined with --as-of, --diff or --replay.
 
     Example: ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only
     """

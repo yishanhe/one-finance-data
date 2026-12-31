@@ -452,6 +452,8 @@ class TestGetEarnings:
         assert quarterly[0].eps_actual == 1.46
         assert quarterly[0].eps_estimate == 1.39
         assert quarterly[0].eps_surprise == 0.07
+        assert quarterly[0].fiscal_date == date(2023, 9, 30)
+        assert quarterly[0].report_date == date(2023, 11, 2)
 
     def test_annual_no_estimate(self, provider: AlphaVantageProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(_EARNINGS_PAYLOAD)):

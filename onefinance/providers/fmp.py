@@ -542,6 +542,7 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                     symbol=sym,
                     period=period_str,
                     fiscal_date=d,
+                    report_date=d,
                     eps_actual=_safe_float(item.get("epsActual")),
                     eps_estimate=_safe_float(item.get("epsEstimated")),
                     eps_surprise=(

@@ -62,3 +62,12 @@ class TestMakeKey:
         k1 = make_key("price_history", symbol="AAPL", limit=100)
         k2 = make_key("price_history", symbol="AAPL", limit=200)
         assert k1 != k2
+
+    def test_earnings_cache_version_changes_legacy_key(self) -> None:
+        import hashlib
+        import json
+
+        legacy = hashlib.sha256(
+            json.dumps({"symbol": "AAPL"}, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()[:16]
+        assert make_key("earnings", symbol="AAPL") != f"earnings:{legacy}"

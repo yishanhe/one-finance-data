@@ -499,6 +499,7 @@ class TestGetEarnings:
         first = records[0]
         assert isinstance(first, EarningsRecord)
         assert (first.eps_actual, first.eps_estimate, first.eps_surprise) == (2.1, 1.98, 0.12)
+        assert first.report_date == date(2026, 11, 2)
         assert first.source == "twelve_data"
 
     def test_empty_earnings(self, provider: TwelveDataProvider) -> None:

@@ -245,11 +245,18 @@ class FinancialRatios(FinanceModel):
 
 
 class EarningsRecord(FinanceModel):
-    """Earnings report — actual vs estimate for a fiscal period."""
+    """Earnings report — actual vs estimate for a fiscal period.
+
+    ``fiscal_date`` is the end of the fiscal period when the provider publishes
+    it. ``report_date`` is the announcement date when the provider publishes it.
+    Either date is None when the provider does not say. A fiscal period end is
+    never copied into ``report_date``.
+    """
 
     symbol: Symbol
     period: str
-    fiscal_date: date
+    fiscal_date: date | None = None
+    report_date: date | None = None
     eps_actual: float | None = None
     eps_estimate: float | None = None
     eps_surprise: float | None = None

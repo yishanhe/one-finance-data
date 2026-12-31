@@ -991,6 +991,7 @@ class OneFinanceClient:
         """Fetch earnings records for *symbol*.
 
         Type C endpoint — ``fresh=True`` uses short TTL.
+        ``report_date`` is the announcement date when the provider publishes it.
         """
         return self._cached_date_symbol_fetch(
             symbol,
@@ -1273,7 +1274,8 @@ class OneFinanceClient:
         Current ratio filters cannot be replayed.
         Replay uses nonoverlapping equal-weight close returns. cost_bps charges
         per-side trading costs on cohort turnover (buys, sells, final liquidation).
-        Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+        Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
+        live date, or recorded report dates for --as-of, --diff and --replay.
         """
         from onefinance.indicators.screen import screen
 

@@ -244,6 +244,33 @@ def _holders_from_df(df: Any, sym: str, now: datetime) -> list[InstitutionalHold
     return holders
 
 
+def _yf_earnings_announcements(
+    ticker: Any, symbol: str
+) -> list[tuple[date, float | None, float | None]]:
+    """Return Yahoo announcement dates oldest first, or [] when unavailable."""
+    try:
+        dates_df = ticker.earnings_dates
+    except Exception as exc:
+        logger.warning("yfinance earnings dates failed for %s: %s", symbol, exc)
+        return []
+    if not isinstance(dates_df, pd.DataFrame) or dates_df.empty:
+        return []
+    rows: list[tuple[date, float | None, float | None]] = []
+    for idx, row in dates_df.iterrows():
+        report_date = _cell_date(idx)
+        if report_date is None:
+            continue
+        rows.append(
+            (
+                report_date,
+                _safe_float(row.get("Reported EPS")),
+                _safe_float(row.get("EPS Estimate")),
+            )
+        )
+    rows.sort(key=lambda item: item[0])
+    return rows
+
+
 def _yf_period_label(fiscal_date: date, quarterly: bool) -> str:
     year = fiscal_date.year
     if not quarterly:
@@ -1567,7 +1594,11 @@ class YFinanceProvider(BaseProvider):
     def get_earnings(self, symbol: str) -> list[EarningsRecord]:
         """Fetch quarterly earnings history from yfinance earnings_history DataFrame.
 
-        Revenue fields are not available via this source and will be ``None``.
+        ``fiscal_date`` is the quarter-end index. ``report_date`` comes from
+        ``earnings_dates`` when a later announcement matches that quarter.
+        Unmatched announcement dates, including the next estimate, are appended
+        with ``fiscal_date`` unset. Revenue fields are not available and stay
+        ``None``.
         """
         now = utc_now()
         sym = normalize_symbol(symbol)
@@ -1586,16 +1617,25 @@ class YFinanceProvider(BaseProvider):
         if df is None or df.empty:
             return []
 
+        announcements = _yf_earnings_announcements(ticker, symbol)
+        unused = list(announcements)
         results: list[EarningsRecord] = []
         for idx, row in df.iterrows():
             try:
                 q_date: date = idx.date() if hasattr(idx, "date") else idx
                 period_str = format_period(q_date.year, quarter_from_date(q_date))
+                report_date = None
+                for i, announced in enumerate(unused):
+                    if announced[0] >= q_date:
+                        report_date = announced[0]
+                        unused.pop(i)
+                        break
                 results.append(
                     EarningsRecord(
                         symbol=sym,
                         period=period_str,
                         fiscal_date=q_date,
+                        report_date=report_date,
                         eps_actual=_safe_float(row.get("epsActual")),
                         eps_estimate=_safe_float(row.get("epsEstimate")),
                         eps_surprise=_safe_float(row.get("epsDifference")),
@@ -1609,6 +1649,19 @@ class YFinanceProvider(BaseProvider):
                 logger.warning("Skipping earnings row for %s at %s: %s", symbol, idx, exc)
                 continue
 
+        for report_date, eps_actual, eps_estimate in unused:
+            results.append(
+                EarningsRecord(
+                    symbol=sym,
+                    period=format_period(report_date.year, quarter_from_date(report_date)),
+                    fiscal_date=None,
+                    report_date=report_date,
+                    eps_actual=eps_actual,
+                    eps_estimate=eps_estimate,
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
+            )
         return results
 
     # -------------------------------------------------------------------

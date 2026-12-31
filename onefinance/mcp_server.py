@@ -431,7 +431,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Current ratio filters cannot be replayed.
         Replay uses nonoverlapping equal-weight close returns. cost_bps charges
         per-side trading costs on cohort turnover (buys, sells, final liquidation).
-        Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+        Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
+        live date, or recorded report dates for as_of, diff and replay.
         Set explain=true for per-rule checks with actual values and thresholds.
         """
         return _technical(

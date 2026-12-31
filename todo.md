@@ -65,8 +65,8 @@ Start with detectors that already return the facts a check needs. Add
   publication date, so those flags reject the filters.
 - [ ] Historical universes for `scan --replay`, to remove survivorship bias from the
   fixed watchlist. Needs a membership source and as-of date rule.
-- [ ] Historical `--exclude-earnings-days` for `--as-of`, `--diff` and `--replay`.
-  The live calendar cannot be replayed today.
+- [x] Historical `--exclude-earnings-days` for `--as-of`, `--diff` and `--replay`.
+  Uses recorded report dates on each cutoff.
 - [ ] Replay returns that include dividends, next-session execution, and cost on
   weight drift inside a held name. Current replay uses same-close prices,
   ignores dividends, and charges only membership turnover.

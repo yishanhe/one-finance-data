@@ -521,11 +521,13 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             from onefinance.providers._utils import format_period, quarter_from_date
 
             period_label = format_period(fiscal_date.year, quarter_from_date(fiscal_date))
+            reported = item.get("reportedDate")
             records.append(
                 EarningsRecord(
                     symbol=sym,
                     period=period_label,
                     fiscal_date=fiscal_date,
+                    report_date=parse_iso_date(reported) if reported else None,
                     eps_actual=_av_float(item.get("reportedEPS")),
                     eps_estimate=_av_float(item.get("estimatedEPS")),
                     eps_surprise=_av_float(item.get("surprise")),

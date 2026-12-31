@@ -378,6 +378,7 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                         symbol=sym,
                         period=format_period(report_d.year, quarter_from_date(report_d)),
                         fiscal_date=report_d,
+                        report_date=report_d,
                         eps_actual=eps_actual,
                         eps_estimate=_safe_float(item.get("eps_estimate")),
                         eps_surprise=_safe_float(item.get("difference")),

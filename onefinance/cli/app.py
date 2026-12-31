@@ -136,6 +136,7 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
+      Use rank for weighted relative strength and 21-session rank changes.
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -1556,6 +1557,40 @@ def options_walls(
     )
     data = dict(symbol=symbol, as_of=bar.date, close=bar.close, **asdict(walls))
     _emit(make_envelope("options-walls", data, series.metadata), fmt)
+
+
+@app.command()
+def rank(
+    symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    symbols_file: str | None = typer.Option(
+        None, help="UTF-8 tickers separated by commas or whitespace."
+    ),
+    benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
+    as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Use rank for weighted relative strength and 21-session rank changes.
+
+    Example: ofclient rank NVDA AMD MU --benchmark SPY
+    """
+    from onefinance.indicators.universe import scan_universe
+
+    data, meta = scan_universe(
+        _make_client(config),
+        "rank",
+        symbols or [],
+        symbols_file,
+        as_of,
+        provider,
+        no_cache,
+        benchmark,
+    )
+    _emit(make_envelope("rank", data, meta), fmt)
 
 
 @app.command()

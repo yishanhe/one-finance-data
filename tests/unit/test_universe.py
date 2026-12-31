@@ -1,0 +1,61 @@
+import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from typer.testing import CliRunner
+
+from onefinance.cli.app import app
+from onefinance.core.models import PriceBar
+from onefinance.core.series import build_price_series
+from onefinance.indicators.universe import ranking
+
+
+def series(slope: float = 0, count: int = 280) -> list[PriceBar]:
+    return [
+        PriceBar(
+            symbol="SPY",
+            date=date(2024, 1, 5) - timedelta(days=count - 1 - i),
+            open=c,
+            low=c - 0.1,
+            high=c + 0.1,
+            close=c,
+            adj_close=c,
+            volume=100,
+            source="test",
+            split_adjusted=True,
+            fetched_at=datetime(2025, 1, 1, tzinfo=UTC),
+        )
+        for i in range(count)
+        if (c := 100 + slope * i) > 0
+    ]
+
+
+def test_rank_ties_short_history_and_alignment() -> None:
+    ref = series()
+    rising = series(1)
+    result = ranking({"A": rising, "B": rising, "C": ref, "D": ref[-60:]}, ref)
+    assert result["ranked"] == 3
+    rows = result["results"]
+    assert rows["A"]["rank"] == rows["B"]["rank"] == 1
+    assert rows["C"]["percentile"] == 0
+    assert rows["A"]["rank_change_21"] == 0
+    assert rows["D"]["rank"] is None
+    assert ranking({"A": rising}, ref[50:])["ranked"] == 0
+
+
+def test_rank_cli_file(tmp_path: Path) -> None:
+    path = tmp_path / "list.txt"
+    path.write_text("spy, AMD\nSPY")
+    client = Mock()
+    bars = series()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", bars, bars[0].date, bars[-1].date
+    )
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        result = CliRunner().invoke(
+            app, ["rank", "--symbols-file", str(path), "--as-of", "2024-01-05"]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert json.loads(result.stdout)["metadata"]["requested"] == ["SPY", "AMD"]
+    assert client.get_price_series.call_count == 2

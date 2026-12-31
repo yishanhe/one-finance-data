@@ -312,3 +312,20 @@ For 20-bar performance relative to QQQ, inspect
 `data.patterns.breakout.stats.by_stage["2"].event_horizons["20"].relative`.
 Stage scans measure weeks. Pattern scans measure daily bars by default,
 or completed weeks with `--timeframe weekly`.
+
+## Watchlist relative strength
+
+```bash
+ofclient rank NVDA AMD MU --benchmark SPY
+ofclient rank --symbols-file watchlist.txt --as-of 2026-12-29
+```
+
+Supply tickers or a comma/whitespace-separated UTF-8 file. Duplicates count once.
+The scan uses validated US daily closes. Check metadata.by_symbol, covered and data.errors.
+Returns span 21/63/126/189/252 sessions. score_pp weights excess over SPY
+(or --benchmark) at 63/126/189/252 sessions by 40/20/20/20 percent.
+A missing input leaves rank null. Equal scores share the best tied rank.
+Percentile is 100 × (ranked − rank) / (ranked − 1), null for a single member.
+Positive rank_change_21 means improvement since 21 sessions ago. Check
+ranked and ranked_21_ago for changes in coverage. rs_high_252 compares
+the current close ratio to its 252-session high. Ranks apply only to this list.

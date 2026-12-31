@@ -1033,6 +1033,49 @@ class OneFinanceClient:
     # Derived — technical indicators computed from price_history
     # -------------------------------------------------------------------
 
+    def get_scan(
+        self,
+        symbols: list[str],
+        *,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        stage: int | None = None,
+        rs_min: float | None = None,
+        trend_template: bool = False,
+        patterns: str | None = None,
+        max_pivot_distance: float | None = None,
+        min_rvol: float | None = None,
+        exclude_earnings_days: int | None = None,
+        sort: str = "rs-percentile",
+        matched_only: bool = False,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
+
+        Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
+        Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+        """
+        from onefinance.indicators.screen import screen
+
+        return screen(
+            self,
+            symbols,
+            as_of=as_of,
+            benchmark=benchmark,
+            stage=stage,
+            rs_min=rs_min,
+            trend_template=trend_template,
+            patterns=patterns,
+            max_pivot_distance=max_pivot_distance,
+            min_rvol=min_rvol,
+            exclude_earnings_days=exclude_earnings_days,
+            sort=sort,
+            matched_only=matched_only,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
     def get_ftd(
         self,
         symbol: str = "^GSPC",

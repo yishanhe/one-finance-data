@@ -77,6 +77,21 @@ def ranking(rows: History, ref: list[PriceBar]) -> Row:
     )
 
 
+def read_symbols(symbols: list[str], filename: str | None) -> list[str]:
+    if filename:
+        try:
+            symbols = [
+                *symbols,
+                *Path(filename).read_text(encoding="utf-8-sig").replace(",", " ").split(),
+            ]
+        except (OSError, UnicodeError) as exc:
+            raise InvalidArgumentError("Cannot read --symbols-file as UTF-8.") from exc
+    names = list(dict.fromkeys(normalize_symbol(s) for s in symbols))
+    if not names:
+        raise InvalidArgumentError("Supply symbols or --symbols-file.")
+    return names
+
+
 def scan_universe(
     client: OneFinanceClient,
     command: str,
@@ -89,17 +104,7 @@ def scan_universe(
 ) -> tuple[Row, Row]:
     if command == "rotation" and not symbols and filename is None:
         symbols = SECTORS
-    if filename:
-        try:
-            symbols = [
-                *symbols,
-                *Path(filename).read_text(encoding="utf-8-sig").replace(",", " ").split(),
-            ]
-        except (OSError, UnicodeError) as exc:
-            raise InvalidArgumentError("Cannot read --symbols-file as UTF-8.") from exc
-    names = list(dict.fromkeys(normalize_symbol(s) for s in symbols))
-    if not names:
-        raise InvalidArgumentError("Supply symbols or --symbols-file.")
+    names = read_symbols(symbols, filename)
     if benchmark:
         benchmark = normalize_symbol(benchmark)
     rows: History = {}

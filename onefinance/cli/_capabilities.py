@@ -17,6 +17,7 @@ _FRESHNESS: dict[str, str] = {
     "chart": "B",
     "options-walls": "B",
     "structure": "A",
+    "scan": "A",
     "rank": "A",
     "breadth": "A",
     "rotation": "A",
@@ -80,6 +81,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient chart NVDA --as-of 2026-12-18",
     ],
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
+    "scan": ["ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only"],
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
     "rotation": ["ofclient rotation XLK XLF XLE --benchmark SPY"],
@@ -250,7 +252,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
-    if name in {"ftd", "structure", "vcp", "stage", "patterns"}:
+    if name in {"scan", "ftd", "structure", "vcp", "stage", "patterns"}:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
     if name == "stage":
         from onefinance.indicators.stage import (
@@ -638,6 +640,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "scan": "as_of benchmark ranked results errors",
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
         "rotation": "as_of errors benchmark results counts",
@@ -706,6 +709,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "chart",
             "options-walls",
             "structure",
+            "scan",
             "rank",
             "breadth",
             "rotation",

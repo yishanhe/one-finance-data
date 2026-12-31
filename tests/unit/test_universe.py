@@ -88,3 +88,29 @@ def test_rotation_uses_prior_ranks_and_excludes_missing_history() -> None:
     assert rows["B"]["phase"] == "weakening"
     assert rows["C"]["phase"] == "neutral"
     assert rows["D"]["phase"] == "unknown"
+
+
+def test_scan_ranks_before_filters_and_shares_history() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+
+    client = Mock()
+
+    def fetch(name: str, *args: object, **kwargs: object) -> object:
+        rows = [b for b in series(1 if name == "A" else 0, 500) if _is_trading_day(b.date)]
+        return build_price_series(name, rows, rows[0].date, rows[-1].date)
+
+    client.get_price_series.side_effect = fetch
+    result = OneFinanceClient.get_scan(
+        client, ["A", "B", "A"], as_of="2024-01-05", rs_min=70, matched_only=True
+    )
+    assert result["data"]["ranked"] == 2
+    assert list(result["data"]["results"]) == ["A"]
+    assert client.get_price_series.call_count == 3
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        r = CliRunner().invoke(
+            app, ["scan", "A", "--as-of", "2024-01-05", "--patterns", "vcp,flat-base"]
+        )
+        assert r.exit_code == 0, r.stdout
+        assert json.loads(r.stdout)["data"]["results"]["A"]["checks"]["pattern"] is not None
+    assert client.get_price_series.call_count == 5

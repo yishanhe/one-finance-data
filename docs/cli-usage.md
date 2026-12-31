@@ -440,3 +440,22 @@ with OneFinanceClient() as client:
 AsyncOneFinanceClient accepts the same calls with await. Read-only MCP tools
 use the same names and keyword arguments. Look up python_method and mcp_tool
 in the capabilities entries for structure, ftd, vcp, patterns and stage.
+
+## Technical screening
+
+```bash
+ofclient scan NVDA AMD MU --stage 2 --rs-min 70 --trend-template --patterns vcp,flat-base --max-pivot-distance 5 --matched-only
+ofclient scan --symbols-file watchlist.txt --min-rvol 1.5 --sort rvol --as-of 2026-12-29
+```
+
+scan ranks all eligible daily histories before filtering. The default benchmark
+is SPY. Sort by rs-percentile, rvol or symbol. Checks combine with AND.
+A false check fails the row. Otherwise a missing input gives null and
+--matched-only keeps only true rows. Stage 0 means transitional. Trend
+template uses the six stage price checks. RVOL compares with the preceding
+20 sessions. Any selected daily pattern can qualify. Distance is signed
+percent from the nearest matched pivot, filtered by absolute magnitude.
+--exclude-earnings-days N requires a live scan and excludes scheduled or
+estimated reports through N calendar days after the cutoff. Unknown dates
+stay null. Inspect results, checks, evidence, errors and metadata.by_symbol.
+Sync, async and MCP get_scan accept a list of symbols and snake_case options.

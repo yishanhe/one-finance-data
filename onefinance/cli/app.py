@@ -136,6 +136,7 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
+      Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
       Use rotation for sector ETF strength and changes in leadership.
@@ -1562,6 +1563,54 @@ def options_walls(
     )
     data = dict(symbol=symbol, as_of=bar.date, close=bar.close, **asdict(walls))
     _emit(make_envelope("options-walls", data, series.metadata), fmt)
+
+
+@app.command()
+def scan(
+    symbols: list[str] | None = typer.Argument(None),
+    symbols_file: str | None = typer.Option(None),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
+    fmt: str = typer.Option("json", "--format"),
+    as_of: str | None = None,
+    benchmark: str = "SPY",
+    stage: int | None = None,
+    rs_min: float | None = None,
+    trend_template: bool = False,
+    patterns: str | None = None,
+    max_pivot_distance: float | None = None,
+    min_rvol: float | None = None,
+    exclude_earnings_days: int | None = None,
+    sort: str = "rs-percentile",
+    matched_only: bool = False,
+    provider: str | None = None,
+    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
+) -> None:
+    """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
+
+    Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
+    Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+    """
+    from onefinance.indicators.screen import screen
+    from onefinance.indicators.universe import read_symbols
+
+    result = screen(
+        _make_client(config),
+        read_symbols(symbols or [], symbols_file),
+        as_of=as_of,
+        benchmark=benchmark,
+        stage=stage,
+        rs_min=rs_min,
+        trend_template=trend_template,
+        patterns=patterns,
+        max_pivot_distance=max_pivot_distance,
+        min_rvol=min_rvol,
+        exclude_earnings_days=exclude_earnings_days,
+        sort=sort,
+        matched_only=matched_only,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(make_envelope("scan", result["data"], result["metadata"]), fmt)
 
 
 @app.command()

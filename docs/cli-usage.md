@@ -272,3 +272,18 @@ the input bars as JSONL plus `predictions.csv`, `metrics.csv` and
 original `--end YYYY-MM-DD` with the same choice of `--validation`.
 The study approximates cumulative volume from historical intraday bars.
 It does not measure live feed delays or validate the chart's 80% interval.
+
+## Check outcomes after a weekly stage change
+
+Use the same cutoff as the stage strip to examine confirmed changes.
+
+```bash
+ofclient chart AAPL --stages --as-of 2026-06-30 --inspect | jq .data.stages
+ofclient stage AAPL --stats --as-of 2026-06-30 | jq .data.results.AAPL.transition_stats
+```
+
+The chart window counts daily bars. The stats window counts completed weeks
+(default 225, override with `--within`). Use `--to-stage 2` for entries into
+Stage 2. Check `by_pair["0->2"].horizons["13"].samples` for the number of
+transitional-to-advancing changes with 13 full follow-up weeks. Recent
+changes count toward `count` even when their follow-up is incomplete.

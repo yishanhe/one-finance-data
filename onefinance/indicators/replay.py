@@ -59,18 +59,21 @@ def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
     indices = {b.date: i for i, b in enumerate(bars)}
     hits = {indices[d] for d in dates}
     starts = sorted(i for i in hits if i - 1 not in hits)
-    return dict(matching_bars=len(hits), runs=len(starts), horizons=_horizons(bars, starts))
+    return dict(matching_bars=len(hits), runs=len(starts), horizons=forward_horizons(bars, starts))
 
 
 def event_outcomes(bars: list[PriceBar], events: list[date]) -> dict[str, Any]:
     dates = set(events)
     starts = [i for i, b in enumerate(bars) if b.date in dates]
-    return dict(event_count=len(starts), event_horizons=_horizons(bars, starts))
+    return dict(event_count=len(starts), event_horizons=forward_horizons(bars, starts))
 
 
-def _horizons(bars: list[PriceBar], starts: list[int]) -> dict[str, Any]:
+def forward_horizons(
+    bars: list[PriceBar], starts: list[int], periods: tuple[int, ...] = (1, 5, 10, 20)
+) -> dict[str, Any]:
+    """Measure complete close-to-close paths in units of the supplied bars."""
     horizons = {}
-    for n in (1, 5, 10, 20):
+    for n in periods:
         valid = [i for i in starts if i + n < len(bars)]
         returns = [change(bars[i + n].close, bars[i].close) for i in valid]
         drawdowns = []
@@ -117,7 +120,7 @@ def stage_outcomes(
             matching_bars=matched,
             match_rate_pct=100 * matched / evaluated if evaluated else None,
             runs=len(indices),
-            horizons=_horizons(bars, indices),
+            horizons=forward_horizons(bars, indices),
         )
         if events is not None:
             group.update(event_outcomes(bars, sorted(triggers & days)))

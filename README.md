@@ -604,7 +604,7 @@ ofclient stage AAPL NVDA AMD --to-stage 2 --within 52 --transition-vcp-state bro
   complete NYSE weeks, including the cutoff week. The first classification
   has no known predecessor and is excluded. `--from-stage` and `--to-stage`
   filter the same change, with 0 representing transitional. Either option
-  defaults to one week when `--within` is absent. A 1 → 0 → 2 path does
+  defaults to one week unless `--within` or `--stats` is set. A 1 → 0 → 2 path does
   not qualify as a direct 1 → 2 change.
 - `matched_transitions` lists all qualifying changes, oldest first.
   `--history` additionally retains the unfiltered timeline. For coverage
@@ -619,10 +619,34 @@ ofclient stage AAPL NVDA AMD --to-stage 2 --within 52 --transition-vcp-state bro
   extended when an older change needs more data. The weekly classification
   window stays unchanged. Relative strength remains a separate cutoff field.
 - `--vcp-state` filters the cutoff. `--transition-vcp-state` filters the
-  change date and defaults to a one-week transition scan. Both imply
+  change date and also uses one week unless `--within` or `--stats` is set. Both imply
   `--vcp` and accept `contracting`, `broken_out`, `invalidated` or
   `no_pattern`. A `broken_out` state can persist after the trigger.
   Inspect `vcp.breakout.date` for the actual breakout session.
+
+#### Returns after confirmed stage changes
+
+```bash
+ofclient stage AAPL --stats --as-of 2026-06-30
+ofclient stage NVDA AMD --to-stage 2 --within 104 --stats
+ofclient stage NVDA --stats | jq '.data.results.NVDA.transition_stats.by_pair["0->2"]'
+```
+
+`--stats` scans the last 225 completed weeks by default. Set `--within`
+to override this even when using transition filters. Only symbols with
+matching changes appear in `data.results`. Each symbol's `transition_stats`
+summarizes its `matched_transitions` overall and by direct pair in `by_pair`
+(0 means transitional). Current-stage and current-VCP filters select symbols
+at the cutoff, so they can bias a historical comparison.
+
+`count` includes every matched change. Under `horizons`, keys `4`, `13`
+and `26` measure weeks after the confirmation close. Each includes
+`samples` with a complete path through the cutoff, arithmetic
+`mean_return_pct`, the strictly positive share `positive_rate_pct`, and
+`worst_drawdown_pct` (most negative peak-to-trough change in weekly closes
+including the confirmation close). With zero samples these metrics are null.
+Paths may overlap and continue through later stage changes. These price
+returns exclude dividends and trading costs.
 
 #### Stage 2 base count
 

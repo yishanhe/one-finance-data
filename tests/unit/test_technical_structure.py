@@ -1345,6 +1345,17 @@ def test_stage_transition_scan_uses_confirmation_dates_and_point_in_time_vcp() -
         item = selected["data"]["results"]["SPY"]
         assert item["history"] == initial["history"]
         (event,) = item["matched_transitions"]
+        assert "transition_stats" not in item
+        measured = run("--from-stage", "1", "--to-stage", "2", "--stats", "--vcp")
+        assert measured["metadata"]["filters"]["within"] == 225
+        measured_item = measured["data"]["results"]["SPY"]
+        assert measured_item["matched_transitions"] == [event]
+        stats = measured_item["transition_stats"]
+        assert stats["count"] == 1
+        assert list(stats["by_pair"]) == ["1->2"]
+        assert stats["horizons"]["4"]["samples"] == 1
+        assert stats["horizons"]["26"]["samples"] == 0
+        assert not run("--stats", "--within", "1")["data"]["results"]
         assert event["date"] == since == event["vcp"]["as_of"]
         assert item["vcp"]["as_of"] == str(days[-1])
         dt = date.fromisoformat(since)
@@ -1445,3 +1456,24 @@ def test_stage_timeline_uses_only_completed_weeks() -> None:
     assert sum(g["evaluated_bars"] for g in stats["by_stage"].values()) == 20
     assert sum(g["event_count"] for g in stats["by_stage"].values()) == stats["event_count"]
     assert client.get_price_series.call_count == 1
+
+
+def test_transition_stats_use_confirmation_close_and_only_complete_paths() -> None:
+    from onefinance.indicators.stage import transition_outcomes
+
+    weeks = bars([50, 100, 125, 75, 100, 110, 110, 110, 110, 110])
+    events = [
+        dict(date=weeks[i].date, previous_stage=a, stage=b)
+        for i, a, b in [(1, None, 2), (5, 2, None), (9, None, 2)]
+    ]
+    stats = transition_outcomes(weeks, events)
+    assert stats["count"] == 3
+    assert stats["horizons"]["4"] == dict(
+        samples=2, mean_return_pct=5, positive_rate_pct=50, worst_drawdown_pct=-40
+    )
+    assert stats["by_pair"]["0->2"]["count"] == 2
+    assert stats["by_pair"]["0->2"]["horizons"]["4"]["samples"] == 1
+    assert stats["by_pair"]["2->0"]["horizons"]["4"]["mean_return_pct"] == 0
+    assert stats["horizons"]["13"] == dict(
+        samples=0, mean_return_pct=None, positive_rate_pct=None, worst_drawdown_pct=None
+    )

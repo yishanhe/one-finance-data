@@ -79,6 +79,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
     "stage": [
         "ofclient stage NVDA --history",
+        "ofclient stage NVDA --to-stage 2 --stats",
         "ofclient stage AAPL NVDA --from-stage 1 --to-stage 2 --within 12 --vcp",
         "ofclient stage AAPL AMD --stage 2 --vcp-state contracting",
         "ofclient stage AAPL NVDA --transition pending",
@@ -227,6 +228,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         from onefinance.indicators.stage import (
             MAX_TRANSITION_WEEKS,
             PHASES,
+            TRANSITION_HORIZONS,
             TRANSITIONS,
             VCP_STATES,
         )
@@ -246,6 +248,15 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             default_window=1,
             metadata=["filters", "by_symbol.SYMBOL.transition_weeks_available"],
             excludes_initial_classification=True,
+            stats=dict(
+                field="transition_stats",
+                default_window=MAX_TRANSITION_WEEKS,
+                horizons_weeks=list(TRANSITION_HORIZONS),
+                fields=["count", "horizons", "by_pair"],
+                pair_example="0->2",
+                metrics=["samples", "mean_return_pct", "positive_rate_pct", "worst_drawdown_pct"],
+                complete_paths_only=True,
+            ),
         )
         capability["with_vcp"] = dict(
             field="vcp",
@@ -547,7 +558,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "stage": technical_fields
         + (
             "weeks_used stage base_count bases stage_2_maturity phase previous_stage "
-            "stage_since weeks_in_stage "
+            "stage_since weeks_in_stage history matched_transitions transition_stats vcp "
             "transition candidate_phase candidate_weeks weinstein minervini relative_strength"
         ),
         "patterns": technical_fields + "patterns",

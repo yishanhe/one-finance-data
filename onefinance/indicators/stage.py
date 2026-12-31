@@ -15,6 +15,7 @@ from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidA
 from onefinance.core.models import PriceBar
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.patterns import trend_checks, vcp
+from onefinance.indicators.replay import forward_horizons
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, relative_strength, trend, volume_ratio
 from onefinance.indicators.swings import scan_swings
@@ -26,6 +27,7 @@ BAND = 10.0
 CONFIRM = 2
 VCP_STATES = ("contracting", "broken_out", "invalidated", "no_pattern")
 TRANSITIONS = ("pending", "confirmed", "unresolved")
+TRANSITION_HORIZONS = (4, 13, 26)
 MAX_TRANSITION_WEEKS = WEEK_COUNT - 35
 
 
@@ -64,6 +66,26 @@ def _recent_changes(
                 continue
         matches.append(row)
     return matches
+
+
+def transition_outcomes(weeks: list[PriceBar], matches: list[dict[str, Any]]) -> dict[str, Any]:
+    """Measure from the confirmation close through the scan cutoff, even across later changes."""
+    index = {w.date: i for i, w in enumerate(weeks)}
+    pairs: dict[str, list[int]] = {}
+    starts = []
+    for row in matches:
+        i = index[row["date"]]
+        starts.append(i)
+        pair = f"{row['previous_stage'] or 0}->{row['stage'] or 0}"
+        pairs.setdefault(pair, []).append(i)
+
+    def summarize(indices: list[int]) -> dict[str, Any]:
+        return dict(
+            count=len(indices),
+            horizons=forward_horizons(weeks, indices, TRANSITION_HORIZONS),
+        )
+
+    return dict(**summarize(starts), by_pair={k: summarize(v) for k, v in pairs.items()})
 
 
 def weekly_stage(weeks: list[PriceBar], history: bool = False) -> dict[str, Any]:
@@ -152,6 +174,7 @@ def scan_stages(
     with_vcp: bool = False,
     vcp_state: str | None = None,
     transition_vcp_state: str | None = None,
+    stats: bool = False,
     provider: str | None,
     no_cache: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -166,6 +189,8 @@ def scan_stages(
         if state is not None and state not in VCP_STATES:
             raise InvalidArgumentError("Choose a VCP state from " + ", ".join(VCP_STATES))
     with_vcp = with_vcp or vcp_state is not None or transition_vcp_state is not None
+    if stats and within is None:
+        within = MAX_TRANSITION_WEEKS
     if within is None and any(x is not None for x in (from_stage, to_stage, transition_vcp_state)):
         within = 1
     if within is not None and not 1 <= within <= MAX_TRANSITION_WEEKS:
@@ -256,6 +281,8 @@ def scan_stages(
                 del data["history"]
             if not data["matched_transitions"]:
                 continue
+            if stats:
+                data["transition_stats"] = transition_outcomes(weeks, data["matched_transitions"])
         if with_vcp:
             data["vcp"] = _vcp_at(daily, end)
             if vcp_state and data["vcp"]["state"] != vcp_state:
@@ -332,6 +359,8 @@ def scan_stages(
             vcp_state=vcp_state,
             transition_vcp_state=transition_vcp_state,
         )
+    if stats:
+        metadata["filters"]["stats"] = True
     return dict(results=results, errors=errors), metadata
 
 

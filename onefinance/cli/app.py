@@ -140,6 +140,7 @@ app = typer.Typer(
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
       Use stage NVDA --history for weekly stages, Stage 2 bases and daily trend checks.
+      Use stage NVDA --stats for returns after confirmed stage changes.
       Try stage NVDA AMD --to-stage 2 --within 8 --vcp for recent transitions.
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
@@ -1674,8 +1675,13 @@ def stage(
     within: int | None = typer.Option(
         None, help="Require a change in the last 1–225 completed weeks."
     ),
+    stats: bool = typer.Option(
+        False,
+        "--stats",
+        help="Returns and drawdowns after 4, 13 and 26 weeks. Defaults to --within 225.",
+    ),
     from_stage: int | None = typer.Option(
-        None, help="Previous stage of a change (0–4). Defaults to a one-week window."
+        None, help="Previous stage (0–4). Default window is one week, or 225 with --stats."
     ),
     to_stage: int | None = typer.Option(
         None, help="Destination of a change (0–4). Use --stage for the current stage."
@@ -1728,6 +1734,9 @@ def stage(
     is null. Multiple symbols or any filter return data.results and data.errors.
     A transition scan skips the initial classification. Use 0 for transitional.
     --history retains the full timeline alongside matched_transitions.
+    --stats returns transition_stats per symbol, overall and by_pair (e.g. 0->2).
+    Each horizon counts only complete weekly paths from confirmation through --as-of.
+    Example: ofclient stage NVDA --to-stage 2 --stats
     Example: ofclient stage AAPL AMD --from-stage 1 --to-stage 2 --within 12 --vcp
     Example: ofclient stage NVDA AMD --maturity early
     """
@@ -1748,6 +1757,7 @@ def stage(
         with_vcp=with_vcp,
         vcp_state=vcp_state,
         transition_vcp_state=transition_vcp_state,
+        stats=stats,
         provider=provider,
         no_cache=no_cache,
     )

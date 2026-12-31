@@ -17,6 +17,7 @@ from onefinance.core.models import (
     SecFiling,
     SecFilingDocument,
 )
+from onefinance.core.quality import statement_quality
 from onefinance.providers._utils import utc_now
 from onefinance.providers.edgar import SecEdgarProvider
 
@@ -331,6 +332,57 @@ class TestBalanceSheet:
         assert isinstance(rows[0], BalanceSheet)
         assert rows[0].total_assets == 365e9
         assert rows[0].total_liabilities == 308e9
+
+    def test_debt_breakdown_and_restricted_cash(self, provider: SecEdgarProvider) -> None:
+        values = {
+            "Assets": 300,
+            "DebtLongtermAndShorttermCombinedAmount": 100,
+            "DebtCurrent": 20,
+            "LongTermDebtNoncurrent": 80,
+            "LongTermDebt": 90,
+            "LongTermDebtCurrent": 10,
+            "ShortTermBorrowings": 10,
+            "CommercialPaper": 5,
+            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents": 45,
+            "RestrictedCashAndCashEquivalents": 5,
+            "MarketableSecuritiesCurrent": 12,
+            "FinanceLeaseLiability": 3,
+            "OperatingLeaseLiability": 8,
+        }
+
+        def read() -> BalanceSheet:
+            gaap = {
+                tag: _usd([{"end": "2024-09-28", "val": v, "form": "10-K"}])
+                for tag, v in values.items()
+            }
+            with patch.object(provider, "_get_json", return_value={"facts": {"us-gaap": gaap}}):
+                row = provider.get_financials("AAPL", "balance", "annual")[0]
+            assert isinstance(row, BalanceSheet)
+            return row
+
+        with patch.object(provider, "_cik_for", return_value=320193):
+            row = read()
+            assert row.total_debt == 100
+            assert row.cash_and_equivalents is None
+            assert row.cash_including_restricted == 45
+            assert row.restricted_cash == 5
+            assert row.short_term_investments == 12
+            assert row.finance_lease_liability == 3
+            assert row.operating_lease_liability == 8
+            assert row.commercial_paper == 5
+            assert not statement_quality([row])["derived_candidates"]
+            values["DebtCurrent"] = 30
+            conflicts = [
+                x for x in statement_quality([read()])["quality_issues"] if x["code"] == "conflict"
+            ]
+            assert conflicts[0]["reported"] == 100
+            assert conflicts[0]["expected"] == 110
+            del values["DebtLongtermAndShorttermCombinedAmount"], values["DebtCurrent"]
+            row = read()
+            assert row.total_debt is None
+            assert statement_quality([row])["derived_candidates"][0]["value"] == 100
+            del values["ShortTermBorrowings"]
+            assert not statement_quality([read()])["derived_candidates"]
 
 
 class TestCashFlow:

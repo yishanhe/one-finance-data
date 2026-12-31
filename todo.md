@@ -22,11 +22,11 @@ within a priority. Check each item in its implementation commit.
 - [x] R004 **Fallback on empty results** (Reuse)
   Validate earnings and estimate rows before accepting a provider. Distinguish
   no coverage, unsupported, stale, failed and genuinely empty.
-- [ ] R015 **Debt and cash definitions** (Adapter)
+- [x] R015 **Debt and cash definitions** (Adapter)
   Separate short debt, current maturities, long debt, leases, restricted cash
   and liquid investments. Prevent double counting. Reconcile against combined
   totals.
-  - [ ] Prefer a reported combined EDGAR debt total over noncurrent debt alone.
+  - [x] Prefer a reported combined EDGAR debt total over noncurrent debt alone.
 - [ ] R012 **Fiscal calendar** (Adapter)
   Separate fiscal start and end, issuer FY and quarter, announcement, acceptance
   and fetch time. Handle non-December issuers, 53-week years and stub periods.

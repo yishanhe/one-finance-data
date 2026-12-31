@@ -318,14 +318,8 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 
 # Fundamentals
 ofclient financials AAPL --statement income --period annual
+ofclient financials AAPL --statement balance --limit 1
 ofclient info AAPL
-
-Income rows include `net_income_attributable` (parent), `net_income_common`
-(after preferred dividends) and `weighted_avg_shares_basic` /
-`weighted_avg_shares_diluted` when the provider reports them. `eps_basic` and
-`eps_diluted` stay the reported values. Check EPS against `net_income_common`
-and the matching weighted share count. Alpha Vantage income statements have
-neither common income nor weighted-share fields.
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
 ofclient ratios AAPL --period annual --fresh
@@ -1312,6 +1306,26 @@ be null. Check `by_statement`, `with_expiration` and `batch` for variants.
 The `patterns` command entry includes `patterns.default` for daily detector names, `patterns.optional` for detectors requiring extra inputs and `patterns.within`
 for the replay limits and output fields. See `patterns.weekly` for the weekly
 defaults and exclusions.
+
+Income rows include `net_income_attributable` (parent), `net_income_common`
+(after preferred dividends) and `weighted_avg_shares_basic` /
+`weighted_avg_shares_diluted` when the provider reports them. `eps_basic` and
+`eps_diluted` stay the reported values. Check EPS against `net_income_common`
+and the matching weighted share count. Alpha Vantage income statements have
+neither common income nor weighted-share fields.
+
+**Balance sheets.** EDGAR and Finnhub report `total_debt` only for a combined
+debt fact. A lone long-term balance leaves it null. `current_debt` and
+`long_term_debt` both include `current_maturities`. For a candidate total,
+use current debt plus `noncurrent_debt`, or `short_term_borrowings` plus
+long-term debt. Commercial paper can be part of short-term borrowings.
+Lease liabilities stay separate. `cash_including_restricted` never substitutes
+for available cash. Short-term investments include current marketable securities
+when reported. Other providers retain their own reported totals.
+
+The CLI and MCP expose complete component sums in `metadata.derived_candidates`
+when a total is unavailable. Discrepancies above 0.5% of the larger absolute
+amount appear in `metadata.quality_issues`. Reported amounts remain unchanged.
 
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes

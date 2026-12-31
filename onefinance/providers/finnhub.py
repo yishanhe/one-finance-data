@@ -54,6 +54,7 @@ from onefinance.providers._utils import (
     parse_price_range,
     utc_now,
 )
+from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
@@ -438,19 +439,10 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                                     "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
                                 ],
                             ),
-                            cash_and_equivalents=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:CashAndCashEquivalentsAtCarryingValue",
-                                ],
-                            ),
-                            total_debt=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:LongTermDebt",
-                                    "us-gaap:LongTermDebtNoncurrent",
-                                ],
-                            ),
+                            **{
+                                field: _xbrl_float(vals, [f"us-gaap:{tag}" for tag in tags])
+                                for field, tags in CAPITAL_TAGS.items()
+                            },
                             currency="USD",
                             source=_SOURCE,
                             fetched_at=now,

@@ -154,6 +154,16 @@ class BalanceSheet(FinanceModel):
     net_debt: float | None = None
     goodwill: float | None = None
     inventory: float | None = None
+    cash_including_restricted: float | None = None
+    restricted_cash: float | None = None
+    current_debt: float | None = None  # Includes current maturities.
+    short_term_borrowings: float | None = None
+    commercial_paper: float | None = None
+    long_term_debt: float | None = None  # Includes current maturities.
+    current_maturities: float | None = None
+    noncurrent_debt: float | None = None
+    finance_lease_liability: float | None = None
+    operating_lease_liability: float | None = None
 
 
 class CashFlow(FinanceModel):

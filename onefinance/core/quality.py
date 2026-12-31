@@ -107,6 +107,56 @@ def _gross_profit_checks(
     return None, None
 
 
+def _balance_checks(
+    row: BalanceSheet, derived: list[dict[str, Any]], issues: list[dict[str, Any]]
+) -> None:
+    """Only compare complete, non-overlapping parts. Keep reported totals intact."""
+
+    def reconcile(field: str, *inputs: str) -> bool:
+        values = [getattr(row, key) for key in inputs]
+        if any(value is None for value in values):
+            return False
+        expected = sum(values)
+        reported = getattr(row, field)
+        if reported is None:
+            derived.append(
+                dict(
+                    fiscal_date=row.fiscal_date.isoformat(),
+                    period=row.period,
+                    field=field,
+                    value=expected,
+                    formula=" + ".join(inputs),
+                    inputs=list(inputs),
+                    currency=row.currency,
+                    scale="units",
+                    source=row.source,
+                )
+            )
+        else:
+            tolerance = 0.005 * max(abs(expected), abs(reported))
+            if abs(reported - expected) > tolerance:
+                issues.append(
+                    dict(
+                        fiscal_date=row.fiscal_date.isoformat(),
+                        code="conflict",
+                        fields=[field, *inputs],
+                        reported=reported,
+                        expected=expected,
+                        difference=reported - expected,
+                        tolerance=tolerance,
+                    )
+                )
+        return True
+
+    reconcile("cash_including_restricted", "cash_and_equivalents", "restricted_cash")
+    reconcile("long_term_debt", "current_maturities", "noncurrent_debt")
+    if not reconcile("total_debt", "current_debt", "noncurrent_debt"):
+        if not reconcile("total_debt", "short_term_borrowings", "long_term_debt"):
+            reconcile(
+                "total_debt", "short_term_borrowings", "current_maturities", "noncurrent_debt"
+            )
+
+
 def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
     missing: set[str] = set()
     issues: list[dict[str, Any]] = []
@@ -118,6 +168,8 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
                 derived.append(candidate)
             if conflict:
                 issues.append(conflict)
+        if isinstance(row, BalanceSheet):
+            _balance_checks(row, derived, issues)
         absent = {key for key, value in row.model_dump().items() if value is None}
         missing.update(absent)
         if core := absent.intersection(_CORE[type(row)]):

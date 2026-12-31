@@ -790,6 +790,7 @@ class TestGetFinancialsBalanceAndCash:
                             "value": 29_965_000_000,
                         },
                         {"concept": "us-gaap:LongTermDebt", "value": 95_281_000_000},
+                        {"concept": "us-gaap_ShortTermBorrowings", "value": 0},
                     ],
                     "ic": [],
                     "cf": [],
@@ -806,6 +807,9 @@ class TestGetFinancialsBalanceAndCash:
         assert len(results) == 1
         assert isinstance(results[0], BalanceSheet)
         assert results[0].total_assets == 352_755_000_000
+        assert results[0].total_debt is None
+        assert results[0].long_term_debt == 95_281_000_000
+        assert results[0].short_term_borrowings == 0
 
     def test_returns_cashflow(self, provider: FinnhubProvider) -> None:
         from onefinance.core.models import CashFlow

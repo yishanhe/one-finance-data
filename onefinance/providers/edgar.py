@@ -48,6 +48,7 @@ from onefinance.core.models import (
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
+from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
@@ -91,15 +92,7 @@ _BALANCE_TAGS: dict[str, list[str]] = {
         "StockholdersEquity",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
     ],
-    "cash_and_equivalents": [
-        "CashAndCashEquivalentsAtCarryingValue",
-        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-    ],
-    "total_debt": [
-        "LongTermDebt",
-        "LongTermDebtNoncurrent",
-        "DebtLongtermAndShorttermCombinedAmount",
-    ],
+    **CAPITAL_TAGS,
 }
 _CASHFLOW_TAGS: dict[str, list[str]] = {
     "operating_cash_flow": [
@@ -354,8 +347,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         total_assets=val("total_assets"),
                         total_liabilities=val("total_liabilities"),
                         total_equity=val("total_equity"),
-                        cash_and_equivalents=val("cash_and_equivalents"),
-                        total_debt=val("total_debt"),
+                        **{field: val(field) for field in CAPITAL_TAGS},
                         currency="USD",
                         source=_SOURCE,
                         fetched_at=now,

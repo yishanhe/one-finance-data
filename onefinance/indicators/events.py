@@ -210,3 +210,58 @@ def earnings_evidence(
             sessions_since=gap["sessions_since"],
         )
     return result
+
+
+def earnings_context(
+    bars: list[PriceBar],
+    reaction: date,
+    width: int,
+    minimum: int,
+    max_depth: float,
+    pivot_basis: str,
+) -> dict[str, Any]:
+    """Use only information visible at each of three completed closes."""
+    from datetime import timedelta
+
+    from onefinance.indicators.patterns import vcp
+
+    i = next((j for j, b in enumerate(bars) if b.date == reaction), None)
+    if not i:
+        return dict(state="insufficient_data")
+    prior = bars[i - 1].close
+    opening = bars[i].open
+    fill = next(
+        (
+            b.date
+            for b in bars[i:]
+            if (opening > prior and b.low <= prior) or (opening < prior and b.high >= prior)
+        ),
+        None,
+    )
+
+    def snapshot(index: int) -> dict[str, Any]:
+        day = bars[index].date
+        window = [b for b in bars[: index + 1] if b.date >= day - timedelta(days=400)]
+        setup = (
+            vcp(window, width, minimum, max_depth, pivot_basis)
+            if len(window) >= 2 * width + 1
+            else dict(state="insufficient_data")
+        )
+        event = breakout(window)
+        return dict(
+            as_of=day,
+            bars_used=len(window),
+            close=window[-1].close,
+            breakout_state=event["state"],
+            breakout_pivot=event.get("pivot_price"),
+            vcp_state=setup["state"],
+            vcp_pivot=setup.get("pivot_price"),
+        )
+
+    return dict(
+        before=snapshot(i - 1),
+        reaction=snapshot(i),
+        latest=snapshot(len(bars) - 1),
+        gap_filled_on=fill,
+        anchored_vwap=anchored_vwap(bars, reaction),
+    )

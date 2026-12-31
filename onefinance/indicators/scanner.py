@@ -28,6 +28,7 @@ from onefinance.indicators.events import (
     EARNINGS,
     RELATIVE,
     anchored_vwap,
+    earnings_context,
     earnings_evidence,
     relative_signal,
 )
@@ -330,9 +331,14 @@ def analyze(
             series_cache[name] = series
         return series
 
+    context_enabled = reaction is not None and "earnings-gap" in selected
+    if context_enabled and reaction is not None:
+        fetch_start = min(
+            fetch_start, last_expected_session(reaction - timedelta(days=1)) - timedelta(days=400)
+        )
     series = fetch(symbol)
     bars = weekly_bars(series.bars, WEEK_COUNT + within - 1) if weekly else series.bars
-    if not weekly and stage is not None and within == 1:
+    if not weekly and (stage is not None or context_enabled) and within == 1:
         bars = [b for b in bars if b.date >= start]
     warnings = []
     if any(not b.volume for b in bars):
@@ -378,7 +384,7 @@ def analyze(
             comparison = bars if ref is series else ref.bars
             if weekly and ref is not series:
                 comparison = weekly_bars(ref.bars, WEEK_COUNT + within - 1)
-            if stage is not None and within == 1 and not weekly:
+            if (stage is not None or context_enabled) and within == 1 and not weekly:
                 comparison = [b for b in comparison if b.date >= start]
             oldest = min(oldest, min(b.fetched_at for b in comparison))
             meta["benchmark"] = dict(symbol=ref.symbol, **ref.metadata)
@@ -663,6 +669,24 @@ def analyze(
                     result["patterns"] = {}
                 elif matched_only:
                     result["patterns"] = {n: result["patterns"][n] for n in joint}
+    if context_enabled and reaction is not None and "earnings-gap" in result["patterns"]:
+        evidence = result["patterns"]["earnings-gap"]
+        cutoff_day = evidence.get("matched_on") or end
+        if evidence["state"] != "insufficient_data":
+            evidence["context"] = earnings_context(
+                [b for b in series.bars if b.date <= cutoff_day],
+                reaction,
+                width,
+                minimum,
+                max_depth,
+                pivot_basis,
+            )
+            params.update(
+                pivot_width=width,
+                min_contractions=minimum,
+                max_final_depth_pct=max_depth,
+                pivot_basis=pivot_basis,
+            )
     if stage is not None:
         params["stage"] = stage
     result.update(

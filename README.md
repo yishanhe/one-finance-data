@@ -1638,3 +1638,18 @@ tickers at each cutoff. momentum_pp is the change in 63-session excess over
 Negative excess with rising/falling momentum is improving/lagging. Zero on
 either axis is neutral. Missing history gives unknown. These are ETF price
 comparisons without dividend reinvestment.
+
+## Earnings reaction context
+
+```bash
+ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 --as-of 2026-11-10
+```
+
+Supply the first trading session reacting to a report. The date here
+illustrates the input format. This price-only scan does not verify a report.
+earnings-gap.context compares the preceding session, reaction and latest
+observed close. Each snapshot uses its own trailing 400 calendar days and
+the configured VCP parameters, with insufficient_data for short histories.
+gap_filled_on is the first touch of the prior close, including the opening
+session. Flat or unfilled gaps give null. anchored_vwap uses daily typical
+price weighted by volume starting on the reaction session.

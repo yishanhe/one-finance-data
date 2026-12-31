@@ -1679,3 +1679,19 @@ def test_excursions_exclude_entry_range_and_censor_incomplete_paths() -> None:
     assert h["failure_rate_pct"] == h["target_hit_rate_pct"] == 100
     assert h["median_return_pct"] == 1
     assert result["event_horizons"]["10"]["mean_mfe_pct"] is None
+
+
+def test_earnings_context_respects_cutoff_and_gap_direction() -> None:
+    from onefinance.indicators.events import earnings_context
+
+    rows = bars([100] * 21 + [105, 104, 99])
+    reaction = rows[21].date
+    early = earnings_context(rows[:-1], reaction, 3, 2, 10, "last")
+    late = earnings_context(rows, reaction, 3, 2, 10, "last")
+    assert early["gap_filled_on"] is None and late["gap_filled_on"] == rows[-1].date
+    assert early["before"] == late["before"] and early["reaction"] == late["reaction"]
+    assert early["reaction"]["breakout_state"] == "broken_out"
+    assert late["latest"]["breakout_state"] == "failed_breakout"
+    assert late["anchored_vwap"]["sessions"] == 3
+    down = bars([100, 90, 101])
+    assert earnings_context(down, down[1].date, 3, 2, 10, "last")["gap_filled_on"] == down[-1].date

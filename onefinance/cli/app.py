@@ -139,6 +139,7 @@ app = typer.Typer(
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
       Use rotation for sector ETF strength and changes in leadership.
+      Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -1975,7 +1976,8 @@ def patterns(
 
     Swing confirmation uses --pivot-width bars on each side. VCP, relative
     strength and PEAD use --benchmark. Use --category earnings with
-    --earnings-session to include the EPS and drift screens.
+    --earnings-session to include the EPS and drift screens. earnings-gap.context
+    compares VCP and breakout states, the gap fill date and anchored VWAP.
 
     Weekly scans count --within and lookbacks in weeks. Use the final trading
     date of a completed week for a dated --anchor. Try

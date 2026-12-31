@@ -96,6 +96,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
+        "ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 "
+        "--as-of 2026-11-10",
         "ofclient patterns NVDA --include breakout --within 60 --target-pct 8",
         "ofclient patterns NVDA --include vcp,tight-closes --require-all",
         "ofclient patterns NVDA AMD --stage 2 --include vcp --matched-only",
@@ -344,6 +346,10 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "earnings_context": dict(
+                field="earnings-gap.context",
+                fields=["before", "reaction", "latest", "gap_filled_on", "anchored_vwap"],
+            ),
             "breakout_quality": dict(
                 field="breakout.quality",
                 prior_bars=20,

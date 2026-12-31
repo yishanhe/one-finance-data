@@ -19,7 +19,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R001 **CLI and MCP parity** (Reuse)
   Share statement checks, missing fields, derived candidates, ratio units and
   basis. Test identical fixtures through both entry points.
-- [ ] R004 **Fallback on empty results** (Reuse)
+- [x] R004 **Fallback on empty results** (Reuse)
   Validate earnings and estimate rows before accepting a provider. Distinguish
   no coverage, unsupported, stale, failed and genuinely empty.
 - [ ] R015 **Debt and cash definitions** (Adapter)

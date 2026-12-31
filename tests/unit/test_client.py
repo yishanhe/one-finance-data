@@ -182,6 +182,7 @@ class _FakeProvider(BaseProvider):
             EarningsRecord(
                 symbol=symbol,
                 period="2024-Q1",
+                eps_actual=0.0,
                 fiscal_date=date(2024, 1, 1),
                 source=self.name,
                 fetched_at=NOW,
@@ -285,6 +286,7 @@ class _FakeProvider(BaseProvider):
         return [
             ForwardEstimates(
                 symbol=symbol,
+                eps_estimate=0.0,
                 period="2024-FY",
                 source=self.name,
                 fetched_at=NOW,
@@ -2463,3 +2465,77 @@ def test_batch_workers_report_cache_activity(tmp_path: Path) -> None:
     finally:
         client.close()
     assert len(activity.metadata["cache_requests"]) == 3
+
+
+@pytest.mark.parametrize("placeholder", [False, True])
+def test_empty_earnings_and_estimates_fallback(tmp_path: Path, placeholder: bool) -> None:
+    class Empty(_FakeProvider):
+        name = "empty"
+
+        def get_earnings(self, symbol: str) -> list[EarningsRecord]:
+            if symbol == "DATES":
+                return [
+                    EarningsRecord(
+                        symbol=symbol,
+                        period="unknown",
+                        report_date=NOW.date(),
+                        source=self.name,
+                        fetched_at=NOW,
+                    )
+                ]
+            return (
+                [
+                    EarningsRecord(
+                        symbol=symbol,
+                        period="FY",
+                        fiscal_date=NOW.date(),
+                        source=self.name,
+                        fetched_at=NOW,
+                    )
+                ]
+                if placeholder
+                else []
+            )
+
+        def get_forward_estimates(self, symbol: str) -> list[ForwardEstimates]:
+            return (
+                [ForwardEstimates(symbol=symbol, period="FY", source=self.name, fetched_at=NOW)]
+                if placeholder
+                else []
+            )
+
+    order = ["empty", "fake"]
+    tier = {"default": order, "fresh": order}
+    good = _FakeProvider()
+    c = OneFinanceClient(
+        providers=[Empty(), good],
+        config=OneFinanceConfig(
+            tiers={"earnings": tier, "forward_estimates": order}, fallback_order=[]
+        ),
+        cache_dir=tmp_path / "cache",
+        audit=False,
+    )
+    try:
+        assert c.get_earnings("TEST", provider="empty") == []
+        assert c.get_forward_estimates("TEST", provider="empty") == []
+        assert c.get_earnings("TEST")[0].eps_actual == 0
+        assert c.get_forward_estimates("TEST")[0].eps_estimate == 0
+        assert c.get_earnings("DATES")[0].report_date == NOW.date()
+        assert c.get_earnings("TEST", provider="empty") == []
+        assert c.get_forward_estimates("TEST", provider="empty") == []
+        assert c.get_earnings("TEST")[0].source == "fake"
+        assert c.get_forward_estimates("TEST")[0].source == "fake"
+        assert good.call_count == {"earnings": 1, "forward_estimates": 1}
+    finally:
+        c.close()
+
+    c = OneFinanceClient(
+        providers=[Empty()], fallback_order=["empty"], cache_dir=tmp_path / "none", audit=False
+    )
+    try:
+        for fetch in (c.get_earnings, c.get_forward_estimates):
+            with pytest.raises(AllProvidersFailedError) as caught:
+                fetch("TEST")
+            assert caught.value.failures[0][1].code == "DATA_NOT_FOUND"
+    finally:
+        c.close()

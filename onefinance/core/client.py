@@ -1000,7 +1000,28 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             fresh=fresh,
-            fetch_fn=lambda p, sym: p.get_earnings(sym),
+            # A forced empty response must never replace routed data or its stale copy.
+            key_params={"provider": provider},
+            fetch_fn=lambda p, sym: _require_rows(
+                [
+                    row
+                    for row in p.get_earnings(sym)
+                    if row.report_date is not None
+                    or any(
+                        value is not None
+                        for value in (
+                            row.eps_actual,
+                            row.eps_estimate,
+                            row.eps_surprise,
+                            row.revenue_actual,
+                            row.revenue_estimate,
+                        )
+                    )
+                ],
+                forced=provider is not None,
+                provider=p,
+                what=f"earnings for {sym}",
+            ),
         )
 
     # -------------------------------------------------------------------
@@ -2537,7 +2558,19 @@ class OneFinanceClient:
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,
-            fetch_fn=lambda p, sym: p.get_forward_estimates(sym),
+            key_params={"provider": provider},
+            fetch_fn=lambda p, sym: _require_rows(
+                [
+                    row
+                    for row in p.get_forward_estimates(sym)
+                    if row.eps_estimate is not None
+                    or row.revenue_estimate is not None
+                    or row.revenue_growth is not None
+                ],
+                forced=provider is not None,
+                provider=p,
+                what=f"estimates for {sym}",
+            ),
         )
 
     # -------------------------------------------------------------------

@@ -1322,6 +1322,13 @@ affected fiscal dates. `missing_fields` also lists unavailable optional items.
 Both expose computed values separately in `metadata.derived_candidates`.
 Rows with no usable core data across the entire response trigger provider fallback.
 
+`earnings` and `estimates` try the next provider on empty or all-null
+answers. Earnings rows with only an announcement date remain useful for
+event checks. Reported zeros count as data. A forced `--provider` can return
+an empty list and uses a separate cache. With automatic routing, inspect
+`metadata.cache_status` for stale results and `error.effective_code` for
+`DATA_NOT_FOUND` when coverage is exhausted.
+
 Ratios use fractions for yields, margins and returns. For example, a Yahoo
 yield of 0.33 percentage points becomes `{"dividend_yield": 0.0033}`. Remove
 any caller-side division by 100 for normalized fields. Yahoo debt/equity

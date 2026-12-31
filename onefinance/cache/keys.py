@@ -46,9 +46,9 @@ def make_key(data_type: str, **params: Any) -> str:
     elif data_type in {"financials", "ratios"}:
         # Includes date-free last-known-good keys (legacy zeros and units).
         normalised["cache_version"] = 3 if data_type == "ratios" else 2
-    elif data_type == "earnings":
-        # Records now carry report_date when the provider publishes it.
-        normalised["cache_version"] = 2
+    elif data_type in {"earnings", "estimates"}:
+        # Old empty answers may mask another provider's data, including stale copies.
+        normalised["cache_version"] = 3
     param_json = json.dumps(normalised, sort_keys=True, separators=(",", ":"))
     param_hash = hashlib.sha256(param_json.encode()).hexdigest()[:16]
     return f"{data_type}:{param_hash}"

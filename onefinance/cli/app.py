@@ -1063,7 +1063,8 @@ def earnings(
     Fetch earnings records (EPS actuals vs estimates). Type C endpoint.
 
     WHEN TO USE
-      Earnings surprise analysis, estimate tracking.
+      Earnings surprise analysis, estimate tracking. Empty results fall through
+      to other providers unless --provider is set.
 
     WHEN NOT TO USE
       For full income statement data use `ofclient financials`.
@@ -1077,7 +1078,9 @@ def earnings(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("earnings", symbol=normalize_symbol(symbol), fresh=fresh)
+        key = make_key(
+            "earnings", symbol=normalize_symbol(symbol), date=date.today(), provider=provider
+        )
         _dry_run_response("earnings", key, client, no_cache=no_cache)
         return
 
@@ -3585,12 +3588,17 @@ def estimates(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch forward-looking analyst estimates."""
+    """Fetch forward-looking analyst estimates.
+
+    Empty results fall through to other providers unless --provider is set.
+    """
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("estimates", symbol=normalize_symbol(symbol))
+        key = make_key(
+            "estimates", symbol=normalize_symbol(symbol), date=date.today(), provider=provider
+        )
         _dry_run_response("estimates", key, client, no_cache=no_cache)
         return
 

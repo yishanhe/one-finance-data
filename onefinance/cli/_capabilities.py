@@ -293,6 +293,18 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if any(arg["name"] == "--summary" for arg in capability["arguments"]):
+        capability["summary"] = dict(
+            metadata="summary",
+            preserves=["errors", "warnings", "metadata"],
+            full_output="omit --summary",
+        )
+        capability["examples"] = [
+            *capability["examples"],
+            capability["examples"][0] + " --summary"
+            if name != "patterns"
+            else "ofclient patterns NVDA --include vcp --summary",
+        ]
     if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:
         capability["universe_metadata"] = ["requested", "covered", "partial", "by_symbol"]
         for arg in capability["arguments"]:

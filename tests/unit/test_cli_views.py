@@ -1,4 +1,5 @@
 import json
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -52,3 +53,47 @@ def test_offline_catalog() -> None:
         for args in [["describe"], ["describe", "bad"], ["list", "SPY"], ["list", "--within", "5"]]:
             assert runner.invoke(app, ["patterns", *args]).exit_code == 1
         factory.assert_not_called()
+
+
+def test_summary_keeps_current_state_and_batch_errors() -> None:
+    data: dict[str, Any] = dict(
+        patterns=dict(
+            vcp=dict(
+                state="contracting",
+                matched_on="2024-01-05",
+                current_state="invalidated",
+                contractions=[{}, {}],
+            )
+        ),
+        warnings=["short history"],
+    )
+    with (
+        patch("onefinance.cli.app._make_client"),
+        patch("onefinance.cli.app.analyze", return_value=(data, dict(data_quality="partial"))),
+    ):
+        response = json.loads(runner.invoke(app, ["patterns", "SPY", "bad!", "--summary"]).stdout)
+    assert response["metadata"]["partial"] and response["metadata"]["summary"]
+    assert response["data"]["errors"]["BAD!"]
+    row = response["data"]["results"]["SPY"]
+    assert row["warnings"] == data["warnings"]
+    assert row["patterns"]["vcp"] == dict(
+        state="contracting",
+        matched_on="2024-01-05",
+        current_state="invalidated",
+        contraction_count=2,
+    )
+    assert "contractions" in data["patterns"]["vcp"]
+
+
+def test_summary_omits_large_arrays() -> None:
+    from onefinance.cli.views import summarize
+
+    result = summarize(
+        "scan",
+        dict(
+            results={"SPY": dict(matched=None, evidence={"vcp": {}})},
+            replay=dict(cohorts=[{}], complete=1),
+        ),
+    )
+    assert result == dict(results={"SPY": {"matched": None}}, replay={"complete": 1})
+    assert summarize("profile", dict(bins=[{}], poc=100)) == {"poc": 100}

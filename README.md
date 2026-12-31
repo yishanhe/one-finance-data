@@ -1700,6 +1700,24 @@ errors return a JSON error with `INVALID_ARGUMENT` and exit code 1 before
 the command runs. Commands offering `--no-cache` also accept `OFCLIENT_NO_CACHE=1`.
 Use `ofclient capabilities` for option names, defaults and constraints.
 
+## Compact results
+
+```bash
+ofclient patterns NVDA --include vcp,breakout --within 20 --summary
+ofclient scan NVDA AMD --stage 2 --summary
+ofclient regime --summary
+```
+
+`--summary` reduces output after analysis. It preserves errors, warnings and
+quality metadata and adds `metadata.summary=true`. It works on patterns, stage,
+scan, structure, ftd, vcp, rank, rotation, breadth, regime, matrix, frames and
+profile. Pattern rows retain state, pivot when available and, on historical
+windows, `matched_on` and `current_state`. VCP shows `contraction_count`.
+Stage and FTD retain only the latest matching transition or event. Replay
+omits cohorts, matrix omits ROC series and profile omits price bins.
+Omit the flag for full evidence and history. Use `--matched-only` separately
+to filter results.
+
 ## Technical screening
 
 Both `scan` and `patterns` accept `--include` and `--patterns` as aliases.

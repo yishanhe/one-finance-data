@@ -66,6 +66,7 @@ exclude = [
     "TODO.md",
     "scripts/",
     "docs/",
+    "assets/",
 ]
 
 [dependency-groups]

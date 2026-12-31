@@ -1,9 +1,18 @@
-# one-finance-data
+<p align="center">
+  <img src="https://raw.githubusercontent.com/yishanhe/one-finance-data/main/assets/icon.png" alt="one-finance-data" width="112" height="112">
+</p>
 
-**A local, zero-cost financial data layer for AI agents and scripts.** One interface over many free data tiers, with caching, automatic fallback, and provenance on every result.
+<h1 align="center">one-finance-data</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/onefinance)](https://pypi.org/project/onefinance/)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
+<p align="center">
+  <strong>A local, zero-cost financial data layer for AI agents and scripts.</strong><br>
+  One interface over many free data tiers, with caching, automatic fallback, and provenance on every result.
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/onefinance/"><img src="https://img.shields.io/pypi/v/onefinance" alt="PyPI"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="Python 3.12+"></a>
+</p>
 
 ## Why onefinance
 

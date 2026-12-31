@@ -359,6 +359,18 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             ),
             table="--format table prints a checklist",
         )
+    if name in {"rank", "breadth", "rotation", "regime", "frames", "ftd", "structure"}:
+        capability["explain"] = dict(
+            flag="--explain",
+            path="data.results[SYMBOL].explanation"
+            if name in {"rank", "rotation"}
+            else "data.explanation",
+            fields=["summary", "checks", "failed", "unknown", "evidence"],
+            check_fields=["name", "passed", "actual", "threshold"],
+            note="passed is true, false or null (not evaluable). Checks use each view's "
+            "own rules; majority bands on breadth/regime are reference thresholds.",
+            table="--format table prints a checklist",
+        )
     if name in {"patterns", "stage"}:
         capability["examples"].append(f"ofclient {name} NVDA --batch --summary")
     if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:

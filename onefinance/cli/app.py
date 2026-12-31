@@ -298,6 +298,8 @@ def _emit(
             ex.add_scan_explanations(envelope["data"], explain_filters or {})
         elif command == "stage":
             ex.add_stage_explanations(envelope["data"])
+        elif command in ("rank", "breadth", "rotation", "regime", "frames", "ftd", "structure"):
+            ex.add_view_explanations(command, envelope["data"])
         else:
             ex.add_explanations(envelope["data"])
         envelope["metadata"]["explain"] = True
@@ -1789,6 +1791,12 @@ def rank(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add weighted-score, percentile and RS-high checks with actual values "
+        "and thresholds. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Use rank for weighted relative strength and 21-session rank changes.
@@ -1812,6 +1820,7 @@ def rank(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 
@@ -1832,6 +1841,12 @@ def breadth(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add majority-above-MA and advance/decline checks with actual values "
+        "and thresholds. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Use breadth for moving averages, weekly stages and breakout participation.
@@ -1854,6 +1869,7 @@ def breadth(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 
@@ -1875,6 +1891,12 @@ def regime(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add FTD, distribution, breadth-majority and leading-sector checks. "
+        "--format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
@@ -1900,6 +1922,7 @@ def regime(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 
@@ -1967,6 +1990,12 @@ def rotation(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add per-sector phase checks (63-session excess return and its change) "
+        "with actual values and thresholds. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Use rotation for sector ETF strength and changes in leadership.
@@ -1992,6 +2021,7 @@ def rotation(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 
@@ -2039,6 +2069,12 @@ def frames(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add per-timeframe trend-up and pattern-alignment checks with actual "
+        "values and thresholds. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Compare trends, breakouts and VCP across completed days, weeks and months.
@@ -2056,6 +2092,7 @@ def frames(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 
@@ -2070,6 +2107,12 @@ def structure(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add trend-template, pocket-volume, RS-high and up/down-volume checks. "
+        "--format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps.
@@ -2089,7 +2132,9 @@ def structure(
         benchmark=benchmark,
         width=pivot_width,
     )
-    _emit(make_envelope("structure", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("structure", data, meta), fmt, summary=summary, fields=fields, explain=explain
+    )
 
 
 @app.command()
@@ -2106,6 +2151,12 @@ def ftd(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add FTD confirmation, rally-window and distribution checks with actual "
+        "values and thresholds. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Follow-through and distribution days for one index or ETF.
@@ -2127,7 +2178,7 @@ def ftd(
         first=first_day,
         last=last_day,
     )
-    _emit(make_envelope("ftd", data, meta), fmt, summary=summary, fields=fields)
+    _emit(make_envelope("ftd", data, meta), fmt, summary=summary, fields=fields, explain=explain)
 
 
 @app.command()

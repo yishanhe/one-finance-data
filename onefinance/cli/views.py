@@ -66,6 +66,8 @@ def summarize(command: str, data: Row) -> Row:
         data,
         "symbol as_of bars_used warnings benchmark errors ranked ranked_21_ago counts universe",
     )
+    if "explanation" in data:
+        out["explanation"] = data["explanation"]
     if "results" in data:
         out["results"] = {key: _ticker(command, row) for key, row in data["results"].items()}
         if "replay" in data:

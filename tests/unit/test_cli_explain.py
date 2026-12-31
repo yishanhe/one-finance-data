@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any
 
 from onefinance.cli.explain import add_explanations, explain_pattern, render_text
 from onefinance.core.models import PriceBar
@@ -289,6 +290,166 @@ def test_nr7_and_inside_day_checks() -> None:
         assert exp["matched"] is True and exp["failed"] == [], name
     failed = explain_pattern("nr7", dict(state="no_pattern", daily_range=5.0, previous_min=3.0), {})
     assert failed["failed"] == ["Narrowest range of 7"]
+
+
+def test_rank_and_rotation_explanations() -> None:
+    from onefinance.cli.explain import add_view_explanations
+
+    rank_data: dict[str, Any] = dict(
+        benchmark="SPY",
+        ranked=2,
+        results=dict(
+            AAA=dict(score_pp=-1.5, percentile=0.0, rs_high_252=False, rank=2, rank_change_21=-1),
+            BBB=dict(score_pp=3.0, percentile=100.0, rs_high_252=True, rank=1, rank_change_21=1),
+        ),
+    )
+    add_view_explanations("rank", rank_data)
+    aaa = rank_data["results"]["AAA"]["explanation"]
+    assert aaa["summary"].startswith("Rank 2 of 2")
+    assert aaa["failed"] == [
+        "Weighted score positive",
+        "Above median percentile",
+        "RS ratio new 252 high",
+    ]
+    assert rank_data["results"]["BBB"]["explanation"]["failed"] == []
+
+    rotation_data: dict[str, Any] = dict(
+        benchmark="SPY",
+        results=dict(
+            XLK=dict(
+                phase="weakening",
+                excess_return_pp={"63": -2.0},
+                momentum_pp=-0.5,
+                rank=3,
+                rank_change={"5": 0, "21": 1},
+            )
+        ),
+    )
+    add_view_explanations("rotation", rotation_data)
+    exp = rotation_data["results"]["XLK"]["explanation"]
+    assert exp["summary"].startswith("Weakening vs SPY")
+    assert exp["failed"] == ["Outperforming benchmark (63d)", "Strength improving vs 21d ago"]
+
+
+def _breadth_payload(
+    ma50_pct: float, ma200_pct: float, advances: int, declines: int
+) -> dict[str, Any]:
+    return dict(
+        current=dict(
+            covered=10,
+            advances=advances,
+            declines=declines,
+            unchanged=1,
+            unknown_stage=0,
+            participation=dict(
+                above_ma50=dict(count=1, eligible=10, pct=ma50_pct),
+                above_ma200=dict(count=1, eligible=10, pct=ma200_pct),
+            ),
+        ),
+        previous={},
+        changes_pp={"5": {"above_ma50": 2.0}, "20": {"above_ma50": -1.0}},
+    )
+
+
+def test_breadth_and_regime_explanations() -> None:
+    from onefinance.cli.explain import explain_breadth, explain_regime
+
+    exp = explain_breadth(_breadth_payload(40.0, 60.0, 3, 5))
+    assert exp["failed"] == ["Majority above MA50", "Advances exceed declines"]
+    assert "40.0% above MA50" in exp["summary"]
+
+    regime_data = dict(
+        universe=["XLK", "XLF"],
+        ftd=dict(
+            state="confirmed",
+            rally_day=5,
+            rally_start=None,
+            rally_low=100.0,
+            events=[dict(date="2026-12-01", gain_pct=1.5, volume_ratio=1.2, rally_day=5)],
+            distribution_pressure=dict(d5_count=0, d15_count=0, d25_count=0),
+            stalling_candidates_25=[],
+            params={},
+        ),
+        breadth=_breadth_payload(70.0, 80.0, 8, 2),
+        rotation=dict(
+            results=dict(
+                XLK=dict(phase="leading"),
+                XLF=dict(phase="improving"),
+            )
+        ),
+    )
+    regime_exp = explain_regime(regime_data)
+    assert "FTD state confirmed" in regime_exp["summary"]
+    assert regime_exp["failed"] == []
+    names = {c["name"] for c in regime_exp["checks"]}
+    assert "Leading sectors outnumber lagging" in names and "FTD confirmed" in names
+
+
+def test_frames_ftd_and_structure_explanations() -> None:
+    from onefinance.cli.explain import explain_frames, explain_ftd, explain_structure, render_other
+    from onefinance.cli.views import summarize
+
+    frame = dict(
+        trend="up",
+        ma20=100.0,
+        prior_ma20=98.0,
+        bars=30,
+        breakout=dict(state="broken_out"),
+        vcp=dict(state="contracting"),
+    )
+    mixed = {**frame, "trend": "mixed", "vcp": dict(state="no_pattern")}
+    frames_data = dict(
+        symbol="AAA",
+        frames=dict(daily=frame, weekly=frame, monthly=mixed),
+        trend_alignment="mixed",
+        aligned_patterns=["breakout"],
+    )
+    exp = explain_frames(frames_data)
+    assert exp["failed"] == ["Monthly trend up", "Vcp aligned"]
+    assert "Trend alignment: mixed" in exp["summary"]
+
+    ftd_data = dict(
+        symbol="SPY",
+        state="confirmed",
+        rally_day=5,
+        rally_start="2026-11-24",
+        rally_low=100.0,
+        events=[dict(date="2026-12-01", gain_pct=1.5, volume_ratio=1.2, rally_day=5)],
+        distribution_pressure=dict(d5_count=1, d15_count=2, d25_count=3),
+        stalling_candidates_25=[dict(date="2026-12-02")],
+        params=dict(gain_pct=1.25, first_day=4, last_day=10),
+    )
+    ftd_exp = explain_ftd(ftd_data)
+    assert ftd_exp["failed"] == ["Active distribution days (25 sessions)"]
+    assert "Confirmed follow-through day" in ftd_exp["summary"]
+    ftd_data["explanation"] = ftd_exp
+    assert summarize("ftd", ftd_data)["explanation"] is ftd_exp
+    text = render_other("ftd", ftd_data)
+    assert text.startswith("SPY — Confirmed follow-through day")
+    assert "✓ FTD confirmed" in text
+
+    structure_data = dict(
+        trend=dict(
+            close=110.0,
+            ma50=100.0,
+            ma150=99.0,
+            ma200=98.0,
+            ma200_change_20_pct=1.0,
+            high_252=120.0,
+            low_252=80.0,
+            from_high_pct=-8.3,
+            from_low_pct=37.5,
+        ),
+        pocket_pivot_volume=dict(passed=True, prior_10_max_down_volume=1000),
+        relative_strength=dict(new_252_high=False, ratio=1.2345),
+        up_down_volume_50=1.4,
+        adr20_pct=3.0,
+        atr14_pct=2.0,
+        volume_5_to_prior_50=0.8,
+    )
+    structure_exp = explain_structure(structure_data)
+    assert structure_exp["summary"] == "Trend template 6/6 passed"
+    assert structure_exp["failed"] == ["RS ratio new 252 high"]
 
 
 def test_found_cup_reports_passing_checks() -> None:

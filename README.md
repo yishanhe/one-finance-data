@@ -1769,9 +1769,20 @@ ticker was filtered out. On `stage`, `explanation.checks` evaluates the stage 2,
 stage 4 and stage 1/3 candidate rules for the latest week and whether the
 candidate has held for the confirmation weeks, so a pending change is visible.
 
+`--explain` also works on `rank`, `breadth`, `rotation`, `regime`, `frames`, `ftd`
+and `structure`, adding an `explanation` with a `summary`, per-rule `checks`
+(`passed`, `actual`, `threshold`), `failed`/`unknown` lists and `evidence` —
+per symbol on `rank` and `rotation`, once per view on the others. On `rotation`
+the checks are the phase rules (63-session excess return positive, and improving
+versus 21 sessions ago); on `regime` they combine the FTD, distribution-day,
+breadth-majority and leading-sector checks; on `structure` they are the six trend
+template checks plus pocket-pivot volume and the 252-session RS high.
+
 ```bash
 ofclient scan NVDA AMD --stage 2 --rs-min 80 --explain --format table
 ofclient stage NVDA --explain --format table
+ofclient regime --explain --format table
+ofclient rank NVDA AMD MU --explain --fields 'results.*.explanation.summary'
 ```
 
 `--summary` reduces output after analysis. It preserves errors, warnings and

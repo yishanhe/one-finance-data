@@ -827,6 +827,374 @@ def add_stage_explanations(data: Row) -> Row:
     return data
 
 
+def _view_explanation(summary: str, checks: list[Row], evidence: Row) -> Row:
+    return dict(
+        summary=summary,
+        checks=checks,
+        failed=[c["name"] for c in checks if c["passed"] is False],
+        unknown=[c["name"] for c in checks if c["passed"] is None],
+        supporting_checks=[],
+        evidence={k: v for k, v in evidence.items() if v is not None},
+    )
+
+
+def explain_rank_row(row: Row, data: Row) -> Row:
+    score, percentile = row.get("score_pp"), row.get("percentile")
+    checks = [
+        _check(
+            "Weighted score positive",
+            None if score is None else score > 0,
+            f"{score:+.1f}pp" if score is not None else None,
+            "> 0pp weighted excess vs benchmark",
+        ),
+        _check(
+            "Above median percentile",
+            None if percentile is None else percentile >= 50,
+            _pct(percentile),
+            ">= 50th percentile of this list",
+        ),
+        _check(
+            "RS ratio new 252 high",
+            row.get("rs_high_252"),
+            "at 252 high"
+            if row.get("rs_high_252")
+            else "below 252 high"
+            if row.get("rs_high_252") is False
+            else None,
+            "close/benchmark ratio at its 252-session high",
+        ),
+    ]
+    rank, ranked = row.get("rank"), data.get("ranked")
+    summary = (
+        f"Rank {rank} of {ranked} by weighted RS score"
+        if rank
+        else "Not ranked (insufficient history)"
+    )
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            benchmark=data.get("benchmark"),
+            score_pp=score,
+            excess_return_pp=row.get("excess_return_pp"),
+            rank_change_21=row.get("rank_change_21"),
+        ),
+    )
+
+
+def _majority_checks(current: Row) -> list[Row]:
+    checks = []
+    for key, label in (("above_ma50", "MA50"), ("above_ma200", "MA200")):
+        pct = ((current.get("participation") or {}).get(key) or {}).get("pct")
+        checks.append(
+            _check(
+                f"Majority above {label}",
+                None if pct is None else pct >= 50,
+                _pct(pct),
+                ">= 50% of eligible symbols",
+            )
+        )
+    return checks
+
+
+def explain_breadth(data: Row) -> Row:
+    current = data["current"]
+    checks = _majority_checks(current)
+    advances, declines = current.get("advances"), current.get("declines")
+    checks.append(
+        _check(
+            "Advances exceed declines",
+            None if advances is None or declines is None else advances > declines,
+            f"{advances} advances vs {declines} declines"
+            if advances is not None and declines is not None
+            else None,
+            "advances > declines on the latest session",
+        )
+    )
+    ma50 = ((current.get("participation") or {}).get("above_ma50") or {}).get("pct")
+    ma200 = ((current.get("participation") or {}).get("above_ma200") or {}).get("pct")
+    summary = (
+        f"{_pct(ma50) or 'n/a'} above MA50 and {_pct(ma200) or 'n/a'} above MA200 "
+        f"across {current.get('covered')} symbols"
+    )
+    changes = data.get("changes_pp") or {}
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            advances=advances,
+            declines=declines,
+            unchanged=current.get("unchanged"),
+            unknown_stage=current.get("unknown_stage"),
+            above_ma50_change_5d_pp=(changes.get("5") or {}).get("above_ma50"),
+            above_ma50_change_20d_pp=(changes.get("20") or {}).get("above_ma50"),
+        ),
+    )
+
+
+def explain_rotation_row(row: Row, data: Row) -> Row:
+    excess = (row.get("excess_return_pp") or {}).get("63")
+    momentum = row.get("momentum_pp")
+    checks = [
+        _check(
+            "Outperforming benchmark (63d)",
+            None if excess is None else excess > 0,
+            _pct(excess),
+            "> 0% excess return over 63 sessions",
+        ),
+        _check(
+            "Strength improving vs 21d ago",
+            None if momentum is None else momentum > 0,
+            f"{momentum:+.1f}pp" if momentum is not None else None,
+            "> 0pp change in 63d excess return",
+        ),
+    ]
+    summary = (
+        f"{str(row.get('phase')).replace('_', ' ').title()} vs {data.get('benchmark', 'benchmark')}"
+        f" — rank {row.get('rank')} by 63-session excess return"
+    )
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            excess_63d_pp=excess,
+            momentum_pp=momentum,
+            rank_change=row.get("rank_change"),
+        ),
+    )
+
+
+def explain_ftd(data: Row) -> Row:
+    params = data.get("params") or {}
+    gain = params.get("gain_pct", 1.25)
+    first, last = params.get("first_day", 4), params.get("last_day", 10)
+    events = data.get("events") or []
+    latest = events[-1] if events and isinstance(events[-1], dict) else None
+    confirmed = data.get("state") == "confirmed"
+    if confirmed and latest:
+        actual = (
+            f"{latest.get('date')}: {latest.get('gain_pct', 0):+.2f}% on "
+            f"{latest.get('volume_ratio', 0):.2f}x volume, rally day {latest.get('rally_day')}"
+        )
+    else:
+        actual = f"state {data.get('state')}"
+    rally_day = data.get("rally_day")
+    pressure = data.get("distribution_pressure") or {}
+    dist25 = pressure.get("d25_count")
+    checks = [
+        _check(
+            "FTD confirmed",
+            confirmed,
+            actual,
+            f">= {gain:g}% gain on >1x volume, rally day {first}-{last}",
+        ),
+        _check(
+            "Rally day in window",
+            None if rally_day is None else first <= rally_day <= last,
+            rally_day,
+            f"rally day {first}-{last}",
+        ),
+        _check(
+            "Active distribution days (25 sessions)",
+            None if dist25 is None else dist25 == 0,
+            dist25,
+            "0 active distribution days",
+        ),
+    ]
+    if confirmed and latest:
+        summary = f"Confirmed follow-through day on {latest.get('date')}"
+    elif data.get("rally_start") is not None:
+        summary = (
+            f"No confirmed FTD (state {data.get('state')}); "
+            f"rally attempt from {data.get('rally_start')}, day {rally_day}"
+        )
+    else:
+        summary = f"No confirmed FTD (state {data.get('state')})"
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            rally_start=data.get("rally_start"),
+            rally_low=data.get("rally_low"),
+            distribution_5d=pressure.get("d5_count"),
+            distribution_15d=pressure.get("d15_count"),
+            distribution_25d=dist25,
+            stalling_candidates=len(data.get("stalling_candidates_25") or []),
+        ),
+    )
+
+
+def explain_regime(data: Row) -> Row:
+    ftd_exp = explain_ftd(data["ftd"])
+    checks = [*ftd_exp["checks"], *_majority_checks(data["breadth"]["current"])]
+    rotation = (data.get("rotation") or {}).get("results") or {}
+    phases = [r.get("phase") for r in rotation.values()]
+    leading = sum(p in ("leading", "improving") for p in phases)
+    lagging = sum(p in ("weakening", "lagging") for p in phases)
+    checks.append(
+        _check(
+            "Leading sectors outnumber lagging",
+            leading > lagging,
+            f"{leading} leading/improving vs {lagging} weakening/lagging of {len(phases)}",
+            "leading side larger than lagging side",
+        )
+    )
+    current = data["breadth"]["current"]
+    ma50 = ((current.get("participation") or {}).get("above_ma50") or {}).get("pct")
+    summary = (
+        f"FTD state {data['ftd'].get('state')}; {_pct(ma50) or 'n/a'} above MA50; "
+        f"{leading} of {len(phases)} sectors leading or improving"
+    )
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            universe_size=len(data.get("universe") or []),
+            advances=current.get("advances"),
+            declines=current.get("declines"),
+        ),
+    )
+
+
+def explain_frames(data: Row) -> Row:
+    checks = []
+    for key in ("daily", "weekly", "monthly"):
+        frame = (data.get("frames") or {}).get(key) or {}
+        trend = frame.get("trend")
+        ma20, prior = frame.get("ma20"), frame.get("prior_ma20")
+        checks.append(
+            _check(
+                f"{key.title()} trend up",
+                None if trend in (None, "unknown") else trend == "up",
+                f"trend {trend}, MA20 {ma20:.2f} vs prior {prior:.2f}"
+                if ma20 is not None and prior is not None
+                else f"trend {trend} ({frame.get('bars')} bars)",
+                "close > MA20 > prior MA20",
+            )
+        )
+    aligned = data.get("aligned_patterns") or []
+    for pattern in ("breakout", "vcp"):
+        states = {
+            key: ((data.get("frames") or {}).get(key) or {}).get(pattern, {}).get("state")
+            for key in ("daily", "weekly", "monthly")
+        }
+        checks.append(
+            _check(
+                f"{pattern.title()} aligned",
+                pattern in aligned,
+                ", ".join(f"{k} {v}" for k, v in states.items()),
+                "active in all three frames",
+            )
+        )
+    summary = f"Trend alignment: {data.get('trend_alignment')}"
+    if aligned:
+        summary += f"; aligned patterns: {', '.join(aligned)}"
+    evidence = {
+        key: (data.get("frames") or {}).get(key, {}).get("trend")
+        for key in ("daily", "weekly", "monthly")
+    }
+    return _view_explanation(summary, checks, evidence)
+
+
+def explain_structure(data: Row) -> Row:
+    trend = data.get("trend") or {}
+
+    def cmp_check(name: str, left: float | None, right: float | None, threshold: str) -> Row:
+        return _check(
+            name,
+            None if left is None or right is None else left > right,
+            f"{left:.2f} vs {right:.2f}" if left is not None and right is not None else None,
+            threshold,
+        )
+
+    close = trend.get("close")
+    slope = trend.get("ma200_change_20_pct")
+    high252, low252 = trend.get("high_252"), trend.get("low_252")
+    checks = [
+        cmp_check("Close above MA50", close, trend.get("ma50"), "close > MA50"),
+        cmp_check("MA50 above MA150", trend.get("ma50"), trend.get("ma150"), "MA50 > MA150"),
+        cmp_check("MA150 above MA200", trend.get("ma150"), trend.get("ma200"), "MA150 > MA200"),
+        _check(
+            "MA200 rising (20 bars)",
+            None if slope is None else slope > 0,
+            _pct(slope),
+            "MA200 higher than 20 bars ago",
+        ),
+        _check(
+            "Within 25% of 52-week high",
+            None if close is None or not high252 else close >= high252 * 0.75,
+            _pct(trend.get("from_high_pct")),
+            "close >= 75% of 252-session high",
+        ),
+        _check(
+            "At least 30% above 52-week low",
+            None if close is None or not low252 else close >= low252 * 1.3,
+            _pct(trend.get("from_low_pct")),
+            "close >= 130% of 252-session low",
+        ),
+    ]
+    passed_count = sum(c["passed"] is True for c in checks)
+    pocket = data.get("pocket_pivot_volume") or {}
+    pocket_max = pocket.get("prior_10_max_down_volume")
+    checks.append(
+        _check(
+            "Pocket pivot volume",
+            pocket.get("passed"),
+            f"max down-bar volume {pocket_max}" if pocket_max is not None else None,
+            "up close on volume above prior down-bar maximum",
+        )
+    )
+    rs = data.get("relative_strength") or {}
+    ratio = rs.get("ratio")
+    checks.append(
+        _check(
+            "RS ratio new 252 high",
+            rs.get("new_252_high"),
+            f"ratio {ratio:.4f}" if ratio is not None else None,
+            "close/benchmark ratio at its 252-session high",
+        )
+    )
+    up_down = data.get("up_down_volume_50")
+    checks.append(
+        _check(
+            "Up/down volume above 1 (50d)",
+            None if up_down is None else up_down > 1,
+            f"{up_down:.2f}" if up_down is not None else None,
+            "> 1 over 50 sessions",
+        )
+    )
+    summary = f"Trend template {passed_count}/6 passed"
+    return _view_explanation(
+        summary,
+        checks,
+        dict(
+            adr20_pct=data.get("adr20_pct"),
+            atr14_pct=data.get("atr14_pct"),
+            volume_5_to_prior_50=data.get("volume_5_to_prior_50"),
+            up_down_volume_50=up_down,
+        ),
+    )
+
+
+def add_view_explanations(command: str, data: Row) -> Row:
+    """Attach ``explanation`` for rank, breadth, rotation, regime, frames, ftd, structure."""
+    if command in ("rank", "rotation"):
+        explainer = explain_rank_row if command == "rank" else explain_rotation_row
+        for row in (data.get("results") or {}).values():
+            row["explanation"] = explainer(row, data)
+    elif command == "breadth":
+        data["explanation"] = explain_breadth(data)
+    elif command == "regime":
+        data["explanation"] = explain_regime(data)
+    elif command == "frames":
+        data["explanation"] = explain_frames(data)
+    elif command == "ftd":
+        data["explanation"] = explain_ftd(data)
+    elif command == "structure":
+        data["explanation"] = explain_structure(data)
+    return data
+
+
 def _render_checks(lines: list[str], exp: Row) -> None:
     for c in exp["checks"]:
         actual = _show(c["actual"])
@@ -845,7 +1213,11 @@ def _render_checks(lines: list[str], exp: Row) -> None:
 
 
 def render_other(command: str, data: Row) -> str:
-    rows = data["results"].items() if "results" in data else [(data.get("symbol"), data)]
+    rows = (
+        data["results"].items()
+        if "results" in data
+        else [(data.get("symbol") or command.upper(), data)]
+    )
     lines: list[str] = []
     for symbol, row in rows:
         exp = row["explanation"]
@@ -857,10 +1229,12 @@ def render_other(command: str, data: Row) -> str:
                 if exp["matched"] is False
                 else "Unknown"
             )
-        else:
+        elif command == "stage":
             head = f"Stage {exp['stage']} ({exp['phase']})"
-        lines.append(f"{symbol} — {head}")
-        if exp.get("summary"):
+        else:
+            head = exp.get("summary") or ""
+        lines.append(f"{symbol} — {head}" if head else f"{symbol}")
+        if exp.get("summary") and exp["summary"] != head:
             lines.append(f"  {exp['summary']}")
         _render_checks(lines, exp)
         lines.append("")

@@ -11,7 +11,9 @@ from onefinance.cli.catalog import RULES
 
 Row = dict[str, Any]
 
-_MATCHED = {"matched", "contracting", "broken_out", "consolidating", "retested", "confirmed"}
+# Mirrors ``scanner._NON_MATCHES``: every other detector state counts as an
+# active pattern (forming, leading, broken_out, ...).
+_NON_MATCHED = {"no_pattern", "insufficient_data", "invalidated", "mixed", "flat"}
 _TREND_LABELS = {
     "close_above_ma50": "Close above MA50",
     "ma50_above_ma150": "MA50 above MA150",
@@ -28,6 +30,10 @@ def _check(name: str, passed: bool | None, actual: Any, threshold: Any = None) -
 
 def _pct(value: float | None) -> str | None:
     return None if value is None else f"{value:.1f}%"
+
+
+def _change(value: float, base: float) -> float:
+    return (value - base) * 100 / base
 
 
 def _vcp(result: Row, params: Row) -> tuple[list[Row], Row]:
@@ -235,6 +241,151 @@ def _breakout(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, dict(retest=bool(result.get("retest")), bars_observed=q.get("bars_observed"))
 
 
+def _double(result: Row, params: Row, top: bool) -> tuple[list[Row], Row]:
+    level_name = "Peaks within 5%" if top else "Troughs within 5%"
+    middle_name = "No higher high between peaks" if top else "No lower low between troughs"
+    neck_name = "Neckline pullback" if top else "Neckline rebound"
+    if result.get("state") == "insufficient_data":
+        return [], dict(required_bars=result.get("required_bars"))
+    d = result.get("diagnostics")
+    if d is None:  # a pair was found: report its measured values against the rule
+        first = result["first_high" if top else "first_low"]
+        second = result["second_high" if top else "second_low"]
+        diff = abs(_change(second, first))
+        if top:
+            move = -_change(result["pivot_price"], min(first, second))
+        else:
+            move = _change(result["pivot_price"], max(first, second))
+        checks = [
+            _check(level_name, diff <= 5, _pct(diff), "<= 5%"),
+            _check(neck_name, move >= 10, _pct(move), ">= 10%"),
+        ]
+        return checks, dict(
+            first_date=result.get("first_date"),
+            second_date=result.get("second_date"),
+            neckline_date=result.get("neckline_date"),
+            pivot_price=result.get("pivot_price"),
+            confirmed_on=result.get("confirmed_on"),
+        )
+    tested = d.get("candidates_tested", 0)
+    level_passed = tested - d.get("failed_level", 0)
+    middle_passed = level_passed - d.get("failed_middle", 0)
+    best = d.get("best_neckline_pct")
+    checks = [
+        _check(
+            level_name,
+            None if not tested else level_passed > 0,
+            f"closest {_pct(d.get('closest_level_pct'))}" if tested else None,
+            "<= 5%",
+        ),
+        _check(
+            middle_name,
+            None if not level_passed else middle_passed > 0,
+            f"{middle_passed} of {level_passed} pairs held"
+            if level_passed
+            else "not reached (no pair within 5%)"
+            if tested
+            else None,
+            "some pair holds",
+        ),
+        _check(
+            neck_name,
+            None if not middle_passed else best is not None and best >= 10,
+            _pct(best) if middle_passed else "not reached (an earlier rule failed)",
+            ">= 10%",
+        ),
+    ]
+    evidence = {k: v for k, v in d.items() if k not in ("closest_level_pct", "best_neckline_pct")}
+    return checks, evidence
+
+
+def _cup(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return [], dict(required_bars=result.get("required_bars"))
+    d = result.get("diagnostics")
+    if d is None:  # a cup was found: report its measured values against the rule
+        diff = abs(_change(result["pivot_price"], result["left_high"]))
+        depth = result["cup_depth_pct"]
+        limit = min(12, depth / 3)
+        checks = [
+            _check("Rims within 5%", diff <= 5, _pct(diff), "<= 5%"),
+            _check("Cup depth", 12 <= depth <= 35, _pct(depth), "12-35%"),
+            _check(
+                "Handle pullback",
+                0 < result["handle_depth_pct"] <= limit,
+                _pct(result["handle_depth_pct"]),
+                f"0% < pullback <= {_pct(limit)}",
+            ),
+        ]
+        return checks, dict(
+            left_date=result.get("left_date"),
+            bottom_date=result.get("bottom_date"),
+            rim_date=result.get("rim_date"),
+            bottom=result.get("bottom"),
+            pivot_price=result.get("pivot_price"),
+            confirmed_on=result.get("confirmed_on"),
+        )
+    tested = d.get("candidates_tested", 0)
+    level_passed = tested - d.get("failed_level", 0)
+    bowl_passed = level_passed - d.get("failed_bowl", 0)
+    trough_passed = bowl_passed - d.get("failed_trough", 0)
+    checks = [
+        _check(
+            "Rims within 5%",
+            None if not tested else level_passed > 0,
+            f"closest {_pct(d.get('closest_level_pct'))}" if tested else None,
+            "<= 5% over 29+ bars",
+        ),
+        _check(
+            "Cup depth and containment",
+            None if not level_passed else bowl_passed > 0,
+            (
+                f"closest depth {_pct(d.get('closest_depth_pct'))}"
+                + (
+                    f", {d['failed_containment']} cups broke above a rim"
+                    if d.get("failed_containment")
+                    else ""
+                )
+            )
+            if level_passed
+            else "not reached (no pair within 5%)"
+            if tested
+            else None,
+            "12-35%, no higher high",
+        ),
+        _check(
+            "Broad centred trough",
+            None if not bowl_passed else trough_passed > 0,
+            f"{trough_passed} of {bowl_passed} cups"
+            if bowl_passed
+            else "not reached (an earlier rule failed)",
+            "trough spans 5+ bars, centred",
+        ),
+        _check(
+            "Handle pullback",
+            None if not trough_passed else False,
+            f"{_pct(d.get('min_handle_pullback_pct'))} "
+            f"(limit {_pct(d.get('min_handle_limit_pct'))} for that cup)"
+            if trough_passed and d.get("min_handle_pullback_pct") is not None
+            else "not reached (an earlier rule failed)",
+            "0% < pullback <= min(12%, cup depth / 3)",
+        ),
+    ]
+    evidence = {
+        k: v
+        for k, v in d.items()
+        if k
+        not in (
+            "closest_level_pct",
+            "closest_depth_pct",
+            "closest_depth_distance_pct",
+            "min_handle_pullback_pct",
+            "min_handle_limit_pct",
+        )
+    }
+    return checks, evidence
+
+
 _EXPLAINERS = {
     "breakout": _breakout,
     "vcp": _vcp,
@@ -258,6 +409,12 @@ def explain_pattern(name: str, result: Row, params: Row) -> Row:
     if name in ("flat-base", "bull-flag", "bear-flag", "high-tight-flag"):
         checks, evidence = _base(result, params, name)
         coverage = "rules"
+    elif name == "cup-with-handle":
+        checks, evidence = _cup(result, params)
+        coverage = "rules"
+    elif name in ("double-bottom", "double-top"):
+        checks, evidence = _double(result, params, name == "double-top")
+        coverage = "rules"
     elif explainer is not None:
         checks, evidence = explainer(result, params)
         coverage = "rules"
@@ -271,7 +428,7 @@ def explain_pattern(name: str, result: Row, params: Row) -> Row:
     ]
     return dict(
         state=state,
-        matched=None if state in (None, "insufficient_data") else state in _MATCHED,
+        matched=None if state in (None, "insufficient_data") else state not in _NON_MATCHED,
         rule=RULES.get(name),
         coverage=coverage,
         checks=checks,

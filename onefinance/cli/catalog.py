@@ -23,7 +23,8 @@ RULES = {
         "Look for a doubling in 20–40 bars followed by a 5–20 bar flag at most 25% deep."
     ),
     "cup-with-handle": (
-        "Find a recovery toward the prior rim followed by a smaller handle pullback."
+        "Find rims within 5% over 29+ bars, a 12-35% deep bowl with a broad centred "
+        "trough, and a handle pullback of at most a third of the cup depth (12% max)."
     ),
     "triangle": "Check for converging swing highs and lows.",
     "rising-wedge": "Look for rising boundaries that converge as the range narrows.",
@@ -114,8 +115,14 @@ RULES = {
     "power-trend": "Check sustained moving-average alignment and price strength.",
     "ma-cross": "Inspect moving averages for a bullish or bearish crossover.",
     "undercut-rally": "Track a break below a prior low and a possible reclaim.",
-    "double-bottom": "Look for two troughs separated by a rebound and track the neckline.",
-    "double-top": "Look for two peaks separated by a pullback and track the neckline.",
+    "double-bottom": (
+        "Look for two troughs within 5% over 10-65 bars with a rebound of at least "
+        "10% between them, and track the neckline."
+    ),
+    "double-top": (
+        "Look for two peaks within 5% over 10-65 bars with a pullback of at least "
+        "10% between them, and track the neckline."
+    ),
     "spring": "Look for a brief drop through range support followed by a recovery.",
     "upthrust": "Look for a brief push above range resistance followed by rejection.",
     "bull-trap": "Check for a failed upside range break.",

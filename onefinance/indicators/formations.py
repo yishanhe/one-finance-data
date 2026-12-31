@@ -139,6 +139,11 @@ def double_bottom(bars: list[PriceBar], width: int, *, top: bool = False) -> dic
         return dict(state="insufficient_data", required_bars=required)
     kind = "high" if top else "low"
     points = [p for p in pivots(bars, width) if p.kind == kind]
+    tally: dict[str, Any] = dict(candidates_tested=0, failed_level=0, failed_middle=0)
+
+    def fail(gate: str) -> None:
+        tally[gate] = tally.get(gate, 0) + 1
+
     for second in reversed(points):
         if len(bars) - 1 - second.index - width > 20:
             break
@@ -146,15 +151,27 @@ def double_bottom(bars: list[PriceBar], width: int, *, top: bool = False) -> dic
             gap = second.index - first.index
             if gap > 65:
                 break
-            if gap < 10 or abs(change(second.price, first.price)) > 5:
+            if gap < 10:
+                continue
+            tally["candidates_tested"] += 1
+            level_diff = abs(change(second.price, first.price))
+            if tally.get("closest_level_pct") is None or level_diff < tally["closest_level_pct"]:
+                tally["closest_level_pct"] = level_diff
+            if level_diff > 5:
+                fail("failed_level")
                 continue
             middle = bars[first.index + 1 : second.index]
             if top:
                 ceiling = max(first.price, second.price)
                 if max(b.high for b in middle) > ceiling:
+                    fail("failed_middle")
                     continue
                 trough = min(middle, key=lambda b: b.low)
-                if change(trough.low, min(first.price, second.price)) > -10:
+                move = -change(trough.low, min(first.price, second.price))
+                if tally.get("best_neckline_pct") is None or move > tally["best_neckline_pct"]:
+                    tally["best_neckline_pct"] = move
+                if move < 10:
+                    fail("failed_neckline")
                     continue
                 return dict(
                     **_neckline(bars, second.index + width, trough.low, ceiling, top=True),
@@ -165,9 +182,14 @@ def double_bottom(bars: list[PriceBar], width: int, *, top: bool = False) -> dic
                     neckline_date=trough.date,
                 )
             if min(b.low for b in middle) < min(first.price, second.price):
+                fail("failed_middle")
                 continue
             neck = max(middle, key=lambda b: b.high)
-            if change(neck.high, max(first.price, second.price)) < 10:
+            move = change(neck.high, max(first.price, second.price))
+            if tally.get("best_neckline_pct") is None or move > tally["best_neckline_pct"]:
+                tally["best_neckline_pct"] = move
+            if move < 10:
+                fail("failed_neckline")
                 continue
             return dict(
                 **_neckline(bars, second.index + width, neck.high, min(first.price, second.price)),
@@ -177,7 +199,7 @@ def double_bottom(bars: list[PriceBar], width: int, *, top: bool = False) -> dic
                 second_date=second.date,
                 neckline_date=neck.date,
             )
-    return dict(state="no_pattern")
+    return dict(state="no_pattern", diagnostics=tally)
 
 
 def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
@@ -186,6 +208,13 @@ def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
     if len(bars) < required:
         return dict(state="insufficient_data", required_bars=required)
     highs = [p for p in pivots(bars, width) if p.kind == "high"]
+    tally: dict[str, Any] = dict(
+        candidates_tested=0, failed_level=0, failed_bowl=0, failed_trough=0
+    )
+
+    def fail(gate: str) -> None:
+        tally[gate] = tally.get(gate, 0) + 1
+
     for rim in reversed(highs):
         age = len(bars) - 1 - rim.index
         if age > max(5, width) + 20:
@@ -194,12 +223,30 @@ def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
             continue
         for left in reversed(highs):
             span = rim.index - left.index
-            if span < 29 or abs(change(rim.price, left.price)) > 5:
+            if span < 29:
+                continue
+            tally["candidates_tested"] += 1
+            level_diff = abs(change(rim.price, left.price))
+            if tally.get("closest_level_pct") is None or level_diff < tally["closest_level_pct"]:
+                tally["closest_level_pct"] = level_diff
+            if level_diff > 5:
+                fail("failed_level")
                 continue
             bowl = bars[left.index : rim.index + 1]
             bottom = min(bowl, key=lambda b: b.low)
             depth = -change(bottom.low, left.price)
-            if not 12 <= depth <= 35 or max(b.high for b in bowl) > max(left.price, rim.price):
+            distance = 0.0 if 12 <= depth <= 35 else min(abs(depth - 12), abs(depth - 35))
+            if (
+                tally.get("closest_depth_distance_pct") is None
+                or distance < (tally["closest_depth_distance_pct"])
+            ):
+                tally["closest_depth_distance_pct"] = distance
+                tally["closest_depth_pct"] = depth
+            contained = max(b.high for b in bowl) <= max(left.price, rim.price)
+            if not contained:
+                fail("failed_containment")
+            if not 12 <= depth <= 35 or not contained:
+                fail("failed_bowl")
                 continue
             trough = [
                 i
@@ -207,14 +254,21 @@ def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
                 if b.low <= bottom.low + (left.price - bottom.low) * 0.2
             ]
             if trough[-1] - trough[0] < 5 or not 0.25 <= bowl.index(bottom) / span <= 0.75:
+                fail("failed_trough")
                 continue
             confirmed = rim.index + max(width, 5)
             handle = bars[rim.index + 1 : confirmed + 1]
             floor = min(b.low for b in handle)
             pullback = -change(floor, rim.price)
-            if not 0 < pullback <= min(12, depth / 3) or any(
-                b.close > rim.price for b in handle[:-1]
+            limit = min(12, depth / 3)
+            if (
+                tally.get("min_handle_pullback_pct") is None
+                or pullback < (tally["min_handle_pullback_pct"])
             ):
+                tally["min_handle_pullback_pct"] = pullback
+                tally["min_handle_limit_pct"] = limit
+            if not 0 < pullback <= limit or any(b.close > rim.price for b in handle[:-1]):
+                fail("failed_handle")
                 continue
             return dict(
                 **_neckline(bars, confirmed, rim.price, floor),
@@ -226,7 +280,7 @@ def cup_handle(bars: list[PriceBar], width: int) -> dict[str, Any]:
                 cup_depth_pct=depth,
                 handle_depth_pct=pullback,
             )
-    return dict(state="no_pattern")
+    return dict(state="no_pattern", diagnostics=tally)
 
 
 def earnings_gap(bars: list[PriceBar], session: date) -> dict[str, Any]:

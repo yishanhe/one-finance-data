@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from onefinance.cli.explain import add_explanations, explain_pattern, render_text
 from onefinance.core.models import PriceBar
 
@@ -112,7 +114,7 @@ def test_stage_explanation_shows_pending_transition() -> None:
     assert "pending" not in exp["summary"] and "still declining" in exp["summary"]
 
 
-def _bars(closes: list[float]) -> list[PriceBar]:
+def _bars(closes: Sequence[float], spread: float = 1.0) -> list[PriceBar]:
     from datetime import UTC, date, datetime, timedelta
 
     from onefinance.core.models import PriceBar
@@ -123,8 +125,8 @@ def _bars(closes: list[float]) -> list[PriceBar]:
             symbol="T",
             date=start + timedelta(days=i),
             open=c,
-            high=c + 1,
-            low=c - 1,
+            high=c + spread,
+            low=c - spread,
             close=c,
             adj_close=c,
             volume=1000,
@@ -159,3 +161,57 @@ def test_breakout_reports_distance_to_prior_high() -> None:
     result = breakout(_bars([100.0] * 25))
     exp = explain_pattern("breakout", result, {})
     assert exp["failed"] == ["Close above prior 20-bar high"]
+
+
+def test_double_bottom_near_miss_reports_rebound_diagnostics() -> None:
+    from onefinance.indicators.formations import double_bottom
+
+    closes = [95, 90, 94, *[92] * 8, 90, 92, 94]
+    result = double_bottom(_bars(closes, spread=0.1), 1)
+    assert result["state"] == "no_pattern" and result["diagnostics"]["failed_neckline"] == 1
+    exp = explain_pattern("double-bottom", result, {})
+    assert exp["coverage"] == "rules" and exp["failed"] == ["Neckline rebound"]
+    checks = {c["name"]: c for c in exp["checks"]}
+    assert checks["Neckline rebound"]["actual"] == "4.7%"
+    assert checks["Troughs within 5%"]["passed"] is True
+
+
+def test_forming_double_bottom_counts_as_matched() -> None:
+    from onefinance.indicators.formations import double_bottom
+
+    closes = [95, 90, 93, 96, 99, 102, 100, 98, 96, 94, 92, 89, 92]
+    result = double_bottom(_bars(closes, spread=0.1), 1)
+    exp = explain_pattern("double-bottom", result, {})
+    assert result["state"] == "forming" and exp["matched"] is True
+    assert exp["failed"] == [] and all(c["passed"] for c in exp["checks"])
+
+
+def _cup_closes(handle: list[float]) -> list[float]:
+    bowl = [100 - i * 2 for i in range(10)] + [80] * 10 + [82 + i * 2 for i in range(10)]
+    return [97, *bowl, 99, *handle]
+
+
+def test_cup_near_miss_reports_handle_diagnostics() -> None:
+    from onefinance.indicators.formations import cup_handle
+
+    result = cup_handle(_bars(_cup_closes([92, 96, 97, 98, 102]), spread=0.1), 1)
+    assert result["state"] == "no_pattern" and result["diagnostics"]["failed_handle"] == 1
+    exp = explain_pattern("cup-with-handle", result, {})
+    assert exp["coverage"] == "rules" and exp["failed"] == ["Handle pullback"]
+    checks = {c["name"]: c for c in exp["checks"]}
+    assert checks["Handle pullback"]["actual"] == "8.2% (limit 6.7% for that cup)"
+    assert checks["Cup depth and containment"]["passed"] is True
+
+
+def test_found_cup_reports_passing_checks() -> None:
+    from onefinance.indicators.formations import cup_handle
+
+    result = cup_handle(_bars(_cup_closes([97, 96, 97, 98]), spread=0.1), 1)
+    exp = explain_pattern("cup-with-handle", result, {})
+    assert result["state"] == "forming" and exp["matched"] is True
+    assert exp["failed"] == []
+    assert {c["name"] for c in exp["checks"]} == {
+        "Rims within 5%",
+        "Cup depth",
+        "Handle pullback",
+    }

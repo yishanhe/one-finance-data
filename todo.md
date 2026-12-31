@@ -5,10 +5,9 @@ Planned work. Remove an item when it ships. `FEEDBACK.md` stays the list of open
 ## Explainability (`--explain`)
 
 Shipped: `patterns` (vcp, tight-closes, three-weeks-tight, breakout, flat-base,
-bull-flag, bear-flag, high-tight-flag), `scan`, `stage`.
+bull-flag, bear-flag, high-tight-flag, cup-with-handle, double-bottom, double-top),
+`scan`, `stage`.
 
-- [ ] `cup-with-handle` and `double-bottom` rule checks. The detectors search nested
-  candidates, so record the step where each candidate is rejected (near-miss diagnostics).
 - [ ] Rule checks for single-step detectors: `rs-lead`, `pocket-pivot`, `ma-reclaim`,
   `ema-pullback`, `ma50-bounce`, `volume-dry-up`, `nr7`, `inside-day`. The other
   ~80 detectors still return `evidence_only`.
@@ -36,5 +35,5 @@ bull-flag, bear-flag, high-tight-flag), `scan`, `stage`.
 
 ## Release
 
-- [ ] Local `main` is 52 commits ahead of `origin`. Nothing is pushed, tagged or published.
+- [ ] Local `main` is ahead of `origin`. Nothing is pushed, tagged or published.
   Decide when to cut a release (only the user starts `/release`).

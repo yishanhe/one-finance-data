@@ -1042,6 +1042,7 @@ class AsyncOneFinanceClient:
         min_interval_ms: int = 0,
         replay: int | None = None,
         holding_days: int | None = None,
+        cost_bps: float = 0,
         max_pe: float | None = None,
         min_roe_pct: float | None = None,
         min_net_margin_pct: float | None = None,
@@ -1057,7 +1058,8 @@ class AsyncOneFinanceClient:
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
         Current ratio filters cannot be replayed.
-        Replay uses nonoverlapping equal-weight close returns.
+        Replay uses nonoverlapping equal-weight close returns. cost_bps charges
+        per-side trading costs on cohort turnover (buys, sells, final liquidation).
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
         """
         return await asyncio.to_thread(
@@ -1077,6 +1079,7 @@ class AsyncOneFinanceClient:
             min_interval_ms=min_interval_ms,
             replay=replay,
             holding_days=holding_days,
+            cost_bps=cost_bps,
             max_pe=max_pe,
             min_roe_pct=min_roe_pct,
             min_net_margin_pct=min_net_margin_pct,

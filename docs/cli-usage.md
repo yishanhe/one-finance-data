@@ -734,10 +734,16 @@ Every --holding-days sessions (default 5), re-evaluate ranks and filters
 using only bars through that close. Equal-weight the selected names at
 the signal close. Empty selections hold cash at zero return. Compound
 complete intervals only. An unfinished interval has null returns.
-The same-close assumption ignores execution delays, dividends and fees.
+The same-close assumption ignores execution delays and dividends. Pass
+`--cost-bps N` (0-1000, default 0) to charge N basis points per side on
+cohort turnover — buys, sells at each rebalance, and the final liquidation —
+for a `net_compounded_return_pct` beside the gross return; each cohort
+reports `traded_pct`, `cost_pct` and `net_return_pct`. Weight drift within a
+held name is not charged.
 Today's fixed universe and missing histories can bias results. Inspect
 errors and cohort unavailable lists. Current earnings filters and --diff
-cannot be combined with replay. get_scan uses replay and holding_days.
+cannot be combined with replay. get_scan uses replay, holding_days and
+cost_bps.
 
 ## Combined technical and fundamental screens
 

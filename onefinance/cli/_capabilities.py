@@ -207,6 +207,7 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
     ("scan", "--holding-days"): {"minimum": 1, "maximum": 252, "requires": ["--replay"]},
+    ("scan", "--cost-bps"): {"minimum": 0, "maximum": 1000, "requires": ["--replay"]},
     ("scan", "--diff"): {"minimum": 1, "maximum": 252},
     ("chart", "--vwap"): {"negative_flag": "--no-vwap"},
     ("chart", "--oi-profile"): {"negative_flag": "--no-oi-profile"},

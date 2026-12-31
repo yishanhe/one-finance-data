@@ -255,6 +255,7 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
 
     from onefinance.cache.manager import _is_trading_day
     from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
 
     rows = [b for b in series(1, 500) if _is_trading_day(b.date)]
     client = Mock()
@@ -271,7 +272,24 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
     assert data["compounded_return_pct"] == pytest.approx(
         100 * (rows[-2].close / rows[-12].close - 1)
     )
+    assert data["cost_bps"] == 0
+    assert data["net_compounded_return_pct"] == pytest.approx(data["compounded_return_pct"])
     assert client.get_price_series.call_count == 1
+
+    gross = data["compounded_return_pct"]
+    netted = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of="2024-01-05", replay=12, holding_days=5, cost_bps=10
+    )["data"]["replay"]
+    assert netted["cost_bps"] == 10
+    first_net, second_net, _ = netted["cohorts"]
+    assert first_net["traded_pct"] == pytest.approx(100)  # initial buy
+    assert first_net["cost_pct"] == pytest.approx(0.1)
+    assert second_net["traded_pct"] == pytest.approx(100)  # final liquidation
+    assert netted["net_compounded_return_pct"] == pytest.approx(
+        100 * ((1 + gross / 100) * 0.999 * 0.999 - 1)
+    )
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(client, ["SPY"], as_of="2024-01-05", cost_bps=10)
 
 
 def test_live_ratio_screen_and_replay_guard() -> None:

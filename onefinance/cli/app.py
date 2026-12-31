@@ -1707,6 +1707,11 @@ def scan(
     holding_days: int | None = typer.Option(
         None, help="Nonoverlapping holding interval in sessions (default 5)."
     ),
+    cost_bps: float = typer.Option(
+        0,
+        help="Trading cost in basis points per side for --replay "
+        "(0-1000, default 0 = gross returns).",
+    ),
     max_pe: float | None = typer.Option(None, help="Maximum positive P/E."),
     min_roe_pct: float | None = typer.Option(None, help="Minimum ROE in percent."),
     min_net_margin_pct: float | None = typer.Option(None, help="Minimum net margin in percent."),
@@ -1744,6 +1749,7 @@ def scan(
         min_interval_ms=min_interval_ms,
         replay=replay,
         holding_days=holding_days,
+        cost_bps=cost_bps,
         max_pe=max_pe,
         min_roe_pct=min_roe_pct,
         min_net_margin_pct=min_net_margin_pct,

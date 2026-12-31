@@ -44,6 +44,7 @@ def screen(
     min_interval_ms: int,
     replay: int | None,
     holding_days: int | None,
+    cost_bps: float,
     max_pe: float | None,
     min_roe_pct: float | None,
     min_net_margin_pct: float | None,
@@ -101,6 +102,10 @@ def screen(
         raise InvalidArgumentError("Use --diff 1–252 without earnings exclusion.")
     if holding_days is not None and replay is None:
         raise InvalidArgumentError("--holding-days requires --replay.")
+    if cost_bps and replay is None:
+        raise InvalidArgumentError("--cost-bps requires --replay.")
+    if not isfinite(cost_bps) or not 0 <= cost_bps <= 1000:
+        raise InvalidArgumentError("Use --cost-bps 0-1000 basis points per side.")
     step = 5 if holding_days is None else holding_days
     if replay is not None and (
         not 2 <= replay <= 252
@@ -260,7 +265,8 @@ def screen(
         from statistics import fmean
 
         cohorts = []
-        growth = base = 1.0
+        growth = base = net_growth = 1.0
+        previous_picks: list[str] = []
         for lag in range(replay - 1, 0, -step):
             snapshot, eligible = evaluate(lag)
             picks = [s for s, r in snapshot.items() if r["matched"]]
@@ -276,6 +282,9 @@ def screen(
                 return_pct=None,
                 benchmark_return_pct=None,
                 excess_pp=None,
+                traded_pct=None,
+                cost_pct=None,
+                net_return_pct=None,
             )
             if lag >= step:
                 exit_bar = ref.bars[-1 - lag + step]
@@ -287,21 +296,41 @@ def screen(
                 benchmark_gain = change(exit_bar.close, entry.close)
                 growth *= 1 + gain / 100
                 base *= 1 + benchmark_gain / 100
+                buys = (
+                    sum(1 / len(picks) for s in picks if s not in previous_picks) if picks else 0.0
+                )
+                sells = (
+                    sum(1 / len(previous_picks) for s in previous_picks if s not in picks)
+                    if previous_picks
+                    else 0.0
+                )
+                if picks and lag - step < step:
+                    sells += 1.0  # liquidate after the last complete cohort
+                traded = buys + sells
+                cost_fraction = traded * cost_bps / 10000
+                net_factor = (1 + gain / 100) * (1 - cost_fraction)
+                net_growth *= net_factor
+                previous_picks = picks
                 cohort.update(
                     end=exit_bar.date,
                     returns_pct=returns,
                     return_pct=gain,
                     benchmark_return_pct=benchmark_gain,
                     excess_pp=gain - benchmark_gain,
+                    traded_pct=traded * 100,
+                    cost_pct=cost_fraction * 100,
+                    net_return_pct=(net_factor - 1) * 100,
                 )
             cohorts.append(cohort)
         complete = sum(c["end"] is not None for c in cohorts)
         data["replay"] = dict(
             sessions=replay,
             holding_days=step,
+            cost_bps=cost_bps,
             cohorts=cohorts,
             complete=complete,
             compounded_return_pct=(growth - 1) * 100 if complete else None,
+            net_compounded_return_pct=(net_growth - 1) * 100 if complete else None,
             benchmark_return_pct=(base - 1) * 100 if complete else None,
             warning="Fixed input membership may introduce survivorship bias.",
         )

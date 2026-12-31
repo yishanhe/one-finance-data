@@ -6,16 +6,26 @@ import json
 from collections.abc import Generator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
+from typer.testing import CliRunner
 
 from onefinance.cache.manager import _is_trading_day
+from onefinance.cli.app import app
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import NotSupportedError
-from onefinance.core.models import CompanyInfo, InstitutionalHolder, PriceBar, Quote
+from onefinance.core.models import (
+    CompanyInfo,
+    FinancialRatios,
+    IncomeStatement,
+    InstitutionalHolder,
+    PriceBar,
+    Quote,
+)
 from onefinance.mcp_server import _keep_nearest, build_server
 from onefinance.providers.base import BaseProvider
 
@@ -350,3 +360,60 @@ async def test_technical_views_share_data(
         with patch("onefinance.cli.app._make_client", return_value=client):
             response = CliRunner().invoke(app, [command, "QQQ", "--as-of", cutoff])
             assert json.loads(response.stdout)["data"] == expected
+
+
+@pytest.mark.asyncio
+async def test_financial_quality_matches_cli() -> None:
+    with patch("onefinance.cli.app._make_client") as factory:
+        client = factory.return_value
+        client.get_financials.return_value = [
+            IncomeStatement(
+                symbol="TEST",
+                period="2025-FY",
+                fiscal_date=date(2025, 12, 31),
+                revenue=120,
+                cost_of_revenue=80,
+                gross_profit=None,
+                operating_income=None,
+                net_income=None,
+                eps_basic=None,
+                eps_diluted=None,
+                currency="USD",
+                source="edgar",
+                fetched_at=NOW,
+            )
+        ]
+        client.get_ratios.return_value = [
+            FinancialRatios(
+                symbol="TEST",
+                period="current",
+                enterprise_value=1100,
+                source_fields={"enterprise_value": "enterpriseValue"},
+                source="finnhub",
+                fetched_at=NOW,
+            )
+        ]
+        server = build_server(client)
+        for command, fields in [
+            (
+                "financials",
+                ("data_quality", "quality_issues", "missing_fields", "derived_candidates"),
+            ),
+            ("ratios", ("requested_period", "metrics")),
+        ]:
+            cli = CliRunner().invoke(app, [command, "TEST", "--period", "quarterly"])
+            assert cli.exit_code == 0, cli.output
+            expected = json.loads(cli.output)
+            result = await server.call_tool(
+                "get_" + command, {"symbol": "TEST", "period": "quarterly"}
+            )
+            assert isinstance(result, CallToolResult)
+            actual = result.structured_content
+            assert actual is not None
+            assert actual["data"] == expected["data"]
+            for field in fields:
+                assert actual["metadata"][field] == expected["metadata"][field]
+            if command == "financials":
+                assert actual["metadata"]["derived_candidates"][0]["value"] == 40
+            else:
+                assert actual["metadata"]["metrics"]["enterprise_value"]["unit"] == "millions"

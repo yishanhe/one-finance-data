@@ -16,7 +16,7 @@ within a priority. Check each item in its implementation commit.
 
 ### P0 · Data integrity and comparable companies
 
-- [ ] R001 **CLI and MCP parity** (Reuse)
+- [x] R001 **CLI and MCP parity** (Reuse)
   Share statement checks, missing fields, derived candidates, ratio units and
   basis. Test identical fixtures through both entry points.
 - [ ] R004 **Fallback on empty results** (Reuse)

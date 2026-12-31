@@ -1316,15 +1316,16 @@ defaults and exclusions.
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes
 `{"eps_basic": null}`. An explicit reported zero stays zero. Guard arithmetic
-against missing inputs. The CLI flags missing core fields or contradictions
+against missing inputs. The CLI and MCP flag missing core fields or contradictions
 with `metadata.data_quality = "partial"`. Inspect `quality_issues` for the
 affected fiscal dates. `missing_fields` also lists unavailable optional items.
+Both expose computed values separately in `metadata.derived_candidates`.
 Rows with no usable core data across the entire response trigger provider fallback.
 
 Ratios use fractions for yields, margins and returns. For example, a Yahoo
 yield of 0.33 percentage points becomes `{"dividend_yield": 0.0033}`. Remove
 any caller-side division by 100 for normalized fields. Yahoo debt/equity
-also uses a multiple, so a raw 79.5 becomes 0.795. See `metadata.metrics`
+also uses a multiple, so a raw 79.5 becomes 0.795. See CLI and MCP `metadata.metrics`
 for units, basis and source fields, and `data[].source_fields` for each
 row's exact mapping. A trailing P/E can include unusual items. An
 `includes_nonrecurring` value of `unknown` means the provider did not establish

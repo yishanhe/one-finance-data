@@ -28,6 +28,7 @@ from onefinance.cli.format import make_envelope, records
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError
 from onefinance.core.models import OptionChain
+from onefinance.core.quality import ratio_metadata, statement_quality
 from onefinance.core.series import PriceSeries
 from onefinance.options.core import chain_quote_summary
 
@@ -63,7 +64,12 @@ def _sources(data: Any) -> list[str]:
     return sorted({str(row["source"]) for row in records(data) if row.get("source")})
 
 
-def _call(command: str, fetch: Callable[[], Any]) -> dict[str, Any]:
+def _call[T](
+    command: str,
+    fetch: Callable[[], T],
+    *,
+    quality: Callable[[T], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Run one client call and wrap it in the CLI envelope with provenance."""
     try:
         with capture_cache_activity() as activity:
@@ -79,6 +85,8 @@ def _call(command: str, fetch: Callable[[], Any]) -> dict[str, Any]:
         "cache_hit": cache["cache_hit"],
         "cache_status": cache["cache_status"],
     }
+    if quality is not None:
+        metadata.update(quality(result))
     return make_envelope(command, data, metadata)
 
 
@@ -198,13 +206,27 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_financials(
         symbol: str, statement: Statement = "income", period: Period = "annual"
     ) -> dict[str, Any]:
-        """Income, balance-sheet, or cash-flow statements, newest first."""
-        return _call("financials", lambda: c().get_financials(symbol, statement, period))
+        """Income, balance-sheet, or cash-flow statements, newest first.
+
+        Check metadata.quality_issues and metadata.derived_candidates.
+        """
+        return _call(
+            "financials",
+            lambda: c().get_financials(symbol, statement, period),
+            quality=statement_quality,
+        )
 
     @tool
     def get_ratios(symbol: str, period: Period = "annual") -> dict[str, Any]:
-        """Valuation, margin, and return ratios (P/E, ROE, margins, ...)."""
-        return _call("ratios", lambda: c().get_ratios(symbol, period))
+        """Valuation, margin, and return ratios (P/E, ROE, margins, ...).
+
+        Check metadata.metrics for units and basis.
+        """
+        return _call(
+            "ratios",
+            lambda: c().get_ratios(symbol, period),
+            quality=lambda rows: {"requested_period": period, **ratio_metadata(rows)},
+        )
 
     @tool
     def get_earnings(symbol: str) -> dict[str, Any]:

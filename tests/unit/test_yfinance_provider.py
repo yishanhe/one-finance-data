@@ -1099,6 +1099,17 @@ class TestGetFinancials:
                     "Operating Cash Flow": 29587e6,
                     "Capital Expenditure": -2456e6,
                     "Free Cash Flow": 27131e6,
+                    "Net Business Purchase And Sale": -2,
+                    "Purchase Of Business": -3,
+                    "Sale Of Business": 1,
+                    "Issuance Of Debt": 0,
+                    "Repayment Of Debt": -10,
+                    "Net Short Term Debt Issuance": -2,
+                    "Net Long Term Debt Issuance": -10,
+                    "Stock Based Compensation": 4,
+                    "Change In Working Capital": -15,
+                    "Common Stock Payments": -9,
+                    "Common Stock Issuance": 2,
                     "Common Stock Dividend Paid": -3900e6,
                 }
             },
@@ -1111,6 +1122,11 @@ class TestGetFinancials:
         assert isinstance(cf, CashFlow)
         assert cf.period == "2024-Q2"
         assert cf.free_cash_flow == 27131e6
+        assert (cf.acquisitions_net, cf.business_purchases, cf.business_disposals) == (-2, -3, 1)
+        assert (cf.debt_issued, cf.debt_repaid, cf.net_debt_issuance) == (0, -10, None)
+        assert (cf.net_short_term_debt_issuance, cf.net_long_term_debt_issuance) == (-2, -10)
+        assert cf.stock_based_compensation == 4 and cf.change_in_working_capital == -15
+        assert cf.common_stock_repurchased == -9 and cf.common_stock_issued == 2
 
     def test_unknown_statement_raises(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()

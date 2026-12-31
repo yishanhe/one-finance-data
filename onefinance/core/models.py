@@ -207,6 +207,18 @@ class CashFlow(FinanceModel):
     investing_cash_flow: float | None = None
     financing_cash_flow: float | None = None
     fx_effect_on_cash: float | None = None
+    # Signed cash movements. Net and gross lines may overlap.
+    acquisitions_net: float | None = None
+    business_purchases: float | None = None
+    business_disposals: float | None = None
+    investment_purchases: float | None = None
+    investment_sales_and_maturities: float | None = None
+    debt_issued: float | None = None
+    debt_repaid: float | None = None
+    net_debt_issuance: float | None = None
+    net_short_term_debt_issuance: float | None = None
+    net_long_term_debt_issuance: float | None = None
+    common_stock_issued: float | None = None
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 

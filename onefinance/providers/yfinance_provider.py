@@ -1538,6 +1538,24 @@ class YFinanceProvider(BaseProvider):
                             investing_cash_flow=_df_get(df, "Investing Cash Flow", col),
                             financing_cash_flow=_df_get(df, "Financing Cash Flow", col),
                             fx_effect_on_cash=_df_get(df, "Effect Of Exchange Rate Changes", col),
+                            acquisitions_net=_df_get(df, "Net Business Purchase And Sale", col),
+                            business_purchases=_df_get(df, "Purchase Of Business", col),
+                            business_disposals=_df_get(df, "Sale Of Business", col),
+                            investment_purchases=_df_get(df, "Purchase Of Investment", col),
+                            investment_sales_and_maturities=_df_get(df, "Sale Of Investment", col),
+                            debt_issued=_df_get(df, "Issuance Of Debt", col),
+                            debt_repaid=_df_get(df, "Repayment Of Debt", col),
+                            net_short_term_debt_issuance=_df_get(
+                                df, "Net Short Term Debt Issuance", col
+                            ),
+                            net_long_term_debt_issuance=_df_get(
+                                df, "Net Long Term Debt Issuance", col
+                            ),
+                            net_debt_issuance=_df_get(df, "Net Issuance Payments Of Debt", col),
+                            common_stock_issued=_df_get(df, "Common Stock Issuance", col),
+                            common_stock_repurchased=_df_get(df, "Common Stock Payments", col),
+                            change_in_working_capital=_df_get(df, "Change In Working Capital", col),
+                            stock_based_compensation=_df_get(df, "Stock Based Compensation", col),
                             dividends_paid=_df_get(df, "Common Stock Dividend Paid", col),
                             currency=currency,
                             source=_SOURCE,

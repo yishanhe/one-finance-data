@@ -320,6 +320,7 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 ofclient financials AAPL --statement income --period annual
 ofclient financials AAPL --statement balance --limit 1
 ofclient financials AAPL --provider edgar --citations --limit 1
+ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
@@ -1337,6 +1338,19 @@ when reported. Other providers retain their own reported totals.
 The CLI and MCP expose complete component sums in `metadata.derived_candidates`
 when a total is unavailable. Discrepancies above 0.5% of the larger absolute
 amount appear in `metadata.quality_issues`. Reported amounts remain unchanged.
+
+**Cash-flow detail.** Yahoo and FMP preserve signed cash movements for
+acquisitions, investments, debt and common shares. Compare `acquisitions_net`
+with the purchase and disposal breakdown, and `net_debt_issuance` with
+`debt_issued` and `debt_repaid`. Avoid summing a net line with its components.
+Gross debt flows can cover long-term instruments alone. Check
+`net_short_term_debt_issuance` and `net_long_term_debt_issuance` before
+reconciling them to the total. FMP reports net debt issuance and acquisitions
+without the gross breakdown.
+Its `dividends_paid` uses `netDividendsPaid` when available. Yahoo supplies
+common dividends. Both expose working-capital changes, stock compensation
+and repurchases where available. Other providers can have narrower coverage
+and different outflow signs.
 
 **Accounting checks.** CLI and MCP `financials` flag discrepancies in
 `metadata.quality_issues` with `reported`, `expected`, signed `difference`

@@ -46,8 +46,8 @@ def make_key(data_type: str, **params: Any) -> str:
     elif data_type == "ratios":
         normalised["cache_version"] = 3
     elif data_type == "financials":
-        # Include consolidated equity and cash reconciliation inputs.
-        normalised["cache_version"] = 5
+        # Include cash-flow detail and current dividend fields.
+        normalised["cache_version"] = 6
     elif data_type in {"earnings", "estimates"}:
         # Older rows have incompatible period semantics.
         normalised["cache_version"] = 4

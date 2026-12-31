@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -289,6 +289,28 @@ class TestGetFinancials:
         assert len(stmts) == 1
         assert isinstance(stmts[0], CashFlow)
         assert stmts[0].free_cash_flow == 108295000000
+        assert stmts[0].dividends_paid == -15892000000
+
+    def test_stable_cash_movements(self, provider: FMPProvider) -> None:
+        row = provider._normalise_cashflow(
+            {
+                "date": "2026-09-26",
+                "netDividendsPaid": 0,
+                "dividendsPaid": -4,
+                "acquisitionsNet": -2,
+                "purchasesOfInvestments": -10,
+                "salesMaturitiesOfInvestments": 4,
+                "netDebtIssuance": -3,
+                "commonStockIssuance": 15,
+            },
+            "TEST",
+            datetime.now(UTC),
+        )
+        assert row.dividends_paid == 0
+        assert row.acquisitions_net == -2 and row.business_purchases is None
+        assert row.investment_purchases == -10 and row.investment_sales_and_maturities == 4
+        assert row.net_debt_issuance == -3 and row.debt_repaid is None
+        assert row.common_stock_issued == 15
 
     def test_unknown_statement_raises(self, provider: FMPProvider) -> None:
         with pytest.raises(ProviderError):

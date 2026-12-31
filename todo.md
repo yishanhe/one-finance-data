@@ -105,11 +105,11 @@ within a priority. Check each item in its implementation commit.
 - [ ] R018 **Balance sheet depth** (Adapter)
   Add receivables, payables, PP&E, intangibles, deferred revenue, tax balances,
   retained earnings, preferred equity and noncontrolling interests.
-- [ ] R019 **Cash-flow depth** (Adapter)
+- [x] R019 **Cash-flow depth** (Adapter)
   Add acquisitions, disposals, investments, debt issuance and repayment, share
   issuance, FX effects and cash reconciliation. Broaden existing D&A, SBC and
   working-capital coverage.
-  - [ ] Map FMP stable netDividendsPaid and keep dividendsPaid as a fallback.
+  - [x] Map FMP stable netDividendsPaid and keep dividendsPaid as a fallback.
 - [ ] R020 **Dilution and share bridge** (Adapter)
   Separate period-end, basic and diluted weighted shares. Trace buybacks,
   issuance, options, awards and splits. Flag potential EPS numerator

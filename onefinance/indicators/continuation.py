@@ -92,6 +92,7 @@ def _pullback(name: str, bars: list[PriceBar], closes: list[float]) -> dict[str,
                 return dict(state="insufficient_data", reason="missing_volume")
         return _signal(
             ratio is not None and ratio < 1,
+            date=last.date,
             volume_to_breakout=ratio,
             pivot_price=setup.get("pivot_price"),
             breakout=setup.get("breakout"),
@@ -146,7 +147,14 @@ def _pullback(name: str, bars: list[PriceBar], closes: list[float]) -> dict[str,
             if not closes[-1 - ago] > ema21[-1 - ago] > prior_ma > _mean(closes, 50, ago + 5):
                 break
             streak += 1
-        return _signal(streak > 0, sessions=streak, ema21=ema21[-1], ma50=ma50, ma50_rising=rising)
+        return _signal(
+            streak > 0,
+            sessions=streak,
+            close=last.close,
+            ema21=ema21[-1],
+            ma50=ma50,
+            ma50_rising=rising,
+        )
     levels = {
         "ema21": ema21[-2:],
         "ma50": [_mean(closes, 50, 1), ma50],

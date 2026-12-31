@@ -7,6 +7,7 @@ Each check holds ``passed`` as true, false or null (not evaluable).
 
 from typing import Any
 
+from onefinance.cli._explain_patterns import EXTRA_EXPLAINERS
 from onefinance.cli.catalog import RULES
 
 Row = dict[str, Any]
@@ -601,6 +602,7 @@ _EXPLAINERS = {
     "ema-pullback": _ema_pullback,
     "ma50-bounce": _ma50_bounce,
     "volume-dry-up": _volume_dry_up,
+    **EXTRA_EXPLAINERS,
 }
 _SKIP = {"state", "current_state", "trend", "trend_checks", "contractions", "explanation"}
 

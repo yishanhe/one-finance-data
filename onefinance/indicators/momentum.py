@@ -155,6 +155,8 @@ def _volume_move(bars: list[PriceBar], name: str) -> dict[str, Any]:
             and location >= 75
             and volume >= 1.5,
             gap_pct=gap,
+            open=last.open,
+            close=last.close,
             **evidence,
         )
     high = max(b.high for b in prior)

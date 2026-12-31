@@ -66,15 +66,25 @@ def _stacked(bars: list[PriceBar]) -> dict[str, Any]:
 
 def _gap(bars: list[PriceBar]) -> dict[str, Any]:
     unknown = False
+    bars_checked = 0
+    max_gap_pct: float | None = None
+    gaps_over_5pct = 0
+    max_gap_volume_ratio: float | None = None
     for i in range(len(bars) - 1, max(19, len(bars) - 22), -1):
         b = bars[i]
         gap = change(b.open, bars[i - 1].close)
+        bars_checked += 1
+        if max_gap_pct is None or gap > max_gap_pct:
+            max_gap_pct = gap
         if gap < 5:
             continue
+        gaps_over_5pct += 1
         ratio = volume_ratio([b], bars[i - 20 : i])
         if ratio is None:
             unknown = True
             continue
+        if max_gap_volume_ratio is None or ratio > max_gap_volume_ratio:
+            max_gap_volume_ratio = ratio
         if ratio >= 1.5:
             if unknown:
                 break
@@ -87,13 +97,30 @@ def _gap(bars: list[PriceBar]) -> dict[str, Any]:
                 low=b.low,
                 undercut_on=lost,
             )
-    return dict(state="insufficient_data", reason="missing_volume") if unknown else _signal(False)
+    if unknown:
+        return dict(state="insufficient_data", reason="missing_volume")
+    return _signal(
+        False,
+        diagnostics=dict(
+            bars_checked=bars_checked,
+            max_gap_pct=max_gap_pct,
+            gaps_over_5pct=gaps_over_5pct,
+            max_gap_volume_ratio=max_gap_volume_ratio,
+        ),
+    )
 
 
 def _failure(bars: list[PriceBar]) -> dict[str, Any]:
     event = breakout(bars)
     if event["state"] != "failed_breakout" or event["failure"]["date"] != bars[-1].date:
-        return _signal(False)
+        return _signal(
+            False,
+            diagnostics=dict(
+                breakout_state=event["state"],
+                failure_date=(event.get("failure") or {}).get("date"),
+                date=bars[-1].date,
+            ),
+        )
     i = next(j for j, b in enumerate(bars) if b.date == event["breakout"]["date"])
     if i < 50:
         return dict(state="insufficient_data", required_bars=50 + len(bars) - i)
@@ -171,15 +198,20 @@ def _scan(bars: list[PriceBar], name: str, width: int, weekly: bool) -> dict[str
     if not baseline:
         return dict(state="insufficient_data", reason="zero_range")
     expansion = (last.high - last.low) / baseline
+    prior_5 = change(bars[-6].close, bars[-11].close)
+    prior_high = max(b.high for b in prior)
     return _signal(
         rise >= 25
         and recent >= 10
-        and recent > change(bars[-6].close, bars[-11].close)
+        and recent > prior_5
         and ratio >= 2
         and expansion >= 2
-        and last.high > max(b.high for b in prior),
+        and last.high > prior_high,
         gain_20_pct=rise,
         gain_5_pct=recent,
+        prior_5_pct=prior_5,
+        high=last.high,
+        prior_20_high=prior_high,
         range_ratio=expansion,
         volume_to_prior_20=ratio,
     )

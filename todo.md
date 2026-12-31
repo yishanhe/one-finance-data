@@ -19,7 +19,7 @@ the same explanations via `explain=True` on the matching `get_*` methods.
 Start with detectors that already return the facts a check needs. Add
 `diagnostics` only when a miss currently drops those facts.
 
-- [ ] Threshold and event detectors whose result already holds the measured
+- [x] Threshold and event detectors whose result already holds the measured
   values: `first-pullback`, `power-trend`, `ma-cross`, `bb-squeeze`,
   `ttm-squeeze`, `atr-contraction`, `volatility-expansion`, `momentum-burst`,
   `52-week-high`, `gap-and-go`, `breakaway-gap`, `volume-climax`,

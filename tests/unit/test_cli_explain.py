@@ -552,3 +552,88 @@ def test_vcp_command_and_client_explain() -> None:
     explained = client.get_vcp("SPY", as_of="2024-01-05", explain=True)
     assert explained["metadata"]["explain"] is True
     assert explained["data"]["explanation"]["coverage"] == "rules"
+
+
+def test_threshold_and_event_detectors_explain() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+    from onefinance.indicators.events import relative_signal
+    from onefinance.indicators.growth import scan_growth
+    from onefinance.indicators.levels import scan_levels
+    from onefinance.indicators.momentum import scan_momentum
+
+    flat = _bars([100.0] * 260, spread=0.5)
+    cont_names = [
+        "first-pullback",
+        "power-trend",
+        "ma-cross",
+        "bb-squeeze",
+        "ttm-squeeze",
+        "atr-contraction",
+        "volatility-expansion",
+    ]
+    cont = scan_continuation(flat, cont_names)
+    for name in cont_names:
+        exp = explain_pattern(name, cont[name], {})
+        assert exp["coverage"] == "rules", name
+        assert exp["checks"], name
+
+    up = _bars([100 + i * 0.5 for i in range(260)], spread=0.5)
+    mom_names = ["momentum-burst", "52-week-high", "gap-and-go", "breakaway-gap"]
+    mom = scan_momentum(up, mom_names)
+    for name in mom_names:
+        exp = explain_pattern(name, mom[name], {})
+        assert exp["coverage"] == "rules", name
+        assert (exp["matched"] is True) == (exp["failed"] == []), (name, exp)
+
+    # Triggered gap-and-go and ma-cross have no failed checks
+    burst = list(flat)
+    burst[-1] = burst[-1].model_copy(
+        update=dict(open=103, low=102.5, high=106, close=105.8, volume=3000)
+    )
+    assert (
+        explain_pattern("gap-and-go", scan_momentum(burst, ["gap-and-go"])["gap-and-go"], {})[
+            "failed"
+        ]
+        == []
+    )
+    cross_rows = _bars([100.0] * 200 + [110.0], spread=0.1)
+    assert (
+        explain_pattern("ma-cross", scan_continuation(cross_rows, ["ma-cross"])["ma-cross"], {})[
+            "failed"
+        ]
+        == []
+    )
+
+    growth_names = [
+        "volume-climax",
+        "distribution-cluster",
+        "climax-top",
+        "buyable-gap-up",
+        "late-stage-failure",
+    ]
+    growth = scan_growth(flat, growth_names, 2)
+    for name in growth_names:
+        exp = explain_pattern(name, growth[name], {})
+        assert exp["coverage"] == "rules", name
+        assert exp["failed"], (name, exp)
+
+    bgu_rows = list(flat)
+    bgu_rows[-1] = bgu_rows[-1].model_copy(
+        update=dict(open=106, low=105.5, high=108, close=107, volume=2500)
+    )
+    bgu = scan_growth(bgu_rows, ["buyable-gap-up"], 2)["buyable-gap-up"]
+    bgu_exp = explain_pattern("buyable-gap-up", bgu, {})
+    assert bgu["state"] == "holding" and bgu_exp["failed"] == []
+
+    for name in ("rs-divergence", "rs-breakdown", "bearish-rs-divergence"):
+        exp = explain_pattern(name, relative_signal(flat, flat, name), {})
+        assert exp["coverage"] == "rules" and exp["failed"], (name, exp)
+
+    hold_ok = scan_levels(_bars([105.0] * 5), ["level-hold"], 1, 100.0)["level-hold"]
+    assert explain_pattern("level-hold", hold_ok, {})["failed"] == []
+    hold_no = scan_levels(_bars([105.0, 105.0]), ["level-hold"], 1, 100.0)["level-hold"]
+    assert explain_pattern("level-hold", hold_no, {})["checks"] == []
+    hold_short = scan_levels(_bars([99.0, 101.0, 101.0]), ["level-hold"], 1, 100.0)["level-hold"]
+    assert explain_pattern("level-hold", hold_short, {})["failed"] == [
+        "Consecutive sessions on same side"
+    ]

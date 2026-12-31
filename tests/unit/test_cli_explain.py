@@ -637,3 +637,53 @@ def test_threshold_and_event_detectors_explain() -> None:
     assert explain_pattern("level-hold", hold_short, {})["failed"] == [
         "Consecutive sessions on same side"
     ]
+
+
+def test_level_detectors_explain() -> None:
+    from onefinance.indicators.levels import scan_levels
+
+    sup_rows = _bars([105, 100, 105, 100, 104, 100.5], spread=0.1)
+    sup_hit = scan_levels(sup_rows, ["support-bounce"], 1, None)["support-bounce"]
+    assert explain_pattern("support-bounce", sup_hit, {})["failed"] == []
+
+    res_rows = _bars([95, 100, 95, 100, 96, 99.5], spread=0.1)
+    res_hit = scan_levels(res_rows, ["resistance-rejection"], 1, None)["resistance-rejection"]
+    assert explain_pattern("resistance-rejection", res_hit, {})["failed"] == []
+
+    flip_rows = _bars([95, 100, 95, 100, 96, 102, 100.5], spread=0.1)
+    flip_hit = scan_levels(flip_rows, ["sr-flip"], 1, None)["sr-flip"]
+    assert explain_pattern("sr-flip", flip_hit, {})["failed"] == []
+    flip_miss = scan_levels(flip_rows, ["sr-flip"], 1, 110.0)["sr-flip"]
+    flip_exp = explain_pattern("sr-flip", flip_miss, {})
+    assert flip_exp["failed"] == ["Retest and hold/reject"]
+    assert flip_exp["unknown"] == ["Prior role-reversal crossover"]
+
+    bd_rows = _bars([100] * 20 + [96, 98, 98, 101], spread=0.1)
+    for i in (21, 22):
+        bd_rows[i] = bd_rows[i].model_copy(update={"high": 100})
+    bd_hit = scan_levels(bd_rows[:21], ["breakdown"], 1, None)["breakdown"]
+    assert explain_pattern("breakdown", bd_hit, {})["failed"] == []
+    bd_inv = scan_levels(bd_rows, ["breakdown"], 1, None)["breakdown"]
+    assert explain_pattern("breakdown", bd_inv, {})["failed"] == ["Breakdown still active"]
+    bd_miss = scan_levels(bd_rows[:21], ["breakdown"], 1, 95.0)["breakdown"]
+    assert explain_pattern("breakdown", bd_miss, {})["failed"] == ["Close below support"]
+    ret_hit = scan_levels(bd_rows[:22], ["breakdown-retest"], 1, None)["breakdown-retest"]
+    assert explain_pattern("breakdown-retest", ret_hit, {})["failed"] == []
+    ret_miss = scan_levels(bd_rows[:23], ["breakdown-retest"], 1, None)["breakdown-retest"]
+    assert explain_pattern("breakdown-retest", ret_miss, {})["failed"] == ["First retest today"]
+
+    gap_rows = _bars([100, 110, 111, 111, 100, 100], spread=0.1)
+    for i in (2, 3):
+        gap_rows[i] = gap_rows[i].model_copy(update={"low": 105})
+    gap_hit = scan_levels(gap_rows[:3], ["gap-fill", "gap-support"], 1, None)
+    assert explain_pattern("gap-fill", gap_hit["gap-fill"], {})["failed"] == []
+    assert explain_pattern("gap-support", gap_hit["gap-support"], {})["failed"] == []
+    gap_miss = scan_levels(gap_rows[:4], ["gap-fill", "gap-support"], 1, None)
+    assert explain_pattern("gap-fill", gap_miss["gap-fill"], {})["failed"] == [
+        "Price enters or fills gap"
+    ]
+    assert explain_pattern("gap-support", gap_miss["gap-support"], {})["failed"] == []
+    no_gap = scan_levels(_bars([100, 101, 102, 103], spread=0.5), ["gap-support"], 1, None)[
+        "gap-support"
+    ]
+    assert explain_pattern("gap-support", no_gap, {})["failed"] == ["Open upward gap exists"]

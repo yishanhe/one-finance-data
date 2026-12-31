@@ -25,7 +25,7 @@ Start with detectors that already return the facts a check needs. Add
   `52-week-high`, `gap-and-go`, `breakaway-gap`, `volume-climax`,
   `distribution-cluster`, `climax-top`, `buyable-gap-up`, `late-stage-failure`,
   `rs-divergence`, `rs-breakdown`, `bearish-rs-divergence`, `level-hold`.
-- [ ] Level detectors: `support-bounce`, `resistance-rejection`, `sr-flip`,
+- [x] Level detectors: `support-bounce`, `resistance-rejection`, `sr-flip`,
   `breakdown`, `breakdown-retest`, `gap-fill`, `gap-support`.
 - [ ] Candlestick detectors: `engulfing`, `hammer`, `shooting-star`,
   `morning-star`, `evening-star`, `outside-reversal`, `key-reversal`,

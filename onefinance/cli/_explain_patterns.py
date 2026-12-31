@@ -419,6 +419,209 @@ def _level_hold(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, dict(level=level)
 
 
+def _horizontal(result: Row, params: Row, name: str) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    flip = name == "sr-flip"
+    if d is not None:
+        checked = d.get("levels_checked", 0)
+        failed_test = d.get("failed_test", 0)
+        tested_ok = checked - failed_test
+        nearest = d.get("nearest_level")
+        dist = d.get("nearest_distance_pct")
+        actual = f"{checked} level(s)"
+        if nearest is not None:
+            actual += f", nearest {nearest:.2f} ({_pct(dist)})"
+        checks = [
+            _check(
+                "Candidate level exists", checked > 0, actual, "confirmed pivot zone or --level"
+            ),
+            _check(
+                "Retest and hold/reject",
+                None if not checked else tested_ok > 0,
+                f"{tested_ok} of {checked} passed" if checked else "not reached",
+                "test within 1% and close back on active side",
+            ),
+        ]
+        if flip:
+            checks.append(
+                _check(
+                    "Prior role-reversal crossover",
+                    None if not tested_ok else False,
+                    f"{d.get('failed_cross', 0)} retest(s) lacked prior cross"
+                    if tested_ok
+                    else "not reached",
+                    "role reversal within 20 bars",
+                )
+            )
+        return checks, {}
+    support = result["state"] == "held_support"
+    lvl, prev, close = result["level"], result["previous_close"], result["close"]
+    if support:
+        checks = [
+            _check(
+                "Prior close on active side",
+                prev > lvl,
+                f"{prev:.2f} vs {lvl:.2f}",
+                "prior close > level",
+            ),
+            _check(
+                "Tested within 1% of level",
+                result["low"] <= lvl * 1.01,
+                f"low {result['low']:.2f} vs {lvl * 1.01:.2f}",
+                "low <= 1.01x level",
+            ),
+            _check(
+                "Closed back on active side",
+                close > lvl,
+                f"{close:.2f} vs {lvl:.2f}",
+                "close > level",
+            ),
+        ]
+    else:
+        checks = [
+            _check(
+                "Prior close on active side",
+                prev < lvl,
+                f"{prev:.2f} vs {lvl:.2f}",
+                "prior close < level",
+            ),
+            _check(
+                "Tested within 1% of level",
+                result["high"] >= lvl * 0.99,
+                f"high {result['high']:.2f} vs {lvl * 0.99:.2f}",
+                "high >= 0.99x level",
+            ),
+            _check(
+                "Closed back on active side",
+                close < lvl,
+                f"{close:.2f} vs {lvl:.2f}",
+                "close < level",
+            ),
+        ]
+    if flip:
+        checks.append(
+            _check(
+                "Prior role-reversal crossover",
+                True,
+                result.get("crossed_on"),
+                "role reversal within 20 bars",
+            )
+        )
+    return checks, dict(level=lvl, touches=result.get("touches"))
+
+
+def _breakdown(result: Row, params: Row, retest: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if retest:
+        if d is not None:
+            active = bool(d.get("active_breakdown"))
+            level = d.get("breakdown_level")
+            if not active:
+                second_actual = "not reached"
+            elif d.get("retest_date"):
+                second_actual = f"already retested on {d['retest_date']}"
+            else:
+                second_actual = f"high {d['high']:.2f} vs level {level:.2f}"
+            checks = [
+                _check(
+                    "Active breakdown",
+                    active,
+                    f"{d.get('breakdown_state')} at {level:.2f}"
+                    if active and level is not None
+                    else "none active",
+                    "prior breakdown within 20 bars",
+                ),
+                _check(
+                    "First retest today",
+                    None if not active else False,
+                    second_actual,
+                    "high >= level on latest bar",
+                ),
+            ]
+            return checks, {}
+        checks = [
+            _check(
+                "Active breakdown",
+                True,
+                f"level {result['level']:.2f} on {result['breakdown_date']}",
+                "prior breakdown within 20 bars",
+            ),
+            _check(
+                "First retest today",
+                True,
+                result.get("retest_date"),
+                "high >= level on latest bar",
+            ),
+        ]
+        return checks, dict(level=result.get("level"))
+    if d is not None:
+        checks = [
+            _check(
+                "Close below support",
+                False,
+                f"{d['close']:.2f} vs {d['support']:.2f} ({d['from_support_pct']:+.1f}%)",
+                "close < support",
+            )
+        ]
+        return checks, dict(support=d.get("support"))
+    checks = [
+        _check(
+            "Close below support",
+            True,
+            f"{result['breakdown_close']:.2f} vs {result['level']:.2f}",
+            "close < support",
+        ),
+        _check(
+            "Breakdown still active",
+            result["state"] != "invalidated",
+            f"recovered {result['recovered_on']}"
+            if result.get("recovered_on")
+            else result["state"],
+            "close stays below support",
+        ),
+    ]
+    return checks, dict(level=result.get("level"), breakdown_date=result.get("breakdown_date"))
+
+
+def _gap_level(result: Row, params: Row, support: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    label = "Open upward gap exists" if support else "Open prior gap exists"
+    action = "Pulled into gap and closed above" if support else "Price enters or fills gap"
+    need_gap = "unfilled prior upward gap" if support else "unfilled prior gap"
+    need_action = "low inside gap and close above top" if support else "price overlaps gap"
+    d = result.get("diagnostics")
+    if d is not None:
+        count = d.get("up_gaps", 0) if support else d.get("open_gaps", 0)
+        nearest = d.get("nearest_gap")
+        gap_desc = (
+            f"nearest {nearest['direction']} {nearest['lower']:.2f}-{nearest['upper']:.2f}"
+            if nearest
+            else "none"
+        )
+        checks = [
+            _check(label, count > 0, f"{count} gap(s); {gap_desc}", need_gap),
+            _check(
+                action,
+                None if not count else False,
+                "not reached"
+                if not count
+                else f"range {d['low']:.2f}-{d['high']:.2f}, close {d['close']:.2f} vs {gap_desc}",
+                need_action,
+            ),
+        ]
+        return checks, {}
+    checks = [
+        _check(label, True, f"{len(result['events'])} matching gap(s)", need_gap),
+        _check(action, True, result["state"], need_action),
+    ]
+    return checks, dict(close=result.get("close"))
+
+
 EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "first-pullback": _first_pullback,
     "power-trend": _power_trend,
@@ -440,4 +643,11 @@ EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "rs-breakdown": _rs_breakdown,
     "bearish-rs-divergence": _bearish_rs_divergence,
     "level-hold": _level_hold,
+    "support-bounce": lambda r, p: _horizontal(r, p, "support-bounce"),
+    "resistance-rejection": lambda r, p: _horizontal(r, p, "resistance-rejection"),
+    "sr-flip": lambda r, p: _horizontal(r, p, "sr-flip"),
+    "breakdown": lambda r, p: _breakdown(r, p, False),
+    "breakdown-retest": lambda r, p: _breakdown(r, p, True),
+    "gap-fill": lambda r, p: _gap_level(r, p, False),
+    "gap-support": lambda r, p: _gap_level(r, p, True),
 }

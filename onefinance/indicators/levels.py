@@ -35,19 +35,32 @@ def _horizontal(bars: list[PriceBar], width: int, level: float | None, name: str
             ]
             if len(touches) >= 2:
                 candidates.append((p.price, p.index + width, p.kind, touches))
+    levels_checked = 0
+    failed_test = 0
+    failed_cross = 0
+    nearest_level: float | None = None
+    nearest_distance_pct: float | None = None
     for price, known, kind, indices in reversed(candidates):
         flip = name == "sr-flip"
         support = (kind == "low") != flip
         if not flip and support != (name == "support-bounce"):
             continue
+        levels_checked += 1
+        dist = abs(change(today.close, price)) if price else None
+        if dist is not None and (nearest_distance_pct is None or dist < nearest_distance_pct):
+            nearest_distance_pct = dist
+            nearest_level = price
         if support:
             if not (prior[-1].close > price and today.low <= price * 1.01 and today.close > price):
+                failed_test += 1
                 continue
         elif not (prior[-1].close < price and today.high >= price * 0.99 and today.close < price):
+            failed_test += 1
             continue
         evidence: Result = dict(
             level=price,
             touches=[bars[j].date for j in indices],
+            previous_close=prior[-1].close,
             close=today.close,
             low=today.low,
             high=today.high,
@@ -63,10 +76,24 @@ def _horizontal(bars: list[PriceBar], width: int, level: float | None, name: str
                 None,
             )
             if cross is None:
+                failed_cross += 1
                 continue
             evidence["crossed_on"] = prior[cross].date
         return dict(state="held_support" if support else "rejected_resistance", **evidence)
-    return dict(state="no_pattern")
+    return dict(
+        state="no_pattern",
+        diagnostics=dict(
+            levels_checked=levels_checked,
+            failed_test=failed_test,
+            failed_cross=failed_cross,
+            nearest_level=nearest_level,
+            nearest_distance_pct=nearest_distance_pct,
+            previous_close=prior[-1].close,
+            close=today.close,
+            low=today.low,
+            high=today.high,
+        ),
+    )
 
 
 def _breakdown(bars: list[PriceBar], level: float | None, retest: bool) -> Result:
@@ -98,7 +125,21 @@ def _breakdown(bars: list[PriceBar], level: float | None, retest: bool) -> Resul
         elif b.high >= event["level"] and event["retest_date"] is None:
             event.update(state="retested", retest_date=b.date)
     if not event or (retest and event["retest_date"] != bars[-1].date):
-        return dict(state="no_pattern")
+        current_support = level if level is not None else min(x.low for x in bars[-21:-1])
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(
+                support=current_support,
+                close=bars[-1].close,
+                from_support_pct=change(bars[-1].close, current_support),
+                high=bars[-1].high,
+                active_breakdown=bool(event),
+                breakdown_state=event.get("state"),
+                breakdown_level=event.get("level"),
+                retest_date=event.get("retest_date"),
+                date=bars[-1].date,
+            ),
+        )
     return event
 
 
@@ -106,8 +147,9 @@ def _gaps(bars: list[PriceBar], support: bool) -> Result:
     if len(bars) < 3:
         return dict(state="insufficient_data", required_bars=3)
     today = bars[-1]
+    gaps = open_gaps(bars[:-1])
     events = []
-    for gap in open_gaps(bars[:-1]):
+    for gap in gaps:
         up = gap["direction"] == "up"
         lo, hi = gap["lower"], gap["upper"]
         if support:
@@ -121,7 +163,24 @@ def _gaps(bars: list[PriceBar], support: bool) -> Result:
             if not any((b.low < hi if up else b.high > lo) for b in intervening):
                 events.append(dict(**gap, state="partial"))
     if not events:
-        return dict(state="no_pattern")
+        relevant = [g for g in gaps if not support or g["direction"] == "up"]
+        nearest = min(
+            relevant,
+            key=lambda g: min(abs(today.close - g["lower"]), abs(today.close - g["upper"])),
+            default=None,
+        )
+        return dict(
+            state="no_pattern",
+            diagnostics=dict(
+                open_gaps=len(gaps),
+                up_gaps=sum(g["direction"] == "up" for g in gaps),
+                close=today.close,
+                low=today.low,
+                high=today.high,
+                previous_close=bars[-2].close,
+                nearest_gap=nearest,
+            ),
+        )
     return dict(state=events[-1]["state"], events=events, close=today.close)
 
 

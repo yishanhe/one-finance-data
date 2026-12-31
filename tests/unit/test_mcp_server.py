@@ -265,3 +265,30 @@ async def test_technical_envelopes(server: MCPServer, command: str) -> None:
         assert (params["first_day"], params["last_day"]) == (5, 9)
     else:
         assert params["pivot_width"] == 4
+
+
+@pytest.mark.asyncio
+async def test_technical_tool_defaults_match_client_and_cli(server: MCPServer) -> None:
+    import inspect
+
+    from onefinance.cli._capabilities import build_capabilities
+    from onefinance.cli.app import app
+
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    for command in build_capabilities(app)["commands"]:
+        if "mcp_tool" not in command:
+            continue
+        params = inspect.signature(getattr(OneFinanceClient, command["python_method"])).parameters
+        schema = tools[command["mcp_tool"]].input_schema
+        properties = schema["properties"]
+        assert set(properties) == set(params) - {"self"}
+        cli = {a["name"].removeprefix("--").replace("-", "_"): a for a in command["arguments"]}
+        for key, param in params.items():
+            if key == "self":
+                continue
+            if param.default == inspect.Parameter.empty:
+                assert key in schema["required"]
+                continue
+            option = "vcp" if key == "with_vcp" else key
+            assert cli[option].get("default") == param.default, (command["name"], key)
+            assert properties[key].get("default") == param.default, (command["name"], key)

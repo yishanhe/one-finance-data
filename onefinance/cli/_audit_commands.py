@@ -19,13 +19,13 @@ from onefinance.cli._audit_views import (
     audit_stats_json,
     audit_stats_summary,
 )
+from onefinance.cli._options import output_option
 from onefinance.cli.format import make_envelope, print_json
 from onefinance.core.errors import FinanceError
 
 Emitter = Callable[[dict[str, Any], str], None]
 ErrorHandler = Callable[[str, FinanceError], None]
 
-_HELP_FORMAT = "Output format: json, table, or csv. Default json (env: OFCLIENT_OUTPUT)."
 _HELP_CONFIG = "Path to a YAML config file (env: OFCLIENT_CONFIG)."
 
 
@@ -43,7 +43,7 @@ def register_audit_commands(
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
         ),
-        fmt: str = typer.Option("json", "--format", "-f", help=_HELP_FORMAT),
+        fmt: str = output_option("-f"),
     ) -> None:
         """Show aggregate API call stats: calls, errors, latency, and cache hit rate."""
         try:
@@ -72,6 +72,8 @@ def register_audit_commands(
                     ),
                     "table",
                 )
+            elif fmt == "csv":
+                emit(make_envelope("audit stats", data, {}), fmt)
             else:
                 print_json(data)
             log.close()
@@ -107,7 +109,7 @@ def register_audit_commands(
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
         ),
-        fmt: str = typer.Option("json", "--format", "-f", help=_HELP_FORMAT),
+        fmt: str = output_option("-f"),
     ) -> None:
         """Show recent audit log entries (newest first)."""
         try:

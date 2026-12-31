@@ -105,9 +105,12 @@ def test_scan_ranks_before_filters_and_shares_history() -> None:
     result = OneFinanceClient.get_scan(
         client, ["A", "B", "A"], as_of="2024-01-05", rs_min=70, matched_only=True
     )
+    assert result["metadata"]["covered"] == 2
+    assert result["metadata"]["by_symbol"]["SPY"]["fetched_at"] == "2025-01-01T00:00:00+00:00"
     assert result["data"]["ranked"] == 2
     assert list(result["data"]["results"]) == ["A"]
     assert client.get_price_series.call_count == 3
+    client.get_scan.side_effect = OneFinanceClient.get_scan.__get__(client)
     with patch("onefinance.cli.app._make_client", return_value=client):
         r = CliRunner().invoke(
             app, ["scan", "A", "--as-of", "2024-01-05", "--patterns", "vcp,flat-base"]

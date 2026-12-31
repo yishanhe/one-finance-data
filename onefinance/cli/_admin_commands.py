@@ -11,6 +11,7 @@ from typing import Any
 import typer
 
 from onefinance.cli._audit_views import cache_provider_rows
+from onefinance.cli._options import output_option
 from onefinance.cli.format import make_envelope, print_json
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.config import default_config_template
@@ -20,7 +21,6 @@ ClientFactory = Callable[[str | None], OneFinanceClient]
 Emitter = Callable[[dict[str, Any], str], None]
 ErrorHandler = Callable[[str, FinanceError], None]
 
-_HELP_FORMAT = "Output format: json, table, or csv. Default json (env: OFCLIENT_OUTPUT)."
 _HELP_CONFIG = "Path to a YAML config file (env: OFCLIENT_CONFIG)."
 
 
@@ -38,11 +38,7 @@ def register_admin_commands(
 
     @app.command()
     def doctor(
-        fmt: str = typer.Option(
-            os.environ.get("OFCLIENT_OUTPUT", "json"),
-            "--format",
-            help=_HELP_FORMAT,
-        ),
+        fmt: str = output_option(),
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"),
             "--config",
@@ -116,6 +112,8 @@ def register_admin_commands(
                 make_envelope("doctor findings", rows, {"rows": len(rows)}),
                 "table",
             )
+        elif fmt == "csv":
+            emit(make_envelope("doctor", report, {}), fmt)
         else:
             print_json(report)
 
@@ -125,12 +123,7 @@ def register_admin_commands(
     @cache_app.command("stats")
     def cache_stats(
         days: int = typer.Option(1, "--days", help="Audit window for provider usage stats."),
-        fmt: str = typer.Option(
-            os.environ.get("OFCLIENT_OUTPUT", "json"),
-            "--format",
-            "-f",
-            help=_HELP_FORMAT,
-        ),
+        fmt: str = output_option("-f"),
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"),
             "--config",
@@ -180,6 +173,8 @@ def register_admin_commands(
                     ),
                     "table",
                 )
+            elif fmt == "csv":
+                emit(make_envelope("cache stats", data, {}), fmt)
             else:
                 print_json(data)
             client.close()
@@ -203,11 +198,7 @@ def register_admin_commands(
 
     @providers_app.command("budget")
     def providers_budget(
-        fmt: str = typer.Option(
-            os.environ.get("OFCLIENT_OUTPUT", "json"),
-            "--format",
-            help=_HELP_FORMAT,
-        ),
+        fmt: str = output_option(),
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"),
             "--config",
@@ -260,11 +251,7 @@ def register_admin_commands(
             "--ping-timeout",
             help="Ping timeout in seconds (informational)",
         ),
-        fmt: str = typer.Option(
-            os.environ.get("OFCLIENT_OUTPUT", "json"),
-            "--format",
-            help=_HELP_FORMAT,
-        ),
+        fmt: str = output_option(),
         config: str | None = typer.Option(
             os.environ.get("OFCLIENT_CONFIG"),
             "--config",

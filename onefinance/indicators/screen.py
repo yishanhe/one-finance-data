@@ -12,7 +12,13 @@ from onefinance.indicators.scanner import _NON_MATCHES, PATTERN_NAMES, analyze
 from onefinance.indicators.stage import weekly_stage
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, trend, volume_ratio
-from onefinance.indicators.universe import Row, load_histories, ranking, read_symbols
+from onefinance.indicators.universe import (
+    Row,
+    load_histories,
+    ranking,
+    read_symbols,
+    universe_metadata,
+)
 from onefinance.indicators.weekly import WEEK_COUNT, weekly_bars
 
 
@@ -309,19 +315,10 @@ def screen(
         data["diff"].update(as_of=ref.bars[-1 - diff].date, sessions=diff, ranked=count)
         if matched_only:
             data["results"] = {s: r for s, r in results.items() if r["matched"]}
-    return dict(
-        data=data,
-        metadata=dict(
-            requested=names,
-            partial=bool(errors or unknown),
-            **(
-                dict(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
-                if active
-                else {}
-            ),
-            by_symbol={s: v.metadata for s, v in series.items()},
-        ),
-    )
+    metadata = universe_metadata(names, series, bool(errors or unknown))
+    if active:
+        metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
+    return dict(data=data, metadata=metadata)
 
 
 def compare(previous: dict[str, Row], current: dict[str, Row], names: list[str]) -> Row:

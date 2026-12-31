@@ -13,6 +13,8 @@ import typer
 from typer._click.core import Command, Parameter
 from typer.core import TyperGroup
 
+from onefinance.cli._options import FORMATS
+
 _FRESHNESS: dict[str, str] = {
     "chart": "B",
     "options-walls": "B",
@@ -181,7 +183,24 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly", "both"]},
     ("patterns", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("vcp", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
-    ("chart", "--as-of"): {"type": "date"},
+    ("watchlist", "action"): {
+        "type": "enum",
+        "allowed": ["list", "create", "show", "add", "remove", "import"],
+    },
+    ("profile", "--window"): {"minimum": 1, "maximum": 1260},
+    ("profile", "--bins"): {"minimum": 2, "maximum": 200},
+    ("profile", "--value-area"): {"exclusive_minimum": 0, "maximum": 100},
+    ("scan", "--stage"): {"allowed": list(range(5))},
+    ("scan", "--rs-min"): {"minimum": 0, "maximum": 100},
+    ("scan", "--min-rvol"): {"minimum": 0},
+    ("scan", "--max-pivot-distance"): {"minimum": 0, "requires": ["--patterns"]},
+    ("scan", "--exclude-earnings-days"): {"minimum": 0},
+    ("scan", "--max-pe"): {"exclusive_minimum": 0},
+    ("scan", "--max-debt-equity"): {"minimum": 0},
+    ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
+    ("scan", "--replay"): {"minimum": 2, "maximum": 252},
+    ("scan", "--holding-days"): {"minimum": 1, "maximum": 252, "requires": ["--replay"]},
+    ("scan", "--diff"): {"minimum": 1, "maximum": 252},
     ("chart", "--vwap"): {"negative_flag": "--no-vwap"},
     ("chart", "--oi-profile"): {"negative_flag": "--no-oi-profile"},
     ("chart", "--lang"): {"type": "enum", "allowed": ["zh", "en"]},
@@ -271,6 +290,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:
+        capability["universe_metadata"] = ["requested", "covered", "partial", "by_symbol"]
         for arg in capability["arguments"]:
             if arg["name"] == "--max-workers":
                 arg.update(minimum=1, maximum=8)
@@ -511,6 +531,10 @@ def _parameter_capability(
     if allowed is not None:
         capability["type"] = "enum"
         capability["allowed"] = allowed
+    if name == "--format":
+        capability.update(type="enum", allowed=list(FORMATS))
+    if name == "--as-of":
+        capability.update(type="date")
     capability.update(_ARGUMENT_OVERLAYS.get((command_name, name), {}))
     return capability
 

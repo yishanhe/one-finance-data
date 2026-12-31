@@ -90,7 +90,7 @@ def read_symbols(symbols: list[str], filename: str | None) -> list[str]:
             raise InvalidArgumentError("Cannot read --symbols-file as UTF-8.") from exc
     names = list(dict.fromkeys(normalize_symbol(s) for s in symbols))
     if not names:
-        raise InvalidArgumentError("Supply symbols or --symbols-file.")
+        raise InvalidArgumentError("Supply tickers, --watchlist or --symbols-file.")
     return names
 
 
@@ -155,7 +155,7 @@ def scan_universe(
     if command in ("rotation", "regime") and not symbols and filename is None:
         symbols = SECTORS
     names = read_symbols(symbols, filename)
-    if benchmark:
+    if benchmark is not None:
         benchmark = normalize_symbol(benchmark)
     histories, errors = load_histories(
         client,
@@ -171,10 +171,6 @@ def scan_universe(
     end = next(iter(histories.values())).end
     rows = {s: histories[s].bars for s in names if s in histories}
     ref = histories[benchmark].bars if benchmark else []
-    meta = {
-        s: dict(v.metadata, fetched_at=min(b.fetched_at for b in v.bars).isoformat())
-        for s, v in histories.items()
-    }
     if command == "matrix" and benchmark:
         data = matrix({**rows, benchmark: ref})
     elif command == "regime":
@@ -188,7 +184,18 @@ def scan_universe(
     data.update(as_of=end, errors=errors)
     if benchmark:
         data["benchmark"] = benchmark
-    return data, dict(by_symbol=meta, requested=names, partial=bool(errors), covered=len(rows))
+    return data, universe_metadata(names, histories, bool(errors))
+
+
+def universe_metadata(names: list[str], histories: dict[str, PriceSeries], partial: bool) -> Row:
+    """Count successful requested tickers before filtering, excluding extra benchmarks."""
+    meta = {
+        s: dict(v.metadata, fetched_at=min(b.fetched_at for b in v.bars).isoformat())
+        for s, v in histories.items()
+    }
+    return dict(
+        by_symbol=meta, requested=names, partial=partial, covered=sum(s in histories for s in names)
+    )
 
 
 def _participation(flags: list[bool]) -> Row:

@@ -1668,6 +1668,23 @@ gap_filled_on is the first touch of the prior close, including the opening
 session. Flat or unfilled gaps give null. anchored_vwap uses daily typical
 price weighted by volume starting on the reaction session.
 
+## Choosing a command
+
+| Goal | Example | Where to look in JSON |
+|---|---|---|
+| Discover tickers with an FMP query | `ofclient screen "marketCapMoreThan=1000000000"` | `data` |
+| Filter a known list | `ofclient scan NVDA AMD --patterns vcp --matched-only` | `data.results` |
+| Inspect the evidence for a setup | `ofclient patterns NVDA --include vcp` | `data.patterns.vcp` |
+| Trace weekly stage changes | `ofclient stage NVDA --history` | `data.history` |
+| Compare a pair of tickers | `ofclient matrix QQQ --benchmark SPY` | `data.pairs.QQQ.SPY` |
+| Check participation across sectors | `ofclient regime` | `data.breadth` |
+
+Use `--format json` to override `OFCLIENT_OUTPUT` in scripts. Commands with
+`--format` accept `json`, `table` or `csv`. Invalid formats and CLI syntax
+errors return a JSON error with `INVALID_ARGUMENT` and exit code 1 before
+the command runs. Commands offering `--no-cache` also accept `OFCLIENT_NO_CACHE=1`.
+Use `ofclient capabilities` for option names, defaults and constraints.
+
 ## Technical screening
 
 ```bash
@@ -1704,7 +1721,7 @@ Named lists can represent sectors or custom universes. Stored in
 Import merges available ETF holdings and skips unsupported symbols.
 Sources can report only top positions. Historical scans use today's saved
 members, which can bias comparisons. Pass --watchlist to rank, breadth,
-rotation, stage, patterns or scan to include the saved tickers.
+rotation, regime, matrix, stage, patterns or scan to include the saved tickers.
 
 ## Compare two screening dates
 
@@ -1725,8 +1742,13 @@ exclusions cannot be replayed. Python, async and MCP use diff.
 ofclient scan NVDA AMD MU --max-workers 2 --min-interval-ms 250 --diff 5
 ```
 
-scan, rank, breadth and rotation request one history per distinct ticker
-including the benchmark. Use 1–8 workers (default 2) and 0–60000 milliseconds
+`scan`, `rank`, `breadth`, `rotation`, `regime` and `matrix` share one history
+per distinct ticker. In `metadata`, `requested` lists the input tickers and
+`covered` counts successful histories before filtering. An extra benchmark
+appears in `by_symbol` with its own `fetched_at` but does not increase `covered`.
+Check `partial` and `data.errors` before interpreting an empty result.
+
+Use 1–8 workers (default 2) and 0–60000 milliseconds
 between history starts (default 0). Use one worker for serial requests.
 These limits apply per invocation to history jobs. Provider fallback, retries
 and earnings requests are separate. Scan API arguments are max_workers and

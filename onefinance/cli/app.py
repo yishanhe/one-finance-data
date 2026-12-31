@@ -11,10 +11,11 @@ import logging
 import os
 import sys
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, Never
 
 import typer
 from typer._click.core import Context
+from typer._click.exceptions import UsageError
 from typer.core import TyperGroup
 
 from onefinance.audit._capture import capture_cache_activity, current_metadata
@@ -23,6 +24,7 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
+from onefinance.cli._options import no_cache_option, output_option
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -99,24 +101,45 @@ _HELP_OPTS = {"help_option_names": ["-h", "--help"]}
 
 # Shared option help strings — every command help must be self-explanatory for
 # agents that only ever see `--help` output.
-_HELP_NO_CACHE = "Bypass cache read and fetch live. The result is still written to cache."
 _HELP_PROVIDER = (
     "Force one provider by name (e.g. yfinance, fmp, finnhub) instead of the tier list."
 )
 _HELP_TTL = "Override the cache TTL (seconds) for this call's result."
-_HELP_FORMAT = "Output format: json, table, or csv. Default json (env: OFCLIENT_OUTPUT)."
 _HELP_CONFIG = "Path to a YAML config file (env: OFCLIENT_CONFIG)."
 _HELP_DRY_RUN = "Do not call providers; report the cache key and whether a fetch would happen."
 
 
 class _EnvelopeGroup(TyperGroup):
-    """Root group: a typed error that escapes a command still becomes an envelope."""
+    """CLI group: a typed error that escapes a command still becomes an envelope."""
+
+    @staticmethod
+    def _usage_error(ctx: Context, exc: UsageError) -> Never:
+        # Parser messages concern local arguments only. Never pass provider exceptions here.
+        path = [ctx.info_name] if ctx.parent is not None and ctx.info_name else []
+        if ctx.invoked_subcommand:
+            path.append(ctx.invoked_subcommand)
+        command = " ".join(path) or "ofclient"
+        help_cmd = " ".join(["ofclient", *path, "--help"])
+        _error_exit(
+            command, InvalidArgumentError(f"{exc.format_message().rstrip('.')}. Try {help_cmd}.")
+        )
+
+    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        try:
+            return super().parse_args(ctx, args)
+        except UsageError as exc:
+            self._usage_error(ctx, exc)
 
     def invoke(self, ctx: Context) -> Any:
         try:
             return super().invoke(ctx)
+        except UsageError as exc:
+            self._usage_error(ctx, exc)
         except FinanceError as exc:
-            _error_exit(ctx.invoked_subcommand or "ofclient", exc)
+            parts = [ctx.invoked_subcommand or "ofclient"]
+            if ctx.parent is not None and ctx.info_name:
+                parts.insert(0, ctx.info_name)
+            _error_exit(" ".join(parts), exc)
 
 
 app = typer.Typer(
@@ -137,6 +160,8 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
+      Use screen to find tickers by FMP query, scan to filter your own list,
+      and patterns to inspect the evidence for individual setups.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
@@ -148,10 +173,10 @@ app = typer.Typer(
       Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
       Use matrix for pairwise close ratios, relative returns and 20-day momentum z-scores.
       Use profile for estimated volume by price, POC, VAH and VAL.
-      Use frames for daily, weekly and monthly trend and pattern alignment.
+      Use frames to compare trends, breakouts and VCP across days, weeks and months.
       Use rotation for sector ETF strength and changes in leadership.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
-      Python and MCP expose get_structure, get_ftd and get_vcp.
+      Python and MCP expose get_structure, get_ftd, get_vcp, get_stage, get_patterns and get_scan.
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -177,7 +202,7 @@ app = typer.Typer(
     ENVIRONMENT
       OFCLIENT_OUTPUT (json|table|csv) · OFCLIENT_CONFIG (config path) ·
       OFCLIENT_NO_CACHE=1 · OFCLIENT_DRY_RUN=1 · OFCLIENT_VERBOSE=1 (logs to
-      stderr; stdout always holds one JSON document) · provider API keys
+      stderr; JSON output stays on stdout) · provider API keys
       (FMP_API_KEY, FINNHUB_API_KEY, ... — see `ofclient providers check`).
     """,
     add_completion=False,
@@ -186,14 +211,21 @@ app = typer.Typer(
     context_settings=_HELP_OPTS,
 )
 
-config_app = typer.Typer(name="config", help="Configuration commands.", context_settings=_HELP_OPTS)
+config_app = typer.Typer(
+    name="config", cls=_EnvelopeGroup, help="Configuration commands.", context_settings=_HELP_OPTS
+)
 cache_app = typer.Typer(
-    name="cache", help="Cache inspection commands.", context_settings=_HELP_OPTS
+    name="cache", cls=_EnvelopeGroup, help="Cache inspection commands.", context_settings=_HELP_OPTS
 )
 providers_app = typer.Typer(
-    name="providers", help="Provider status commands.", context_settings=_HELP_OPTS
+    name="providers",
+    cls=_EnvelopeGroup,
+    help="Provider status commands.",
+    context_settings=_HELP_OPTS,
 )
-audit_app = typer.Typer(name="audit", help="Audit log commands.", context_settings=_HELP_OPTS)
+audit_app = typer.Typer(
+    name="audit", cls=_EnvelopeGroup, help="Audit log commands.", context_settings=_HELP_OPTS
+)
 
 app.add_typer(config_app, name="config")
 app.add_typer(cache_app, name="cache")
@@ -289,7 +321,7 @@ def _exit_code(error: FinanceError) -> int:
     return 2
 
 
-def _error_exit(command: str, error: FinanceError) -> None:
+def _error_exit(command: str, error: FinanceError) -> Never:
     print_json(make_error_envelope(command, error))
     raise typer.Exit(_exit_code(error))
 
@@ -320,7 +352,7 @@ def _dry_run_response(
 ) -> None:
     """Print dry-run envelope and return."""
     cached = None
-    if not no_cache and not _env_bool("OFCLIENT_NO_CACHE"):
+    if not no_cache:
         cached = client.cache.get(cache_key)
         if cached is None and quote_symbol:
             cached = client._compatible_quote(quote_symbol, enrich)
@@ -361,12 +393,10 @@ def price(
         "--cross-check",
         help="Compare each settled close with a second provider (one extra request, cached).",
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     ttl: int | None = typer.Option(None, "--ttl", help=_HELP_TTL),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -401,7 +431,6 @@ def price(
     A multi-symbol CSV has one row per symbol and date; failed symbols go to
     stderr as JSON lines. Series facts are in the JSON metadata.
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     try:
@@ -416,7 +445,7 @@ def price(
             symbol,
             s,
             e,
-            no_cache=effective_no_cache,
+            no_cache=no_cache,
             provider=provider,
             ttl=ttl,
             max_workers=max_workers,
@@ -454,16 +483,14 @@ def price(
 @app.command()
 def quote(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     enrich: bool = typer.Option(
         True,
         "--enrich/--no-enrich",
         help="Fill missing quote fields from a secondary provider (enabled by default).",
     ),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -512,7 +539,7 @@ def quote(
         client = _make_client(config)
         q = client.get_quote(
             symbol,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
             enrich=enrich,
         )
@@ -543,11 +570,9 @@ def quotes(
         "--enrich/--no-enrich",
         help="Enrich each quote using single-symbol routing (extra calls).",
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -586,7 +611,7 @@ def quotes(
         client = _make_client(config)
         results = client.get_quotes(
             symbols,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
             enrich=enrich,
         )
@@ -647,11 +672,9 @@ def financials(
     limit: int | None = typer.Option(
         None, "--limit", "-n", help="Max number of periods to return (most recent first)"
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -705,7 +728,7 @@ def financials(
             symbol,
             statement=statement,
             period=period,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         if limit is not None and limit > 0:
@@ -732,11 +755,9 @@ def financials(
 @app.command()
 def info(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -770,7 +791,7 @@ def info(
         client = _make_client(config)
         result = client.get_info(
             symbol,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         _emit(
@@ -791,11 +812,9 @@ def info(
 @app.command()
 def infos(
     symbols: list[str] = typer.Argument(..., help="List of ticker symbols, e.g. AAPL MSFT"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -823,7 +842,7 @@ def infos(
         client = _make_client(config)
         results = client.get_infos(
             symbols,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
 
@@ -860,11 +879,9 @@ def infos(
 def insiders(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     since: str | None = typer.Option(None, "--since", help="Filter from date YYYY-MM-DD"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -899,7 +916,7 @@ def insiders(
         results = client.get_insider_trades(
             symbol,
             since=since_d,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -919,11 +936,9 @@ def ratios(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     period: str = typer.Option("annual", "--period", help="annual|quarterly"),
     fresh: bool = typer.Option(False, "--fresh", help="Bypass long-TTL cache, fetch latest"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -958,7 +973,7 @@ def ratios(
             symbol,
             period=period,
             fresh=fresh,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -989,11 +1004,9 @@ def ratios(
 def earnings(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     fresh: bool = typer.Option(False, "--fresh", help="Bypass long-TTL cache, fetch latest"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1026,7 +1039,7 @@ def earnings(
         results = client.get_earnings(
             symbol,
             fresh=fresh,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -1052,7 +1065,7 @@ def indicators(
         "--range",
         help="Shorthand range: 1m|3m|6m|1y|2y|5y (default 6m)",
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     ttl: int | None = typer.Option(None, "--ttl", help=_HELP_TTL),
     no_quote: bool = typer.Option(
@@ -1060,9 +1073,7 @@ def indicators(
         "--no-quote",
         help="Skip the live-quote fetch (no *_current fields, no staleness flag)",
     ),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1145,7 +1156,6 @@ def indicators(
       ofclient indicators AAPL --start 2024-01-01 --end 2024-12-31
       ofclient indicators AAPL --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     if not (start or end or range_):
@@ -1163,7 +1173,7 @@ def indicators(
             symbol,
             s,
             e,
-            no_cache=effective_no_cache,
+            no_cache=no_cache,
             provider=provider,
             ttl=ttl,
             max_workers=max_workers,
@@ -1190,11 +1200,9 @@ def indicators(
 def news(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of entries to return."),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1214,7 +1222,7 @@ def news(
         results = client.get_news(
             symbol,
             limit=limit,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -1230,11 +1238,9 @@ def news(
 @app.command()
 def actions(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1265,11 +1271,9 @@ def holders(
     mutual_funds: bool = typer.Option(
         False, "--mutual-funds", help="List top mutual-fund holders instead of institutions"
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1305,11 +1309,9 @@ def options(
         "-e",
         help="YYYY-MM-DD. If omitted, returns available expiration dates.",
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1395,11 +1397,9 @@ def options_analytics(
     max_expirations: int = typer.Option(
         6, "--max-expirations", "-n", help="Max expiration dates to aggregate."
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -1486,11 +1486,9 @@ def chart(
         False, "--inspect", help="Return bars, averages and overlays without rendering a PNG."
     ),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Draw daily candles, confirmed swings, Fibonacci levels, trends and option walls.
 
@@ -1544,11 +1542,9 @@ def options_walls(
     symbol: str = typer.Argument(..., help="US options symbol."),
     expirations: int = typer.Option(6, help="Nearest option expirations to aggregate (1–24)."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Find the largest call OI above and put OI below the latest completed close.
 
@@ -1578,17 +1574,20 @@ def options_walls(
 @app.command()
 def watchlist(
     action: str = typer.Argument(..., help="list, create, show, add, remove or import"),
-    name: str | None = typer.Argument(None),
-    symbols: list[str] | None = typer.Argument(None),
+    name: str | None = typer.Argument(None, help="Group name. Omit for list."),
+    symbols: list[str] | None = typer.Argument(None, help="Tickers for create, add or remove."),
     etf: str | None = typer.Option(
         None, help="Import currently reported holdings, possibly partial."
     ),
-    provider: str | None = typer.Option(None),
-    no_cache: bool = typer.Option(False, "--no-cache"),
-    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
-    fmt: str = typer.Option("json", "--format"),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = no_cache_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = output_option(),
 ) -> None:
-    """Manage local groups. Example: watchlist import chips --etf SOXX."""
+    """Manage local ticker groups. Import adds holdings to the named group.
+
+    Try ofclient watchlist create chips NVDA AMD, then ofclient scan --watchlist chips.
+    Use ofclient watchlist import chips --etf SOXX to include current holdings."""
     items = symbols or []
     meta: dict[str, Any] = {}
     if action == "import":
@@ -1616,25 +1615,39 @@ def watchlist(
 
 @app.command()
 def scan(
-    symbols: list[str] | None = typer.Argument(None),
+    symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
     min_interval_ms: int = typer.Option(
         0, help="Minimum spacing between history starts in ms (0–60000)."
     ),
-    symbols_file: str | None = typer.Option(None),
-    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
-    fmt: str = typer.Option("json", "--format"),
-    as_of: str | None = None,
-    benchmark: str = "SPY",
-    stage: int | None = None,
-    rs_min: float | None = None,
-    trend_template: bool = False,
-    patterns: str | None = None,
-    max_pivot_distance: float | None = None,
-    min_rvol: float | None = None,
-    exclude_earnings_days: int | None = None,
-    sort: str = "rs-percentile",
+    symbols_file: str | None = typer.Option(
+        None, help="UTF-8 tickers separated by commas or whitespace."
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = output_option(),
+    as_of: str | None = typer.Option(
+        None, help="Last completed US session on or before YYYY-MM-DD."
+    ),
+    benchmark: str = typer.Option("SPY", help="Relative strength benchmark."),
+    stage: int | None = typer.Option(None, help="Weekly stage 1–4 or 0 for transitional."),
+    rs_min: float | None = typer.Option(
+        None, help="Minimum relative strength percentile within this list (0–100)."
+    ),
+    trend_template: bool = typer.Option(False, help="Require all six daily trend checks."),
+    patterns: str | None = typer.Option(
+        None, help="Match any listed daily pattern, e.g. vcp,flat-base. See patterns --include."
+    ),
+    max_pivot_distance: float | None = typer.Option(
+        None, help="Maximum absolute distance from a matched pivot in percent. Requires --patterns."
+    ),
+    min_rvol: float | None = typer.Option(
+        None, help="Minimum volume multiple vs the previous 20 sessions, e.g. 1.5."
+    ),
+    exclude_earnings_days: int | None = typer.Option(
+        None, help="Exclude reports within N calendar days, including today. Live only."
+    ),
+    sort: str = typer.Option("rs-percentile", help="Sort by rs-percentile, rvol or symbol."),
     replay: int | None = typer.Option(None, help="Replay the last 2–252 sessions."),
     holding_days: int | None = typer.Option(
         None, help="Nonoverlapping holding interval in sessions (default 5)."
@@ -1646,23 +1659,21 @@ def scan(
         None, help="Maximum nonnegative debt/equity multiple."
     ),
     diff: int | None = typer.Option(None, help="Compare with the close 1–252 sessions earlier."),
-    matched_only: bool = False,
-    provider: str | None = None,
-    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
+    matched_only: bool = typer.Option(False, help="Show only tickers passing all filters."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = no_cache_option(),
 ) -> None:
-    """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
+    """Filter your own tickers by trend, relative strength, patterns and fundamentals.
 
-    Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
-    Compare with the close 1–252 sessions earlier.
-        Current ratio filters cannot be replayed.
-        Replay uses nonoverlapping equal-weight close returns.
-        Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+    Rank the entire list before filtering. Combine filters with AND.
+    Use patterns for detailed evidence or screen to discover tickers by FMP query.
+    Live earnings and ratios cannot be combined with --as-of, --diff or --replay.
+
+    Example: ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only
     """
-    from onefinance.indicators.screen import screen
     from onefinance.indicators.universe import read_symbols
 
-    result = screen(
-        _make_client(config),
+    result = _make_client(config).get_scan(
         read_symbols(members(symbols, watchlist, optional=True), symbols_file),
         as_of=as_of,
         benchmark=benchmark,
@@ -1704,11 +1715,9 @@ def rank(
     benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Use rank for weighted relative strength and 21-session rank changes.
 
@@ -1744,11 +1753,9 @@ def breadth(
     ),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Use breadth for moving averages, weekly stages and breakout participation.
 
@@ -1785,13 +1792,13 @@ def regime(
     benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
+
+    Omit tickers to use the 11 sector ETFs. A supplied list replaces them.
 
     Example: ofclient regime XLK XLF XLE --benchmark SPY
     """
@@ -1826,13 +1833,13 @@ def matrix(
     benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Use matrix for pairwise close ratios, relative returns and 20-day momentum z-scores.
+
+    The benchmark is included once. Each pair divides the row close by the column close.
 
     Example: ofclient matrix QQQ SMH XLF --benchmark SPY
     """
@@ -1867,13 +1874,13 @@ def rotation(
     benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Use rotation for sector ETF strength and changes in leadership.
+
+    Omit tickers to use the 11 sector ETFs. A supplied list replaces them.
 
     Example: ofclient rotation XLK XLF XLE --benchmark SPY
     """
@@ -1896,17 +1903,17 @@ def rotation(
 
 @app.command()
 def profile(
-    symbol: str = typer.Argument(...),
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     window: int = typer.Option(60, help="Daily sessions 1–1260."),
     bins: int = typer.Option(24, help="Price bins 2–200."),
     value_area: float = typer.Option(70, help="Target volume percent (0,100]."),
     as_of: str | None = typer.Option(None, help="Completed US session through YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
-    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    no_cache: bool = no_cache_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = output_option(),
 ) -> None:
-    """Use profile for estimated volume by price, POC, VAH and VAL.
+    """Estimate volume by price from daily ranges, including the point of control and value area.
 
     Example: ofclient profile AAPL --window 60 --bins 24 --value-area 70
     """
@@ -1926,14 +1933,14 @@ def profile(
 
 @app.command()
 def frames(
-    symbol: str = typer.Argument(...),
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     as_of: str | None = typer.Option(None, help="Completed US session through YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
-    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    no_cache: bool = no_cache_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = output_option(),
 ) -> None:
-    """Use frames for daily, weekly and monthly trend and pattern alignment.
+    """Compare trends, breakouts and VCP across completed days, weeks and months.
 
     Example: ofclient frames AAPL --as-of 2026-06-30
     """
@@ -1952,11 +1959,9 @@ def structure(
     pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps.
 
@@ -1988,11 +1993,9 @@ def ftd(
     ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Follow-through and distribution days for one index or ETF.
 
@@ -2032,11 +2035,9 @@ def vcp(
     ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Identify successive shallower pullbacks with higher lows.
 
@@ -2108,11 +2109,9 @@ def stage(
         "SPY", help="Compare relative strength and --stats returns. Does not determine stage."
     ),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Estimate the weekly trading stage and report six daily Minervini price checks.
 
@@ -2240,11 +2239,9 @@ def patterns(
     ),
     as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
-    no_cache: bool = typer.Option(
-        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
-    ),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+    fmt: str = output_option(),
 ) -> None:
     """Scan one or more symbols. Read data.patterns[NAME] for one ticker or
     data.results[SYMBOL].patterns[NAME] and data.errors for a batch.
@@ -2405,11 +2402,9 @@ def gex(
         help="Override the risk-free rate (decimal, e.g. 0.045) used for the Black-Scholes "
         "gamma fallback. Defaults to a fixed ~4% proxy.",
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2461,11 +2456,9 @@ def ivrank(
     lookback_days: int = typer.Option(
         252, "--lookback-days", help="Trailing window (calendar days) to rank IV against."
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2520,11 +2513,9 @@ def ivrank(
 def maxpain(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     expiration: str = typer.Option(..., "--expiration", "-e", help="YYYY-MM-DD."),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2564,11 +2555,9 @@ def maxpain(
 @app.command()
 def short_interest(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2592,11 +2581,9 @@ def short_interest(
 
 @app.command()
 def sentiment(
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2623,11 +2610,9 @@ def screen(
     query: str = typer.Argument(
         ..., help="Query string for screener (e.g. 'marketCapMoreThan=1000000000')"
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2638,6 +2623,7 @@ def screen(
     (marketCapMoreThan, sector, industry, etc. as URL-encoded params).
 
     WHEN NOT TO USE
+      To filter a known list of tickers, use ofclient scan AAPL MSFT --stage 2.
       For a sector-level overview (aggregate stats for a whole sector),
       use `ofclient sector <name>` instead — this command returns a list
       of matching tickers, not a sector summary, and a sector-only query
@@ -2668,11 +2654,9 @@ def screen(
 @app.command()
 def sector(
     name: str = typer.Argument(..., help="Sector name (e.g. 'technology')"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2706,11 +2690,9 @@ def sector(
 @app.command()
 def analyst(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2737,11 +2719,9 @@ def analyst(
 @app.command()
 def dcf(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2759,11 +2739,9 @@ def dcf(
 @app.command()
 def peers(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2781,11 +2759,10 @@ def peers(
       ofclient peers AAPL
       ofclient peers MSFT --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
 
     try:
         client = _make_client(config)
-        result = client.get_peers(symbol, no_cache=effective_no_cache, provider=provider)
+        result = client.get_peers(symbol, no_cache=no_cache, provider=provider)
         data = [p.model_dump(mode="json") for p in result]
         source = result[0].source if result else "none"
         envelope = make_envelope(
@@ -2806,11 +2783,9 @@ def peers(
 def search(
     query: str = typer.Argument(..., help="Company name or ticker fragment, e.g. 'apple'"),
     limit: int = typer.Option(10, "--limit", "-n", min=1, max=25, help="Max results (1-25)"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2825,10 +2800,9 @@ def search(
       ofclient search apple
       ofclient search "berkshire hathaway" --limit 5 --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.search_symbols(query, limit, no_cache=effective_no_cache, provider=provider)
+        result = client.search_symbols(query, limit, no_cache=no_cache, provider=provider)
         data = [m.model_dump(mode="json") for m in result]
         source = result[0].source if result else "none"
         meta = {"source": source, "query": query, "count": len(data)}
@@ -2840,11 +2814,9 @@ def search(
 @app.command("fund-holdings")
 def fund_holdings(
     symbol: str = typer.Argument(..., help="ETF or fund symbol, e.g. SPY"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2859,10 +2831,9 @@ def fund_holdings(
       ofclient fund-holdings SPY
       ofclient fund-holdings QQQ --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.get_fund_holdings(symbol, no_cache=effective_no_cache, provider=provider)
+        result = client.get_fund_holdings(symbol, no_cache=no_cache, provider=provider)
         data = [h.model_dump(mode="json") for h in result]
         source = result[0].source if result else "none"
         meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
@@ -2875,11 +2846,9 @@ def fund_holdings(
 def ratings(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N actions"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2894,12 +2863,9 @@ def ratings(
       ofclient ratings AAPL
       ofclient ratings NVDA --limit 5 --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.get_rating_changes(symbol, no_cache=effective_no_cache, provider=provider)[
-            :limit
-        ]
+        result = client.get_rating_changes(symbol, no_cache=no_cache, provider=provider)[:limit]
         data = [c.model_dump(mode="json") for c in result]
         source = result[0].source if result else "none"
         meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
@@ -2913,11 +2879,9 @@ def filings(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     form: str | None = typer.Option(None, "--form", help="Only this form type, e.g. 10-K, 8-K, 4"),
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N filings"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2929,11 +2893,10 @@ def filings(
       ofclient filings AAPL
       ofclient filings AAPL --form 10-K --limit 5 --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
         result = client.get_sec_filings(
-            symbol, form=form, limit=limit, no_cache=effective_no_cache, provider=provider
+            symbol, form=form, limit=limit, no_cache=no_cache, provider=provider
         )
         data = [f.model_dump(mode="json") for f in result]
         source = result[0].source if result else "none"
@@ -2963,10 +2926,8 @@ def filing_section(
     max_chars: int | None = typer.Option(
         None, "--max-chars", min=1, help="Page size in characters (default: whole section)"
     ),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -2994,7 +2955,7 @@ def filing_section(
                 accession=accession,
                 offset=offset,
                 max_chars=max_chars,
-                no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+                no_cache=no_cache,
             )
         meta = {"source": result.source, **activity.metadata, "rows": 1}
         _emit(make_envelope("filing-section", result.model_dump(mode="json"), meta), fmt)
@@ -3006,11 +2967,9 @@ def filing_section(
 def ipos(
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD (default today)"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD (default +7 days)"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3022,10 +2981,9 @@ def ipos(
       ofclient ipos
       ofclient ipos --start 2026-12-01 --end 2026-12-31 --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.get_ipo_calendar(start, end, no_cache=effective_no_cache, provider=provider)
+        result = client.get_ipo_calendar(start, end, no_cache=no_cache, provider=provider)
         data = [r.model_dump(mode="json") for r in result]
         source = result[0].source if result else "none"
         _emit(make_envelope("ipos", data, {"source": source, "count": len(data)}), fmt)
@@ -3038,11 +2996,9 @@ def splits(
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD (default today)"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD (default +7 days)"),
     symbol: str | None = typer.Option(None, "--symbol", "-s", help="Filter by ticker"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3059,11 +3015,10 @@ def splits(
       ofclient splits
       ofclient splits --start 2026-12-01 --end 2026-12-31 --format table
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
         result = client.get_splits_calendar(
-            start, end, symbol=symbol, no_cache=effective_no_cache, provider=provider
+            start, end, symbol=symbol, no_cache=no_cache, provider=provider
         )
         data = [r.model_dump(mode="json") for r in result]
         source = result[0].source if result else "none"
@@ -3075,11 +3030,9 @@ def splits(
 @app.command("market-status")
 def market_status(
     market: str = typer.Option("US", "--market", "-m", help="Market, e.g. US, GB, EUROPE, ASIA"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3091,10 +3044,9 @@ def market_status(
       ofclient market-status
       ofclient market-status --market GB
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.get_market_status(market, no_cache=effective_no_cache, provider=provider)
+        result = client.get_market_status(market, no_cache=no_cache, provider=provider)
         data = result.model_dump(mode="json")
         _emit(make_envelope("market-status", data, {"source": result.source}), fmt)
     except FinanceError as exc:
@@ -3104,11 +3056,9 @@ def market_status(
 @app.command()
 def industry(
     name: str = typer.Argument(..., help="Industry key, e.g. 'semiconductors'"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3120,10 +3070,9 @@ def industry(
       ofclient industry semiconductors
       ofclient industry "consumer electronics"
     """
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     try:
         client = _make_client(config)
-        result = client.get_industry_overview(name, no_cache=effective_no_cache, provider=provider)
+        result = client.get_industry_overview(name, no_cache=no_cache, provider=provider)
         data = result.model_dump(mode="json")
         meta = {"source": result.source, "companies": len(result.top_companies or [])}
         _emit(make_envelope("industry", data, meta), fmt)
@@ -3136,11 +3085,9 @@ def calendar(
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     symbol: str | None = typer.Option(None, "--symbol", "-s", help="Filter by ticker"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3164,7 +3111,6 @@ def calendar(
     """
     from onefinance.cache.keys import make_key
 
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     start_d = date.fromisoformat(start) if start else date.today()
@@ -3182,7 +3128,7 @@ def calendar(
             start=start_d,
             end=end_d,
             symbol=symbol,
-            no_cache=effective_no_cache,
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -3209,11 +3155,9 @@ def macro(
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     country: str | None = typer.Option(None, "--country", "-c", help="ISO country code, e.g. US"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3239,7 +3183,6 @@ def macro(
     """
     from onefinance.cache.keys import make_key
 
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     start_d = date.fromisoformat(start) if start else date.today()
@@ -3257,7 +3200,7 @@ def macro(
             start=start_d,
             end=end_d,
             country=country,
-            no_cache=effective_no_cache,
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -3283,11 +3226,9 @@ def macro(
 def treasury(
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3302,7 +3243,6 @@ def treasury(
     """
     from onefinance.cache.keys import make_key
 
-    effective_no_cache = no_cache or _env_bool("OFCLIENT_NO_CACHE")
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     end_d = date.fromisoformat(end) if end else date.today()
@@ -3319,7 +3259,7 @@ def treasury(
         results = client.get_treasury_rates(
             start=start_d,
             end=end_d,
-            no_cache=effective_no_cache,
+            no_cache=no_cache,
             provider=provider,
         )
         data = [r.model_dump(mode="json") for r in results]
@@ -3344,11 +3284,9 @@ def treasury(
 @app.command()
 def earnings_date(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3365,7 +3303,7 @@ def earnings_date(
         client = _make_client(config)
         next_entry = client.get_next_earnings(
             symbol,
-            no_cache=no_cache or _env_bool("OFCLIENT_NO_CACHE"),
+            no_cache=no_cache,
             provider=provider,
         )
         data = {
@@ -3388,11 +3326,9 @@ def earnings_date(
 @app.command()
 def estimates(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    no_cache: bool = typer.Option(False, "--no-cache", help=_HELP_NO_CACHE),
+    no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
-    fmt: str = typer.Option(
-        os.environ.get("OFCLIENT_OUTPUT", "json"), "--format", help=_HELP_FORMAT
-    ),
+    fmt: str = output_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3438,7 +3374,7 @@ def warm(
         "1y", "--range", help="Date range for price bars: 1m|3m|6m|1y|2y|5y"
     ),
     workers: int = typer.Option(8, "--workers", help="Maximum concurrent provider calls"),
-    no_cache: bool = typer.Option(False, "--no-cache", help="Force refresh (bypass cache reads)"),
+    no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),

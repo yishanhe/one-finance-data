@@ -1156,3 +1156,54 @@ def test_dry_run_rejects_what_the_real_call_rejects() -> None:
     result = runner.invoke(app, ["info", "B@D", "--dry-run"])
     assert result.exit_code == 1
     assert json.loads(result.output)["error"]["code"] == "INVALID_ARGUMENT"
+
+
+@pytest.mark.parametrize(
+    ("args", "command", "hint"),
+    [
+        (["scan", "AAPL", "--stage", "two"], "scan", "--stage"),
+        (["scan", "AAPL", "--patters", "vcp"], "scan", "--patterns"),
+        (["quote"], "quote", "symbol"),
+        (["audit", "recent", "--limit", "x"], "audit recent", "--limit"),
+        (["audit", "stats", "--format", "bogus"], "audit stats", "json"),
+        (["matrix", "AAPL", "--benchmark", ""], "matrix", "Invalid symbol"),
+    ],
+)
+def test_usage_errors_are_json(args: list[str], command: str, hint: str) -> None:
+    with patch("onefinance.cli.app._make_client") as factory:
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, result.stdout
+        payload = json.loads(result.stdout)
+        assert payload["command"] == command
+        assert payload["error"]["effective_code"] == "INVALID_ARGUMENT"
+        assert hint in payload["error"]["message"]
+        factory.return_value.get_price_series.assert_not_called()
+
+
+def test_format_validated_before_watchlist_write(tmp_path: Path) -> None:
+    env = {"OFCLIENT_WATCHLIST_DIR": str(tmp_path), "OFCLIENT_OUTPUT": "csv"}
+    result = runner.invoke(app, ["watchlist", "create", "chips", "--format", "bad"], env=env)
+    assert result.exit_code == 1
+    assert not list(tmp_path.iterdir())
+    assert runner.invoke(app, ["watchlist", "list"], env=env).stdout.startswith("names\n")
+    result = runner.invoke(app, ["watchlist", "list", "--format", "json"], env=env)
+    assert json.loads(result.stdout)["data"] == {"names": []}
+
+
+def test_shared_options_and_help() -> None:
+    for command in build_capabilities(app)["commands"]:
+        for arg in command["arguments"]:
+            assert arg.get("description"), (command["name"], arg["name"])
+            if arg["name"] == "--format":
+                assert arg["allowed"] == ["json", "table", "csv"]
+                assert arg["default"] == "json"
+            if arg["name"] == "--as-of":
+                assert arg["type"] == "date"
+    with patch("onefinance.cli.app._make_client") as factory:
+        scan = factory.return_value.get_scan
+        scan.return_value = {"data": {"ranked": 1}, "metadata": {}}
+        result = runner.invoke(
+            app, ["scan", "spy"], env={"OFCLIENT_OUTPUT": "csv", "OFCLIENT_NO_CACHE": "1"}
+        )
+        assert result.stdout == "ranked\n1\n"
+        assert scan.call_args.kwargs["no_cache"] is True

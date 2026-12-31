@@ -1977,15 +1977,16 @@ ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10
 
 scan --replay N starts at the oldest of N completed sessions (2–252).
 Every --holding-days sessions (default 5), re-evaluate ranks and filters
-using only bars through that close. Equal-weight the selected names at
-the signal close. Empty selections hold cash at zero return. Compound
-complete intervals only. An unfinished interval has null returns.
-The same-close assumption ignores execution delays and dividends. Pass
-`--cost-bps N` (0-1000, default 0) to charge N basis points per side on
-cohort turnover — buys, sells at each rebalance, and the final liquidation —
-for a `net_compounded_return_pct` beside the gross return; each cohort
-reports `traded_pct`, `cost_pct` and `net_return_pct`. Weight drift within a
-held name is not charged.
+using only bars through that close. Enter the selected names at the next
+session close and exit --holding-days sessions later. Equal-weight the
+names that have both closes. Empty selections hold cash at zero return.
+A cash dividend counts when its ex-date is after entry and on or before
+exit. Compound complete intervals only. An unfinished interval has null
+returns. Pass `--cost-bps N` (0-1000, default 0) to charge N basis points
+per side on traded weight: buys, sells, drift back to equal weight, and
+the final liquidation. Each cohort reports `entry`, `traded_pct`,
+`cost_pct` and `net_return_pct`. Missing dividend history leaves that
+name on price return and lists the failure in `replay.dividend_errors`.
 Today's fixed universe and missing histories can bias results. Inspect
 errors and cohort unavailable lists. --diff cannot be combined with replay.
 Earnings exclusion uses recorded report dates on each replay cutoff.

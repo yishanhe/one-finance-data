@@ -300,18 +300,39 @@ def screen(
 
         cohorts = []
         growth = base = net_growth = 1.0
-        previous_picks: list[str] = []
+        weights: dict[str, float] = {}
+        closes = {s: {b.date: b.close for b in item.bars} for s, item in series.items()}
+        dividends: dict[str, list[tuple[date, float]]] = {}
+        dividend_errors: dict[str, Row] = {}
+
+        def cash_dividends(symbol: str) -> list[tuple[date, float]]:
+            if symbol not in dividends:
+                try:
+                    actions = client.get_corporate_actions(
+                        symbol, provider=provider, no_cache=no_cache
+                    )
+                    dividends[symbol] = [
+                        (row.date, row.amount)
+                        for row in actions
+                        if row.action_type == "dividend" and row.amount is not None
+                    ]
+                except FinanceError as exc:
+                    dividend_errors[symbol] = exc.to_dict()
+                    dividends[symbol] = []
+            return dividends[symbol]
+
         for lag in range(replay - 1, 0, -step):
             snapshot, eligible = evaluate(lag)
             picks = [s for s, r in snapshot.items() if r["matched"]]
-            entry = ref.bars[-1 - lag]
+            signal = ref.bars[-1 - lag]
             cohort: Row = dict(
-                as_of=entry.date,
+                as_of=signal.date,
                 ranked=eligible,
                 selected=picks,
                 unavailable=[
                     s for s in names if s not in snapshot or snapshot[s]["matched"] is None
                 ],
+                entry=None,
                 end=None,
                 return_pct=None,
                 benchmark_return_pct=None,
@@ -320,32 +341,56 @@ def screen(
                 cost_pct=None,
                 net_return_pct=None,
             )
-            if lag >= step:
-                exit_bar = ref.bars[-1 - lag + step]
-                returns = {
-                    s: change(series[s].bars[-1 - lag + step].close, series[s].bars[-1 - lag].close)
-                    for s in picks
-                }
-                gain = fmean(returns.values()) if picks else 0.0
-                benchmark_gain = change(exit_bar.close, entry.close)
+            if lag >= step + 1:
+                entry_bar = ref.bars[-1 - lag + 1]
+                exit_bar = ref.bars[-1 - lag + 1 + step]
+                returns = {}
+                missing_prices = []
+                for symbol in picks:
+                    gain_pct = _holding_return(
+                        closes.get(symbol, {}),
+                        cash_dividends(symbol),
+                        entry_bar.date,
+                        exit_bar.date,
+                    )
+                    if gain_pct is None:
+                        missing_prices.append(symbol)
+                    else:
+                        returns[symbol] = gain_pct
+                if missing_prices:
+                    cohort["unavailable"] = list(
+                        dict.fromkeys([*cohort["unavailable"], *missing_prices])
+                    )
+                held = list(returns)
+                gain = fmean(returns.values()) if returns else 0.0
+                benchmark_gain = _holding_return(
+                    closes[benchmark],
+                    cash_dividends(benchmark),
+                    entry_bar.date,
+                    exit_bar.date,
+                )
+                if benchmark_gain is None:
+                    raise InsufficientDataError("Benchmark history shorter than --replay.")
                 growth *= 1 + gain / 100
                 base *= 1 + benchmark_gain / 100
-                buys = (
-                    sum(1 / len(picks) for s in picks if s not in previous_picks) if picks else 0.0
+                target = {s: 1 / len(held) for s in held} if held else {}
+                traded = sum(
+                    abs(target.get(s, 0.0) - weights.get(s, 0.0))
+                    for s in set(target) | set(weights)
                 )
-                sells = (
-                    sum(1 / len(previous_picks) for s in previous_picks if s not in picks)
-                    if previous_picks
-                    else 0.0
-                )
-                if picks and lag - step < step:
-                    sells += 1.0  # liquidate after the last complete cohort
-                traded = buys + sells
+                if held and gain > -100:
+                    scale = 1 + gain / 100
+                    weights = {s: target[s] * (1 + returns[s] / 100) / scale for s in held}
+                else:
+                    weights = dict(target)
+                if held and lag - step < step + 1:
+                    traded += sum(weights.values())
+                    weights = {}
                 cost_fraction = traded * cost_bps / 10000
                 net_factor = (1 + gain / 100) * (1 - cost_fraction)
                 net_growth *= net_factor
-                previous_picks = picks
                 cohort.update(
+                    entry=entry_bar.date,
                     end=exit_bar.date,
                     returns_pct=returns,
                     return_pct=gain,
@@ -372,7 +417,11 @@ def screen(
             compounded_return_pct=(growth - 1) * 100 if complete else None,
             net_compounded_return_pct=(net_growth - 1) * 100 if complete else None,
             benchmark_return_pct=(base - 1) * 100 if complete else None,
-            warning="Fixed input membership may introduce survivorship bias.",
+            warning=(
+                "Fixed input membership may introduce survivorship bias. "
+                "Returns use next-session closes, cash dividends and rebalance costs."
+            ),
+            dividend_errors=dividend_errors,
         )
         if matched_only:
             data["results"] = {s: r for s, r in results.items() if r["matched"]}
@@ -395,6 +444,21 @@ def screen(
     if active:
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
     return dict(data=data, metadata=metadata)
+
+
+def _holding_return(
+    closes: dict[date, float],
+    dividends: list[tuple[date, float]],
+    entry: date,
+    exit: date,
+) -> float | None:
+    """Close-to-close return plus cash dividends with ex-date after entry through exit."""
+    start = closes.get(entry)
+    finish = closes.get(exit)
+    if start is None or finish is None or start <= 0:
+        return None
+    cash = sum(amount for day, amount in dividends if entry < day <= exit)
+    return 100 * ((finish + cash) / start - 1)
 
 
 def _next_recorded_report(records: list[Any], cutoff: date) -> Any | None:

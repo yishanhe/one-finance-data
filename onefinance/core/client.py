@@ -1272,8 +1272,8 @@ class OneFinanceClient:
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
         Current ratio filters cannot be replayed.
-        Replay uses nonoverlapping equal-weight close returns. cost_bps charges
-        per-side trading costs on cohort turnover (buys, sells, final liquidation).
+        Replay uses nonoverlapping equal-weight next-session close returns, cash
+        dividends, and cost_bps on rebalance trades, weight drift and liquidation.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
         live date, or recorded report dates for --as-of, --diff and --replay.
         """

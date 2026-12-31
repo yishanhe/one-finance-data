@@ -67,7 +67,7 @@ Start with detectors that already return the facts a check needs. Add
   fixed watchlist. Needs a membership source and as-of date rule.
 - [x] Historical `--exclude-earnings-days` for `--as-of`, `--diff` and `--replay`.
   Uses recorded report dates on each cutoff.
-- [ ] Replay returns that include dividends, next-session execution, and cost on
+- [x] Replay returns that include dividends, next-session execution, and cost on
   weight drift inside a held name. Current replay uses same-close prices,
   ignores dividends, and charges only membership turnover.
 - [ ] Market-top evidence (index divergence, distribution, leader deterioration).

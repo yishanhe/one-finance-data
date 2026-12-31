@@ -295,15 +295,20 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
     client.get_price_series.return_value = build_price_series(
         "SPY", rows, rows[0].date, rows[-1].date
     )
+    client.get_corporate_actions.return_value = []
     data = OneFinanceClient.get_scan(
         client, ["SPY"], as_of="2024-01-05", replay=12, holding_days=5
     )["data"]["replay"]
     assert data["complete"] == 2
     first, second, tail = data["cohorts"]
-    assert first["end"] == second["as_of"] == rows[-7].date
+    assert first["as_of"] == rows[-12].date
+    assert first["entry"] == rows[-11].date
+    assert first["end"] == second["entry"] == rows[-6].date
+    assert second["as_of"] == rows[-7].date
+    assert second["end"] == rows[-1].date
     assert tail["return_pct"] is None
     assert data["compounded_return_pct"] == pytest.approx(
-        100 * (rows[-2].close / rows[-12].close - 1)
+        100 * (rows[-1].close / rows[-11].close - 1)
     )
     assert data["cost_bps"] == 0
     assert data["net_compounded_return_pct"] == pytest.approx(data["compounded_return_pct"])
@@ -397,6 +402,7 @@ def test_earnings_exclusion_live_and_historical() -> None:
     ]
     client = Mock()
     client.get_price_series.return_value = build_price_series("SPY", rows, rows[0].date, end)
+    client.get_corporate_actions.return_value = []
     client.get_next_earnings.return_value = EarningsCalendarEntry(
         symbol="SPY",
         report_date=end + timedelta(days=3),
@@ -465,3 +471,58 @@ def test_earnings_exclusion_live_and_historical() -> None:
 
     with pytest.raises(InvalidArgumentError):
         OneFinanceClient.get_scan(client, ["SPY"], exclude_earnings_days=-1)
+
+
+def test_replay_dividends_and_weight_drift_costs() -> None:
+    import pytest
+
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.models import CorporateAction
+
+    spy = [b for b in series(0, 500) if _is_trading_day(b.date)]
+    fast = [
+        b.model_copy(update={"symbol": "FAST"}) for b in series(1, 500) if _is_trading_day(b.date)
+    ]
+    slow = [
+        b.model_copy(update={"symbol": "SLOW"}) for b in series(0.1, 500) if _is_trading_day(b.date)
+    ]
+    client = Mock()
+
+    def fetch(name: str, *args: object, **kwargs: object) -> object:
+        rows = {"SPY": spy, "FAST": fast, "SLOW": slow}[name]
+        return build_price_series(name, rows, rows[0].date, rows[-1].date)
+
+    client.get_price_series.side_effect = fetch
+    entry = spy[-11].date
+    client.get_corporate_actions.side_effect = lambda symbol, **kwargs: (
+        [
+            CorporateAction(
+                symbol=symbol,
+                date=entry + timedelta(days=1),
+                action_type="dividend",
+                amount=1.0,
+                source="test",
+                fetched_at=datetime(2025, 1, 1, tzinfo=UTC),
+            )
+        ]
+        if symbol == "SPY"
+        else []
+    )
+    paid = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of="2024-01-05", replay=12, holding_days=5
+    )["data"]["replay"]
+    price_only = 100 * (spy[-6].close / spy[-11].close - 1)
+    assert paid["cohorts"][0]["return_pct"] == pytest.approx(
+        100 * ((spy[-6].close + 1.0) / spy[-11].close - 1)
+    )
+    assert paid["cohorts"][0]["return_pct"] > price_only
+
+    drifted = OneFinanceClient.get_scan(
+        client, ["FAST", "SLOW"], as_of="2024-01-05", replay=12, holding_days=5, cost_bps=10
+    )["data"]["replay"]
+    first, second, _ = drifted["cohorts"]
+    assert first["selected"] == ["FAST", "SLOW"]
+    assert first["traded_pct"] == pytest.approx(100)
+    assert second["selected"] == ["FAST", "SLOW"]
+    assert second["traded_pct"] > 100  # drift rebalance plus final liquidation

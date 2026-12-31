@@ -53,15 +53,26 @@ def _pole(bars: list[PriceBar], peak: int, rule: BaseRule) -> dict[str, Any] | N
     )
 
 
-def _setup(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any] | None:
+def _setup(
+    bars: list[PriceBar], rule: BaseRule, tally: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     # Prefer the longest valid trailing range so short subranges don't
     # repeatedly replace an established pivot.
+    def fail(gate: str) -> None:
+        if tally is not None:
+            tally[gate] = tally.get(gate, 0) + 1
+
     for length in range(min(rule.max_sessions, len(bars)), rule.min_sessions - 1, -1):
         window = bars[-length:]
         high = max(b.high for b in window)
         low = min(b.low for b in window)
         depth = -change(low, high)
+        if tally is not None:
+            tally["windows_tested"] = tally.get("windows_tested", 0) + 1
+            if tally.get("min_depth_pct") is None or depth < tally["min_depth_pct"]:
+                tally["min_depth_pct"] = depth
         if rule.max_depth_pct is not None and depth > rule.max_depth_pct:
+            fail("failed_depth")
             continue
         pole = None
         retracement = None
@@ -69,17 +80,30 @@ def _setup(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any] | None:
             peak = len(bars) - length
             sign = -1 if rule.bearish else 1
             if any(sign * b.close > sign * window[0].close for b in window[1:]):
+                fail("failed_flag_below_peak")
                 continue
             pole = _pole(bars, peak, rule)
             if pole is None:
+                fail("failed_pole")
                 continue
+            if tally is not None and (
+                tally.get("best_pole_gain_pct") is None
+                or abs(pole["gain_pct"]) > abs(tally["best_pole_gain_pct"])
+            ):
+                tally["best_pole_gain_pct"] = pole["gain_pct"]
             extreme = (
                 max(b.high for b in window[1:]) if rule.bearish else min(b.low for b in window[1:])
             )
             retracement = (
                 100 * (pole["end_close"] - extreme) / (pole["end_close"] - pole["start_close"])
             )
+            if tally is not None and (
+                tally.get("min_retracement_pct") is None
+                or retracement < tally["min_retracement_pct"]
+            ):
+                tally["min_retracement_pct"] = retracement
             if rule.max_retracement_pct is not None and retracement > rule.max_retracement_pct:
+                fail("failed_retracement")
                 continue
         half = length // 2
         if pole is None:
@@ -90,6 +114,7 @@ def _setup(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any] | None:
                 or min(b.low for b in late) > max(b.high for b in early)
                 or max(b.high for b in late) < min(b.low for b in early)
             ):
+                fail("failed_overlap")
                 continue
         return dict(
             start=window[0].date,
@@ -127,7 +152,8 @@ def scan_base(bars: list[PriceBar], rule: BaseRule) -> dict[str, Any]:
                 else None,
             ),
         )
-    current = _setup(bars, rule)
+    tally: dict[str, Any] = {}
+    current = _setup(bars, rule, tally)
     if current is None:
-        return dict(state="no_pattern")
+        return dict(state="no_pattern", diagnostics=tally)
     return dict(**current, state="consolidating", event=None)

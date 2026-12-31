@@ -11,7 +11,7 @@ from onefinance.cli.catalog import RULES
 
 Row = dict[str, Any]
 
-_MATCHED = {"matched", "contracting", "broken_out", "active", "confirmed"}
+_MATCHED = {"matched", "contracting", "broken_out", "consolidating", "retested", "confirmed"}
 _TREND_LABELS = {
     "close_above_ma50": "Close above MA50",
     "ma50_above_ma150": "MA50 above MA150",
@@ -99,7 +99,148 @@ def _three_weeks_tight(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, dict(week_ends=result.get("week_ends"), closes=result.get("closes"))
 
 
-_EXPLAINERS = {"vcp": _vcp, "tight-closes": _tight_closes, "three-weeks-tight": _three_weeks_tight}
+def _base(result: Row, params: Row, name: str | None = None) -> tuple[list[Row], Row]:
+    from onefinance.indicators.bases import BASE_RULES
+
+    rule = BASE_RULES[name or ""]
+    d = result.get("diagnostics")
+    if result.get("state") == "insufficient_data":
+        return [], dict(required_bars=result.get("required_bars"))
+    if d is None:  # a base was found: report its measured values against the rule
+        checks = [
+            _check("Sessions", True, result["sessions"], f"{rule.min_sessions}-{rule.max_sessions}")
+        ]
+        if rule.max_depth_pct is not None:
+            checks.append(
+                _check("Depth", True, _pct(result["depth_pct"]), f"<= {rule.max_depth_pct:g}%")
+            )
+        if result.get("pole"):
+            checks.append(
+                _check(
+                    "Pole gain",
+                    True,
+                    _pct(result["pole"]["gain_pct"]),
+                    f">= {rule.min_gain_pct:g}%",
+                )
+            )
+        if rule.max_retracement_pct is not None and result.get("retracement_pct") is not None:
+            checks.append(
+                _check(
+                    "Retracement",
+                    True,
+                    _pct(result["retracement_pct"]),
+                    f"<= {rule.max_retracement_pct:g}%",
+                )
+            )
+        return checks, dict(
+            pivot_price=result.get("pivot_price"),
+            late_to_early_volume=result.get("late_to_early_volume"),
+            event=result.get("event"),
+        )
+    tested = d.get("windows_tested", 0)
+    checks = []
+    if rule.max_depth_pct is not None:
+        checks.append(
+            _check(
+                "Depth",
+                None if not tested else d.get("failed_depth", 0) < tested,
+                f"shallowest window {_pct(d.get('min_depth_pct'))}",
+                f"<= {rule.max_depth_pct:g}%",
+            )
+        )
+    if rule.min_pole_sessions:
+        broke = d.get("failed_flag_below_peak", 0)
+        checks.append(
+            _check(
+                "Flag closes stay below peak",
+                None if not tested else broke < tested,
+                f"{broke} of {tested} windows broke above",
+                "some window stays below",
+            )
+        )
+        gain = d.get("best_pole_gain_pct")
+        checks.append(
+            _check(
+                "Pole gain",
+                None if tested == 0 else gain is not None and abs(gain) >= rule.min_gain_pct,
+                _pct(gain) if gain is not None else "no qualifying pole",
+                f">= {rule.min_gain_pct:g}%",
+            )
+        )
+        if rule.max_retracement_pct is not None:
+            checks.append(
+                _check(
+                    "Retracement",
+                    None
+                    if d.get("min_retracement_pct") is None
+                    else d["min_retracement_pct"] <= rule.max_retracement_pct,
+                    _pct(d.get("min_retracement_pct")) or "no flag after a pole",
+                    f"<= {rule.max_retracement_pct:g}%",
+                )
+            )
+    else:
+        checks.append(
+            _check(
+                "Halves overlap",
+                False if d.get("failed_overlap") else None,
+                f"{d['failed_overlap']} windows failed"
+                if d.get("failed_overlap")
+                else "not reached (an earlier rule failed)",
+                "both directions",
+            )
+        )
+    return checks, {k: v for k, v in d.items() if k != "min_depth_pct"}
+
+
+def _breakout(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return [], dict(required_bars=result.get("required_bars"))
+    q = result.get("quality") or {}
+    d = result.get("diagnostics")
+    if d:
+        checks = [
+            _check(
+                "Close above prior 20-bar high",
+                d["close"] > d["prior_20_high"],
+                f"{d['close']:.2f} vs {d['prior_20_high']:.2f} ({d['from_prior_high_pct']:+.1f}%)",
+                "close > high",
+            )
+        ]
+        return checks, dict(volume_to_prior_20=d.get("volume_to_prior_20"))
+    checks = [
+        _check(
+            "Close above prior 20-bar high",
+            True,
+            f"{result['pivot_price']:.2f} cleared",
+            "close > high",
+        )
+    ]
+    if q.get("volume_expansion") is not None:
+        checks.append(
+            _check(
+                "Volume expansion",
+                q["volume_expansion"],
+                f"{q['volume_to_prior_20']:.2f}x",
+                ">= 1.5x",
+            )
+        )
+    checks.append(
+        _check(
+            "Pivot held",
+            result["state"] != "failed_breakout",
+            f"{q.get('end_extension_pct', 0):+.1f}% from pivot",
+            "close >= pivot",
+        )
+    )
+    return checks, dict(retest=bool(result.get("retest")), bars_observed=q.get("bars_observed"))
+
+
+_EXPLAINERS = {
+    "breakout": _breakout,
+    "vcp": _vcp,
+    "tight-closes": _tight_closes,
+    "three-weeks-tight": _three_weeks_tight,
+}
 _SKIP = {"state", "current_state", "trend", "trend_checks", "contractions", "explanation"}
 
 
@@ -114,7 +255,10 @@ def _scalar_evidence(result: Row) -> Row:
 def explain_pattern(name: str, result: Row, params: Row) -> Row:
     state = result.get("current_state") or result.get("state")
     explainer = _EXPLAINERS.get(name)
-    if explainer is not None:
+    if name in ("flat-base", "bull-flag", "bear-flag", "high-tight-flag"):
+        checks, evidence = _base(result, params, name)
+        coverage = "rules"
+    elif explainer is not None:
         checks, evidence = explainer(result, params)
         coverage = "rules"
     else:

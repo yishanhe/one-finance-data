@@ -1,4 +1,5 @@
 from onefinance.cli.explain import add_explanations, explain_pattern, render_text
+from onefinance.core.models import PriceBar
 
 VCP = dict(
     state="no_pattern",
@@ -38,7 +39,7 @@ def test_insufficient_data_has_null_matched() -> None:
 
 
 def test_other_detectors_report_evidence_only() -> None:
-    exp = explain_pattern("breakout", dict(state="matched", pivot_price=10.0, events=[1]), {})
+    exp = explain_pattern("hammer", dict(state="matched", pivot_price=10.0, events=[1]), {})
     assert exp["coverage"] == "evidence_only" and exp["checks"] == []
     assert exp["evidence"] == {"pivot_price": 10.0} and exp["matched"] is True
 
@@ -109,3 +110,52 @@ def test_stage_explanation_shows_pending_transition() -> None:
     checks = {c["name"]: c["passed"] for c in exp["checks"]}
     assert checks["Stage 2 candidate"] is True and checks["Candidate confirmed"] is False
     assert "pending" not in exp["summary"] and "still declining" in exp["summary"]
+
+
+def _bars(closes: list[float]) -> list[PriceBar]:
+    from datetime import UTC, date, datetime, timedelta
+
+    from onefinance.core.models import PriceBar
+
+    start = date(2026, 1, 1)
+    return [
+        PriceBar(
+            symbol="T",
+            date=start + timedelta(days=i),
+            open=c,
+            high=c + 1,
+            low=c - 1,
+            close=c,
+            adj_close=c,
+            volume=1000,
+            source="test",
+            fetched_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        for i, c in enumerate(closes)
+    ]
+
+
+def test_flat_base_near_miss_reports_depth_diagnostics() -> None:
+    from onefinance.indicators.bases import BASE_RULES, scan_base
+
+    result = scan_base(_bars([100 + (i % 2) * 40 for i in range(60)]), BASE_RULES["flat-base"])
+    assert result["state"] == "no_pattern" and result["diagnostics"]["failed_depth"] > 0
+    exp = explain_pattern("flat-base", result, {})
+    assert exp["coverage"] == "rules" and exp["failed"] == ["Depth"]
+
+
+def test_found_base_reports_passing_checks() -> None:
+    from onefinance.indicators.bases import BASE_RULES, scan_base
+
+    result = scan_base(_bars([100 + (i % 2) * 3 for i in range(60)]), BASE_RULES["flat-base"])
+    exp = explain_pattern("flat-base", result, {})
+    assert result["state"] == "consolidating" and exp["matched"] is True
+    assert exp["failed"] == [] and {c["name"] for c in exp["checks"]} == {"Sessions", "Depth"}
+
+
+def test_breakout_reports_distance_to_prior_high() -> None:
+    from onefinance.indicators.formations import breakout
+
+    result = breakout(_bars([100.0] * 25))
+    exp = explain_pattern("breakout", result, {})
+    assert exp["failed"] == ["Close above prior 20-bar high"]

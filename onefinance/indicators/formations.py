@@ -53,6 +53,14 @@ def breakout(bars: list[PriceBar]) -> dict[str, Any]:
         elif b.low <= level and result["retest"] is None:
             retest = i
             result.update(state="retested", retest=_event(bars, i))
+    if "breakout" not in result:
+        prior_high = max(p.high for p in bars[-21:-1])
+        result["diagnostics"] = dict(
+            prior_20_high=prior_high,
+            close=bars[-1].close,
+            from_prior_high_pct=change(bars[-1].close, prior_high),
+            volume_to_prior_20=volume_ratio(bars[-1:], bars[-21:-1]),
+        )
     if "breakout" in result:
         trigger = bars[origin]
         pivot = result["pivot_price"]

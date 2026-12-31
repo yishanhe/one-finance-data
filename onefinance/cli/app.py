@@ -140,7 +140,7 @@ app = typer.Typer(
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
       Use stage NVDA --history for weekly stages, Stage 2 bases and daily trend checks.
-      Use stage NVDA --stats for returns after confirmed stage changes.
+      Use stage NVDA --stats for returns after stage changes versus SPY.
       Try stage NVDA AMD --to-stage 2 --within 8 --vcp for recent transitions.
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
@@ -1713,7 +1713,7 @@ def stage(
         None, help="Use the last complete NYSE week through YYYY-MM-DD."
     ),
     benchmark: str = typer.Option(
-        "SPY", help="Relative strength comparison. Does not determine stage."
+        "SPY", help="Compare relative strength and --stats returns. Does not determine stage."
     ),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = typer.Option(
@@ -1736,7 +1736,9 @@ def stage(
     --history retains the full timeline alongside matched_transitions.
     --stats returns transition_stats per symbol, overall and by_pair (e.g. 0->2).
     Each horizon counts only complete weekly paths from confirmation through --as-of.
-    Example: ofclient stage NVDA --to-stage 2 --stats
+    Check horizons.13.relative for paired samples, mean excess in percentage
+    points and the share beating the benchmark. Ties do not count as wins.
+    Example: ofclient stage NVDA --to-stage 2 --stats --benchmark QQQ
     Example: ofclient stage AAPL AMD --from-stage 1 --to-stage 2 --within 12 --vcp
     Example: ofclient stage NVDA AMD --maturity early
     """

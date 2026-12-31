@@ -68,11 +68,37 @@ def event_outcomes(bars: list[PriceBar], events: list[date]) -> dict[str, Any]:
     return dict(event_count=len(starts), event_horizons=forward_horizons(bars, starts))
 
 
+def _relative_outcomes(
+    bars: list[PriceBar], indices: list[int], period: int, prices: dict[date, float]
+) -> dict[str, Any]:
+    """Use exact session closes from the validated, contiguous benchmark series."""
+    stock = []
+    reference = []
+    for i in indices:
+        start, end = bars[i], bars[i + period]
+        if start.date not in prices or end.date not in prices:
+            continue
+        stock.append(change(end.close, start.close))
+        reference.append(change(prices[end.date], prices[start.date]))
+    excess = [a - b for a, b in zip(stock, reference, strict=True)]
+    return dict(
+        samples=len(excess),
+        mean_return_pct=fmean(stock) if stock else None,
+        mean_benchmark_return_pct=fmean(reference) if reference else None,
+        mean_excess_return_pp=fmean(excess) if excess else None,
+        outperformance_rate_pct=100 * sum(v > 0 for v in excess) / len(excess) if excess else None,
+    )
+
+
 def forward_horizons(
-    bars: list[PriceBar], starts: list[int], periods: tuple[int, ...] = (1, 5, 10, 20)
+    bars: list[PriceBar],
+    starts: list[int],
+    periods: tuple[int, ...] = (1, 5, 10, 20),
+    *,
+    benchmark_prices: dict[date, float] | None = None,
 ) -> dict[str, Any]:
     """Measure complete close-to-close paths in units of the supplied bars."""
-    horizons = {}
+    horizons: dict[str, dict[str, Any]] = {}
     for n in periods:
         valid = [i for i in starts if i + n < len(bars)]
         returns = [change(bars[i + n].close, bars[i].close) for i in valid]
@@ -90,6 +116,8 @@ def forward_horizons(
             positive_rate_pct=100 * sum(r > 0 for r in returns) / len(valid) if valid else None,
             worst_drawdown_pct=min(drawdowns, default=None),
         )
+        if benchmark_prices is not None:
+            horizons[str(n)]["relative"] = _relative_outcomes(bars, valid, n, benchmark_prices)
     return horizons
 
 

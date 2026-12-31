@@ -287,3 +287,14 @@ The chart window counts daily bars. The stats window counts completed weeks
 Stage 2. Check `by_pair["0->2"].horizons["13"].samples` for the number of
 transitional-to-advancing changes with 13 full follow-up weeks. Recent
 changes count toward `count` even when their follow-up is incomplete.
+
+To compare those changes with QQQ instead of the default SPY, run
+
+```bash
+ofclient stage AAPL --stats --to-stage 2 --benchmark QQQ | jq '.data.results.AAPL.transition_stats.horizons["13"].relative'
+```
+
+Compare `relative.samples` with the horizon's absolute `samples`.
+Only dates available for both symbols count toward the mean excess
+return in percentage points and the percentage of strict wins. Missing
+benchmark history leaves absolute returns available.

@@ -1355,6 +1355,21 @@ def test_stage_transition_scan_uses_confirmation_dates_and_point_in_time_vcp() -
         assert list(stats["by_pair"]) == ["1->2"]
         assert stats["horizons"]["4"]["samples"] == 1
         assert stats["horizons"]["26"]["samples"] == 0
+        assert stats["benchmark"] == "SPY"
+        assert stats["horizons"]["4"]["relative"]["mean_excess_return_pp"] == 0
+        from onefinance.core.errors import InsufficientDataError
+
+        with patch.object(
+            client,
+            "get_price_series",
+            side_effect=[client.get_price_series.return_value, InsufficientDataError("missing")],
+        ):
+            degraded = run("--stats", "--benchmark", "QQQ", "--from-stage", "1", "--to-stage", "2")
+        result = degraded["data"]["results"]["SPY"]
+        h = result["transition_stats"]["horizons"]["4"]
+        assert h["samples"] == 1 and h["relative"]["samples"] == 0
+        assert h["relative"]["mean_excess_return_pp"] is None
+        assert any("Benchmark" in warning for warning in result["warnings"])
         assert not run("--stats", "--within", "1")["data"]["results"]
         assert event["date"] == since == event["vcp"]["as_of"]
         assert item["vcp"]["as_of"] == str(days[-1])
@@ -1466,14 +1481,59 @@ def test_transition_stats_use_confirmation_close_and_only_complete_paths() -> No
         dict(date=weeks[i].date, previous_stage=a, stage=b)
         for i, a, b in [(1, None, 2), (5, 2, None), (9, None, 2)]
     ]
-    stats = transition_outcomes(weeks, events)
+    stats = transition_outcomes(weeks, events, "QQQ", {w.date: 100 for w in weeks[5:]})
+    assert stats["benchmark"] == "QQQ"
+    empty = dict(
+        samples=0,
+        mean_return_pct=None,
+        mean_benchmark_return_pct=None,
+        mean_excess_return_pp=None,
+        outperformance_rate_pct=None,
+    )
+    assert stats["by_pair"]["0->2"]["horizons"]["4"]["relative"] == empty
     assert stats["count"] == 3
     assert stats["horizons"]["4"] == dict(
-        samples=2, mean_return_pct=5, positive_rate_pct=50, worst_drawdown_pct=-40
+        samples=2,
+        mean_return_pct=5,
+        positive_rate_pct=50,
+        worst_drawdown_pct=-40,
+        relative=dict(
+            samples=1,
+            mean_return_pct=0,
+            mean_benchmark_return_pct=0,
+            mean_excess_return_pp=0,
+            outperformance_rate_pct=0,
+        ),
     )
     assert stats["by_pair"]["0->2"]["count"] == 2
     assert stats["by_pair"]["0->2"]["horizons"]["4"]["samples"] == 1
     assert stats["by_pair"]["2->0"]["horizons"]["4"]["mean_return_pct"] == 0
     assert stats["horizons"]["13"] == dict(
-        samples=0, mean_return_pct=None, positive_rate_pct=None, worst_drawdown_pct=None
+        samples=0,
+        mean_return_pct=None,
+        positive_rate_pct=None,
+        worst_drawdown_pct=None,
+        relative=empty,
     )
+
+
+def test_transition_excess_uses_same_dates_and_counts_strict_wins() -> None:
+    from onefinance.indicators.stage import transition_outcomes
+
+    weeks = bars([100, 100, 100, 100, 110, 90])
+    events = [dict(date=w.date, previous_stage=1, stage=2) for w in weeks[:2]]
+    prices: dict[date, float] = {
+        w.date: price for w, price in zip(weeks, [100, 100, 100, 100, 105, 95], strict=True)
+    }
+    stats = transition_outcomes(weeks, events, "QQQ", prices)
+    group = stats["by_pair"]["1->2"]["horizons"]["4"]["relative"]
+    assert group == dict(
+        samples=2,
+        mean_return_pct=0,
+        mean_benchmark_return_pct=0,
+        mean_excess_return_pp=0,
+        outperformance_rate_pct=50,
+    )
+    del prices[weeks[-1].date]
+    relative = transition_outcomes(weeks, events, "QQQ", prices)["horizons"]["4"]["relative"]
+    assert relative["samples"] == 1 and relative["mean_excess_return_pp"] == 5

@@ -68,7 +68,12 @@ def _recent_changes(
     return matches
 
 
-def transition_outcomes(weeks: list[PriceBar], matches: list[dict[str, Any]]) -> dict[str, Any]:
+def transition_outcomes(
+    weeks: list[PriceBar],
+    matches: list[dict[str, Any]],
+    benchmark: str,
+    prices: dict[date, float],
+) -> dict[str, Any]:
     """Measure from the confirmation close through the scan cutoff, even across later changes."""
     index = {w.date: i for i, w in enumerate(weeks)}
     pairs: dict[str, list[int]] = {}
@@ -80,12 +85,14 @@ def transition_outcomes(weeks: list[PriceBar], matches: list[dict[str, Any]]) ->
         pairs.setdefault(pair, []).append(i)
 
     def summarize(indices: list[int]) -> dict[str, Any]:
-        return dict(
-            count=len(indices),
-            horizons=forward_horizons(weeks, indices, TRANSITION_HORIZONS),
-        )
+        horizons = forward_horizons(weeks, indices, TRANSITION_HORIZONS, benchmark_prices=prices)
+        return dict(count=len(indices), horizons=horizons)
 
-    return dict(**summarize(starts), by_pair={k: summarize(v) for k, v in pairs.items()})
+    return dict(
+        benchmark=benchmark,
+        **summarize(starts),
+        by_pair={k: summarize(v) for k, v in pairs.items()},
+    )
 
 
 def weekly_stage(weeks: list[PriceBar], history: bool = False) -> dict[str, Any]:
@@ -241,6 +248,7 @@ def scan_stages(
     first_error = None
     ref = None
     ref_error = None
+    benchmark_prices: dict[date, float] = {}
     for name in requested:
         try:
             symbol = normalize_symbol(name)
@@ -281,8 +289,6 @@ def scan_stages(
                 del data["history"]
             if not data["matched_transitions"]:
                 continue
-            if stats:
-                data["transition_stats"] = transition_outcomes(weeks, data["matched_transitions"])
         if with_vcp:
             data["vcp"] = _vcp_at(daily, end)
             if vcp_state and data["vcp"]["state"] != vcp_state:
@@ -303,6 +309,15 @@ def scan_stages(
             meta["benchmark"] = dict(symbol=benchmark, error=ref_error)
         else:
             meta["benchmark"] = dict(symbol=benchmark, **ref.metadata)
+        if stats:
+            if ref and not benchmark_prices:
+                benchmark_prices = {b.date: b.close for b in ref.bars}
+            outcomes = transition_outcomes(
+                weeks, data["matched_transitions"], benchmark, benchmark_prices
+            )
+            data["transition_stats"] = outcomes
+            if any(h["relative"]["samples"] < h["samples"] for h in outcomes["horizons"].values()):
+                warnings.append("Benchmark history does not cover all transition returns.")
         rs = relative_strength(daily, ref.bars if ref else [])
         rs.pop("line")
         values = trend(daily)

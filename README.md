@@ -628,7 +628,7 @@ ofclient stage AAPL NVDA AMD --to-stage 2 --within 52 --transition-vcp-state bro
 
 ```bash
 ofclient stage AAPL --stats --as-of 2026-06-30
-ofclient stage NVDA AMD --to-stage 2 --within 104 --stats
+ofclient stage NVDA AMD --to-stage 2 --within 104 --stats --benchmark QQQ
 ofclient stage NVDA --stats | jq '.data.results.NVDA.transition_stats.by_pair["0->2"]'
 ```
 
@@ -647,6 +647,18 @@ and `26` measure weeks after the confirmation close. Each includes
 including the confirmation close). With zero samples these metrics are null.
 Paths may overlap and continue through later stage changes. These price
 returns exclude dividends and trading costs.
+
+Each horizon also has a `relative` object, overall and under each pair.
+`transition_stats.benchmark` defaults to SPY. Set `--benchmark` to change
+both this comparison and cutoff relative strength. The benchmark does
+not affect stage classification. Only exact confirmation and end dates
+with validated benchmark coverage enter `relative.samples`. Its
+`mean_return_pct` and `mean_benchmark_return_pct` use that same subset.
+`mean_excess_return_pp` averages stock return minus benchmark return in
+percentage points. `outperformance_rate_pct` counts strictly positive
+differences as wins, including ties in the denominator. Missing benchmark
+coverage raises a warning and leaves absolute statistics intact. Zero
+paired samples give null comparison metrics.
 
 #### Stage 2 base count
 

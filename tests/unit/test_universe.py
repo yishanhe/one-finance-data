@@ -230,3 +230,15 @@ def test_profile_allocates_volume_and_handles_flat_prices() -> None:
     assert profile([b], 10, 70)["poc"] == 110
     with pytest.raises(InsufficientDataError):
         profile([a.model_copy(update={"volume": 0})], 4, 70)
+
+
+def test_frames_drop_partial_month_and_week() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.indicators.price_views import frames
+
+    rows = [b for b in series(1, 1100) if _is_trading_day(b.date)]
+    data = frames(rows[:-1])
+    assert data["frames"]["monthly"]["as_of"] == date(2023, 12, 29)
+    assert data["frames"]["weekly"]["as_of"] == date(2023, 12, 29)
+    assert data["trend_alignment"] == "up"
+    assert frames(rows[-10:])["trend_alignment"] == "unknown"

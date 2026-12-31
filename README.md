@@ -1762,3 +1762,17 @@ Flat bars use one bin. Missing volume or a short window prevents calculation.
 POC is the busiest bin midpoint. Expand to the higher-volume neighbor
 until the target percentage is covered, preferring lower prices on ties.
 VAL and VAH are the outside edges. covered_pct reports actual coverage.
+
+## Completed timeframes
+
+```bash
+ofclient frames AAPL --as-of 2026-06-30
+```
+
+frames compares settled daily bars with complete NYSE weeks and months.
+Each frame has its own as_of. Up means close > MA20 > MA20 five bars
+earlier, down reverses both inequalities, otherwise mixed. Under 25 bars
+gives unknown. trend_alignment requires agreement. Each frame runs the
+20-bar breakout and VCP (width 3, two contractions, 10% final depth).
+aligned_patterns lists detectors active on all three frames, counting
+broken_out, retested or contracting. Inspect individual states for details.

@@ -146,6 +146,7 @@ app = typer.Typer(
       Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
       Use matrix for pairwise close ratios, relative returns and 20-day momentum z-scores.
       Use profile for estimated volume by price, POC, VAH and VAL.
+      Use frames for daily, weekly and monthly trend and pattern alignment.
       Use rotation for sector ETF strength and changes in leadership.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
       Python and MCP expose get_structure, get_ftd and get_vcp.
@@ -1901,6 +1902,27 @@ def profile(
         raise InsufficientDataError("Not enough sessions for --window.")
     data = profile(series.bars[-window:], bins, value_area)
     _emit(make_envelope("profile", data, series.metadata), fmt)
+
+
+@app.command()
+def frames(
+    symbol: str = typer.Argument(...),
+    as_of: str | None = typer.Option(None, help="Completed US session through YYYY-MM-DD."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Use frames for daily, weekly and monthly trend and pattern alignment.
+
+    Example: ofclient frames AAPL --as-of 2026-06-30
+    """
+    from onefinance.core.series import daily_prices
+    from onefinance.indicators.price_views import frames
+
+    series = daily_prices(_make_client(config), symbol, as_of, provider, no_cache, 1900)
+    data = frames(series.bars)
+    _emit(make_envelope("frames", data, series.metadata), fmt)
 
 
 @app.command()

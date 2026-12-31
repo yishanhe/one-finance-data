@@ -32,6 +32,7 @@ from onefinance.cli.format import (
     print_json,
     print_table,
 )
+from onefinance.cli.watchlists import manage, members
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import (
@@ -136,6 +137,7 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
+      Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
@@ -1566,8 +1568,48 @@ def options_walls(
 
 
 @app.command()
+def watchlist(
+    action: str = typer.Argument(..., help="list, create, show, add, remove or import"),
+    name: str | None = typer.Argument(None),
+    symbols: list[str] | None = typer.Argument(None),
+    etf: str | None = typer.Option(
+        None, help="Import currently reported holdings, possibly partial."
+    ),
+    provider: str | None = typer.Option(None),
+    no_cache: bool = typer.Option(False, "--no-cache"),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
+    fmt: str = typer.Option("json", "--format"),
+) -> None:
+    """Manage local groups. Example: watchlist import chips --etf SOXX."""
+    items = symbols or []
+    meta: dict[str, Any] = {}
+    if action == "import":
+        if not etf or items or not name:
+            raise InvalidArgumentError("Use watchlist import NAME --etf SYMBOL.")
+        holdings = _make_client(config).get_fund_holdings(etf, provider=provider, no_cache=no_cache)
+        for h in holdings:
+            if h.symbol:
+                try:
+                    items.append(normalize_symbol(h.symbol))
+                except InvalidArgumentError:
+                    continue
+        if not items:
+            raise InsufficientDataError("No usable holdings.")
+        meta.update(
+            etf=etf,
+            skipped=len(holdings) - len(items),
+            sources=sorted({h.source for h in holdings}),
+            warning="Holdings may be partial and reflect current membership.",
+        )
+    elif etf is not None:
+        raise InvalidArgumentError("--etf requires import.")
+    _emit(make_envelope("watchlist", manage(action, name, items), meta), fmt)
+
+
+@app.command()
 def scan(
     symbols: list[str] | None = typer.Argument(None),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     symbols_file: str | None = typer.Option(None),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG"),
     fmt: str = typer.Option("json", "--format"),
@@ -1595,7 +1637,7 @@ def scan(
 
     result = screen(
         _make_client(config),
-        read_symbols(symbols or [], symbols_file),
+        read_symbols(members(symbols, watchlist, optional=True), symbols_file),
         as_of=as_of,
         benchmark=benchmark,
         stage=stage,
@@ -1616,6 +1658,7 @@ def scan(
 @app.command()
 def rank(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1637,7 +1680,7 @@ def rank(
     data, meta = scan_universe(
         _make_client(config),
         "rank",
-        symbols or [],
+        members(symbols, watchlist, optional=True),
         symbols_file,
         as_of,
         provider,
@@ -1650,6 +1693,7 @@ def rank(
 @app.command()
 def breadth(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1670,7 +1714,7 @@ def breadth(
     data, meta = scan_universe(
         _make_client(config),
         "breadth",
-        symbols or [],
+        members(symbols, watchlist, optional=True),
         symbols_file,
         as_of,
         provider,
@@ -1683,6 +1727,7 @@ def breadth(
 @app.command()
 def rotation(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     symbols_file: str | None = typer.Option(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
@@ -1704,7 +1749,7 @@ def rotation(
     data, meta = scan_universe(
         _make_client(config),
         "rotation",
-        symbols or [],
+        members(symbols, watchlist, optional=True),
         symbols_file,
         as_of,
         provider,
@@ -1831,7 +1876,8 @@ def vcp(
 
 @app.command()
 def stage(
-    symbols: list[str] = typer.Argument(..., help="One or more US symbols, e.g. NVDA AMD."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    symbols: list[str] | None = typer.Argument(None, help="One or more US symbols, e.g. NVDA AMD."),
     within: int | None = typer.Option(
         None, help="Require a change in the last 1–225 completed weeks."
     ),
@@ -1904,6 +1950,7 @@ def stage(
     """
     from onefinance.indicators.stage import scan_stages
 
+    symbols = members(symbols, watchlist)
     data, meta = scan_stages(
         _make_client(config),
         symbols,
@@ -1928,7 +1975,8 @@ def stage(
 
 @app.command()
 def patterns(
-    symbols: list[str] = typer.Argument(..., help="One or more US tickers, e.g. NVDA AMD."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    symbols: list[str] | None = typer.Argument(None, help="One or more US tickers, e.g. NVDA AMD."),
     lifecycle: bool = typer.Option(
         False, "--lifecycle", help="Initial state and subsequent changes over --within N (N >= 2)."
     ),
@@ -2052,6 +2100,7 @@ def patterns(
     results: dict[str, Any] = {}
     errors: dict[str, Any] = {}
     sources: dict[str, Any] = {}
+    symbols = members(symbols, watchlist)
     unique = list(dict.fromkeys(s.strip().upper() for s in symbols))
     first_error: FinanceError | None = None
     for symbol in unique:

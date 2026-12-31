@@ -1,6 +1,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 from typer.testing import CliRunner
@@ -114,3 +115,16 @@ def test_scan_ranks_before_filters_and_shares_history() -> None:
         assert r.exit_code == 0, r.stdout
         assert json.loads(r.stdout)["data"]["results"]["A"]["checks"]["pattern"] is not None
     assert client.get_price_series.call_count == 5
+
+
+def test_local_lists(tmp_path: Path) -> None:
+    with patch.dict("os.environ", OFCLIENT_WATCHLIST_DIR=str(tmp_path)):
+
+        def run(*args: str) -> dict[str, Any]:
+            return dict(json.loads(CliRunner().invoke(app, ["watchlist", *args]).stdout))
+
+        assert run("create", "chips", "amd", "AMD")["data"]["count"] == 1
+        assert run("add", "chips", "MU")["data"]["symbols"] == ["AMD", "MU"]
+        assert run("add", "chips", "A", "bad!")["status"] == "error"
+        assert run("remove", "chips", "amd")["data"]["symbols"] == ["MU"]
+        assert run("list")["data"]["names"] == ["chips"]

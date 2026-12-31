@@ -1677,3 +1677,22 @@ percent from the nearest matched pivot, filtered by absolute magnitude.
 estimated reports through N calendar days after the cutoff. Unknown dates
 stay null. Inspect results, checks, evidence, errors and metadata.by_symbol.
 Sync, async and MCP get_scan accept a list of symbols and snake_case options.
+
+## Local ticker groups
+
+```bash
+ofclient watchlist create chips NVDA AMD
+ofclient watchlist add chips MU
+ofclient watchlist import chips --etf SOXX
+ofclient watchlist show chips
+ofclient watchlist remove chips MU
+ofclient watchlist list
+ofclient scan --watchlist chips --patterns vcp
+```
+
+Named lists can represent sectors or custom universes. Stored in
+~/.onefinance/watchlists.sqlite3 (override with OFCLIENT_WATCHLIST_DIR).
+Import merges available ETF holdings and skips unsupported symbols.
+Sources can report only top positions. Historical scans use today's saved
+members, which can bias comparisons. Pass --watchlist to rank, breadth,
+rotation, stage, patterns or scan to include the saved tickers.

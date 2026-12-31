@@ -17,6 +17,7 @@ _FRESHNESS: dict[str, str] = {
     "chart": "B",
     "options-walls": "B",
     "structure": "A",
+    "watchlist": "A",
     "scan": "A",
     "rank": "A",
     "breadth": "A",
@@ -81,6 +82,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient chart NVDA --as-of 2026-12-18",
     ],
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
+    "watchlist": [
+        "ofclient watchlist create chips NVDA AMD",
+        "ofclient watchlist import chips --etf SOXX",
+    ],
     "scan": ["ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only"],
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
@@ -640,6 +645,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "watchlist": "name symbols count names",
         "scan": "as_of benchmark ranked results errors",
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
@@ -709,6 +715,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "chart",
             "options-walls",
             "structure",
+            "watchlist",
             "scan",
             "rank",
             "breadth",

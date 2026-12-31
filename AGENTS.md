@@ -83,6 +83,9 @@ These are observed API facts, not visible from the code alone.
 - **Yahoo (yfinance)**:
   - It returns an all-NaN placeholder row for an exchange closure (`^VIX` on
     Christmas). Drop it; never interpolate a bad bar on a trading day.
+  - At 20:49 ET on 2026-12-30 the Yahoo chart response for NVDA and SPY held
+    a final row with null close and adjusted close despite valid OHL and volume.
+    The invalid row is skipped and reported as a missing trailing session.
   - It has briefly omitted the just-closed session around 20:00 ET, and has
     served an all-NaN row for a full trading day for every symbol (2026-12-22,
     restored by 2026-12-24). `get_price_history` fills such interior gaps

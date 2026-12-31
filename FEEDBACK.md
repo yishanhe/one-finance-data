@@ -6,18 +6,6 @@ Only unresolved items remain. Completed fixes and closed investigations have bee
 removed. Review on 2026-12-15: 1,566 non-integration tests passed. The CLI tests
 also passed on Typer 0.26.0, 0.27.2 and 0.29.3.
 
-## Invest Skills historical replay · 2026-12-18
-
-- [ ] **Cause of the missing final session near 20:00 ET (open).** On 0.4.1 at
-  20:01 ET on Dec 18, Yahoo returned AAPL bars through Dec 17 only, while
-  19:53 ET returned Dec 18. Not reproduced at 02:36 ET on Dec 19. Detection is
-  fixed after 0.5.0: the annotated series lists the session in
-  `missing_trailing_sessions`, sets `data_quality=partial` and `stale=true`,
-  and the result is cached for at most 60 seconds. Holidays and an open
-  session do not count. If it occurs again, run the command with `--verbose
-  --no-cache` and capture the UTC time and any skipped-row log line, to tell
-  an omitted row from a malformed row.
-
 ## Muse follow-up · 2026-12-14 · open remainder
 
 Muse reports 5,213 audit events and 1,499 requests from November 19 through

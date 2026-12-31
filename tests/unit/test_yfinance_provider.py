@@ -405,6 +405,20 @@ class TestGetPriceHistoryBadBar:
         assert metadata["missing_sessions"] == ["2025-12-24"]
         assert metadata["data_quality"] == "partial"
 
+    def test_missing_last_close_is_logged(
+        self, provider: YFinanceProvider, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        df = self._history(
+            {
+                datetime(2025, 12, 23): (140, 142, 139, 141, 100),
+                datetime(2025, 12, 24): (140, 141, 135, float("nan"), 200),
+            }
+        )
+        df["Adj Close"] = df["Close"]
+        rows = self._fetch(provider, df, date(2025, 12, 24))
+        assert [r.date for r in rows] == [date(2025, 12, 23)]
+        assert "2025-12-24 (invalid: Close, Adj Close)" in caplog.text
+
     def test_fails_when_no_valid_bar_remains(self, provider: YFinanceProvider) -> None:
         df = self._history({datetime(2025, 12, 23): (None, None, None, "bad", "bad")})
         with pytest.raises(ProviderError) as err:

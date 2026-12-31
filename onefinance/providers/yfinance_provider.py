@@ -475,7 +475,12 @@ class YFinanceProvider(BaseProvider):
             except Exception:
                 # Never interpolate. The gap stays visible as a missing session
                 # in price metadata and keeps the cache entry short-lived.
-                skipped.append(str(bar_date))
+                fields = ["Open", "High", "Low", "Close", "Volume"]
+                if "Adj Close" in row:
+                    fields.append("Adj Close")
+                missing = [k for k in fields if _safe_float(row.get(k)) is None]
+                detail = f" (invalid: {', '.join(missing)})" if missing else ""
+                skipped.append(f"{bar_date}{detail}")
 
         if skipped:
             if not bars:

@@ -155,7 +155,10 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
-    "financials": ["ofclient financials AAPL --statement income --period annual"],
+    "financials": [
+        "ofclient financials AAPL --statement income --period annual",
+        "ofclient financials AAPL --citations --limit 1",
+    ],
     "info": ["ofclient info AAPL"],
     "infos": ["ofclient infos AAPL MSFT"],
     "insiders": ["ofclient insiders AAPL --since 2024-01-01"],
@@ -833,6 +836,12 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "item_data_shape": base["data_shape"],
             }
         if name == "financials":
+            base["citations"] = {
+                "flag": "--citations",
+                "path": "data[].citations[FIELD]",
+                "fields": describe(m.StatementCitation)["fields"],
+                "description": "EDGAR facts and formulas. Empty for other sources.",
+            }
             base["by_statement"] = {
                 "income": describe(m.IncomeStatement),
                 "balance": describe(m.BalanceSheet),

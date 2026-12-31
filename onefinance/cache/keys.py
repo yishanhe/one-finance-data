@@ -43,11 +43,10 @@ def make_key(data_type: str, **params: Any) -> str:
     if data_type == "price_history":
         # Split coverage travels with each bar. Match the range index version.
         normalised["cache_version"] = 3
-    elif data_type in {"financials", "ratios"}:
-        # Includes date-free last-known-good keys (legacy zeros and units).
+    elif data_type == "ratios":
         normalised["cache_version"] = 3
-    elif data_type in {"earnings", "estimates"}:
-        # Older responses conflated dates or dropped EPS-only estimates.
+    elif data_type in {"financials", "earnings", "estimates"}:
+        # Older rows lack fact citations or have incompatible period semantics.
         normalised["cache_version"] = 4
     param_json = json.dumps(normalised, sort_keys=True, separators=(",", ":"))
     param_hash = hashlib.sha256(param_json.encode()).hexdigest()[:16]

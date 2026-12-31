@@ -417,3 +417,24 @@ async def test_financial_quality_matches_cli() -> None:
                 assert actual["metadata"]["derived_candidates"][0]["value"] == 40
             else:
                 assert actual["metadata"]["metrics"]["enterprise_value"]["unit"] == "millions"
+
+
+@pytest.mark.asyncio
+async def test_mcp_statement_citations_are_opt_in(tmp_path: Path) -> None:
+    from onefinance.providers.edgar import SecEdgarProvider
+    from tests.unit.test_edgar_provider import _fake_get
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=_fake_get),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        server = build_server(client)
+        for show in (False, True):
+            result = await server.call_tool("get_financials", {"symbol": "AAPL", "citations": show})
+            assert isinstance(result, CallToolResult) and result.structured_content is not None
+            row = result.structured_content["data"][0]
+            if show:
+                assert row["citations"]["revenue"]["tag"] == "us-gaap:Revenues"
+            else:
+                assert "citations" not in row

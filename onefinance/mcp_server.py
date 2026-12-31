@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from onefinance._version import __version__
 from onefinance.audit._capture import capture_cache_activity
-from onefinance.cli.format import make_envelope, records
+from onefinance.cli.format import make_envelope, records, statement_records
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError
 from onefinance.core.models import OptionChain
@@ -69,6 +69,7 @@ def _call[T](
     fetch: Callable[[], T],
     *,
     quality: Callable[[T], dict[str, Any]] | None = None,
+    serialize: Callable[[T], Any] = _dump,
 ) -> dict[str, Any]:
     """Run one client call and wrap it in the CLI envelope with provenance."""
     try:
@@ -76,7 +77,7 @@ def _call[T](
             result = fetch()
     except FinanceError as exc:
         raise ToolError(json.dumps(exc.to_dict())) from exc
-    data = _dump(result)
+    data = serialize(result)
     cache = activity.metadata
     rows = len(data) if isinstance(data, list) else 1
     metadata = {
@@ -204,16 +205,21 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
     @tool
     def get_financials(
-        symbol: str, statement: Statement = "income", period: Period = "annual"
+        symbol: str,
+        statement: Statement = "income",
+        period: Period = "annual",
+        citations: bool = False,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
+        Set citations=true for per-field EDGAR sources and derived formulas.
         Check metadata.quality_issues and metadata.derived_candidates.
         """
         return _call(
             "financials",
             lambda: c().get_financials(symbol, statement, period),
             quality=statement_quality,
+            serialize=lambda rows: statement_records(rows, citations),
         )
 
     @tool

@@ -319,6 +319,7 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 # Fundamentals
 ofclient financials AAPL --statement income --period annual
 ofclient financials AAPL --statement balance --limit 1
+ofclient financials AAPL --provider edgar --citations --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
@@ -1313,6 +1314,16 @@ Income rows include `net_income_attributable` (parent), `net_income_common`
 `eps_diluted` stay the reported values. Check EPS against `net_income_common`
 and the matching weighted share count. Alpha Vantage income statements have
 neither common income nor weighted-share fields.
+
+**Statement citations.** Use `financials --citations` or MCP
+`get_financials(citations=True)`. In Python and Async, inspect
+`row.citations` directly. Each EDGAR entry is keyed by the normalized field
+name. It identifies the selected XBRL tag, unit, period, form, filing date,
+accession and SEC filing index URL when available. Follow `inputs` on the same
+row for derived free cash flow. Other providers currently return an empty map.
+Comparative figures on one row can come from different filings. `filed` has
+day precision and cannot establish intraday availability. Forced statement
+queries have their own cache.
 
 **Balance sheets.** EDGAR and Finnhub report `total_debt` only for a combined
 debt fact. A lone long-term balance leaves it null. `current_debt` and

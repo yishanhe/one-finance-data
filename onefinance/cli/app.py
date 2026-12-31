@@ -33,6 +33,7 @@ from onefinance.cli.format import (
     print_csv,
     print_json,
     print_table,
+    statement_records,
 )
 from onefinance.cli.watchlists import manage, members
 from onefinance.core._symbols import normalize_symbol
@@ -719,6 +720,9 @@ def financials(
     limit: int | None = typer.Option(
         None, "--limit", "-n", help="Max number of periods to return (most recent first)"
     ),
+    citations: bool = typer.Option(
+        False, "--citations", help="Include per-field EDGAR sources and formulas."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -739,6 +743,7 @@ def financials(
 
     EXAMPLES
       ofclient financials AAPL --statement income --period annual
+      ofclient financials AAPL --citations --limit 1
       ofclient financials MSFT --statement balance --period quarterly
     """
     if statement not in _VALID_STATEMENTS:
@@ -765,6 +770,7 @@ def financials(
             statement=statement,
             period=period,
             date=date.today(),
+            provider=provider,
         )
         _dry_run_response("financials", key, client, no_cache=no_cache)
         return
@@ -780,7 +786,7 @@ def financials(
         )
         if limit is not None and limit > 0:
             results = results[:limit]
-        data = [r.model_dump(mode="json") for r in results]
+        data = statement_records(results, citations)
         source = results[0].source if results else "none"
         _emit(
             make_envelope(

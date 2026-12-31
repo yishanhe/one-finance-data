@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import date
 from typing import Any
 
@@ -44,6 +45,7 @@ from onefinance.core.models import (
     IncomeStatement,
     SecFiling,
     SecFilingDocument,
+    StatementCitation,
 )
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._http import HttpProviderMixin
@@ -109,6 +111,31 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
 # Duration-fact span windows (days) for annual vs quarterly.
 _ANNUAL_SPAN = (350, 380)
 _QUARTER_SPAN = (80, 100)
+
+
+def _citation(cik: int, fact: dict[str, Any], end: date) -> StatementCitation:
+    accession = str(fact.get("accn") or "")
+    if not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", accession):
+        accession = ""
+    url = None
+    if accession:
+        url = _ARCHIVE_URL.format(
+            cik=cik, accession=accession.replace("-", ""), document=f"{accession}-index.html"
+        )
+    try:
+        filed = parse_iso_date(fact["filed"])
+    except (KeyError, TypeError, ValueError):
+        filed = None
+    return StatementCitation(
+        tag="us-gaap:" + fact["tag"],
+        unit=fact["unit"],
+        form=fact["form"],
+        accession=accession or None,
+        url=url,
+        filed=filed,
+        start=fact.get("start"),
+        end=end,
+    )
 
 
 class SecEdgarProvider(HttpProviderMixin, BaseProvider):
@@ -312,6 +339,13 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             fp = "FY" if annual else str(anchor_fact.get("fp") or "Q")
             period_label = f"{end.year}-{fp}"
 
+            # Comparative values can come from different filings, even in one row.
+            citations = {
+                name: _citation(cik, facts[end], end)
+                for name, facts in field_facts.items()
+                if end in facts and _safe_float(facts[end].get("val")) is not None
+            }
+
             def val(field: str) -> float | None:
                 f = field_facts.get(field, {}).get(end)
                 return _safe_float(f.get("val")) if f else None
@@ -321,6 +355,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     IncomeStatement(
                         symbol=sym,
                         period=period_label,
+                        citations=citations,
                         fiscal_date=end,
                         revenue=val("revenue"),
                         cost_of_revenue=val("cost_of_revenue"),
@@ -343,6 +378,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     BalanceSheet(
                         symbol=sym,
                         period=period_label,
+                        citations=citations,
                         fiscal_date=end,
                         total_assets=val("total_assets"),
                         total_liabilities=val("total_liabilities"),
@@ -356,10 +392,19 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             else:
                 ocf = val("operating_cash_flow")
                 capex = val("capital_expenditure")
+                if ocf is not None and capex is not None:
+                    citations["free_cash_flow"] = StatementCitation(
+                        unit="USD",
+                        end=end,
+                        start=citations["operating_cash_flow"].start,
+                        formula="operating_cash_flow - capital_expenditure",
+                        inputs=("operating_cash_flow", "capital_expenditure"),
+                    )
                 results.append(
                     CashFlow(
                         symbol=sym,
                         period=period_label,
+                        citations=citations,
                         fiscal_date=end,
                         operating_cash_flow=ocf,
                         capital_expenditure=capex,
@@ -410,8 +455,10 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             if not tag_data:
                 continue
             units = tag_data.get("units") or {}
-            unit_facts = units.get("USD") or units.get("USD/shares") or units.get("shares") or []
-            for fact in unit_facts:
+            unit = next((key for key in ("USD", "USD/shares", "shares") if units.get(key)), None)
+            if unit is None:
+                continue
+            for fact in units[unit]:
                 if not self._period_match(fact, annual=annual, is_duration=is_duration):
                     continue
                 try:
@@ -420,7 +467,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     continue
                 prev = out.get(end)
                 if prev is None or str(fact.get("filed", "")) > str(prev.get("filed", "")):
-                    out[end] = fact
+                    out[end] = {**fact, "unit": unit, "tag": tag}
         return out
 
     @staticmethod

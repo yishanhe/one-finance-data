@@ -10,6 +10,14 @@ from typing import Any
 
 from onefinance.audit._capture import current_metadata
 from onefinance.core.errors import FinanceError
+from onefinance.core.quality import Statement
+
+
+def statement_records(rows: list[Statement], citations: bool) -> list[dict[str, Any]]:
+    """Keep per-field citations in the cache and opt into their larger wire format."""
+    return [
+        row.model_dump(mode="json", exclude=None if citations else {"citations"}) for row in rows
+    ]
 
 
 def records(data: Any) -> list[dict[str, Any]]:

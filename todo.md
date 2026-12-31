@@ -40,6 +40,9 @@ within a priority. Check each item in its implementation commit.
 - [ ] R002 **Metric citations** (Adapter)
   Carry accession, filing URL, form, tag, original unit, period, source field
   and publication time. Link derived values to their input IDs and formula.
+  - [x] Trace EDGAR facts and free cash flow to filings in Python, CLI and MCP.
+  - [ ] Extend citations to other providers and obtain acceptance timestamps
+    for historical cutoff checks where available.
 - [ ] R003 **Comparable units** (Reuse)
   Standardize currency scale, percent versus fraction, capex signs and split
   basis. Preserve raw values and reject incompatible joins.

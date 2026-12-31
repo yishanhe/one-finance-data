@@ -789,7 +789,7 @@ class OneFinanceClient:
         return self._cached_date_symbol_fetch(
             symbol,
             endpoint="financials",
-            key_params={"statement": statement, "period": period},
+            key_params={"statement": statement, "period": period, "provider": provider},
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,

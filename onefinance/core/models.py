@@ -105,6 +105,21 @@ class Quote(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
+class StatementCitation(FinanceModel):
+    """One reported fact or a formula referencing fields on this statement row."""
+
+    unit: str
+    start: date | None = None
+    end: date
+    tag: str | None = None
+    form: str | None = None
+    filed: date | None = None
+    accession: str | None = None
+    url: str | None = None
+    formula: str | None = None
+    inputs: tuple[str, ...] = ()
+
+
 class IncomeStatement(FinanceModel):
     """Normalised income statement for a fiscal period."""
 
@@ -131,6 +146,7 @@ class IncomeStatement(FinanceModel):
     net_income_common: float | None = None
     weighted_avg_shares_basic: float | None = None
     weighted_avg_shares_diluted: float | None = None
+    citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
 class BalanceSheet(FinanceModel):
@@ -164,6 +180,7 @@ class BalanceSheet(FinanceModel):
     noncurrent_debt: float | None = None
     finance_lease_liability: float | None = None
     operating_lease_liability: float | None = None
+    citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
 class CashFlow(FinanceModel):
@@ -184,6 +201,7 @@ class CashFlow(FinanceModel):
     change_in_working_capital: float | None = None
     stock_based_compensation: float | None = None
     common_stock_repurchased: float | None = None
+    citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

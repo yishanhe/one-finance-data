@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
 
+from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import NotSupportedError, ProviderError
 from onefinance.core.models import (
     BalanceSheet,
@@ -20,6 +22,7 @@ from onefinance.core.models import (
 from onefinance.core.quality import statement_quality
 from onefinance.providers._utils import utc_now
 from onefinance.providers.edgar import SecEdgarProvider
+from tests.unit.test_cli_cache_metadata import invoke
 
 _TICKERS = {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}}
 
@@ -48,6 +51,7 @@ _FACTS = {
                         "start": "2023-10-01",
                         "end": "2024-09-28",
                         "val": 391e9,
+                        "accn": "0000320193-24-000123",
                         "form": "10-K",
                         "fp": "FY",
                         "fy": 2024,
@@ -477,3 +481,38 @@ class TestGetSecFilingText:
             with pytest.raises(NotSupportedError):
                 provider.get_sec_filing_text(self._filing("https://example.com/filing.htm"))
         request.assert_not_called()
+
+
+def test_statement_citations_survive_cache(tmp_path: Path) -> None:
+    args = ["financials", "AAPL", "--limit", "1"]
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=_fake_get),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        assert "citations" not in invoke(client, args)["data"][0]
+    with OneFinanceClient(SecEdgarProvider(), cache_dir=tmp_path, audit=False) as client:
+        response = invoke(client, [*args, "--citations"])
+        assert response["metadata"]["cache_hit"]
+        refs = response["data"][0]["citations"]
+        assert refs["revenue"]["tag"] == "us-gaap:Revenues"
+        assert refs["revenue"]["unit"] == "USD"
+        assert refs["revenue"]["start"] == "2023-10-01"
+        assert refs["revenue"]["filed"] == "2024-11-01"
+        assert refs["revenue"]["url"] == (
+            "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/"
+            "0000320193-24-000123-index.html"
+        )
+        assert refs["net_income"]["url"] is None
+        assert refs["eps_diluted"]["unit"] == "USD/shares"
+        assert refs["weighted_avg_shares_basic"]["unit"] == "shares"
+        assert "eps_basic" not in refs
+
+
+def test_fcf_cites_components(provider: SecEdgarProvider) -> None:
+    with patch.object(provider, "_get_json", side_effect=_fake_get):
+        row = provider.get_financials("AAPL", "cashflow", "annual")[0]
+    ref = row.citations["free_cash_flow"]
+    assert ref.tag is None and ref.formula == "operating_cash_flow - capital_expenditure"
+    assert ref.inputs == ("operating_cash_flow", "capital_expenditure")
+    assert all(row.citations[name].tag for name in ref.inputs)

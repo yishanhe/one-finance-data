@@ -15,7 +15,6 @@ from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidA
 from onefinance.core.models import PriceBar
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.patterns import trend_checks, vcp
-from onefinance.indicators.scanner import _validated
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, relative_strength, trend, volume_ratio
 from onefinance.indicators.swings import scan_swings
@@ -199,6 +198,8 @@ def scan_stages(
         fetch_start = min(start, first_monday - timedelta(days=400))
 
     def fetch(name: str) -> PriceSeries:
+        from onefinance.indicators.scanner import _validated
+
         if not uses_nyse_calendar(name):
             raise InvalidArgumentError(f"{name} requires a different calendar.")
         series = client.get_price_series(
@@ -332,3 +333,26 @@ def scan_stages(
             transition_vcp_state=transition_vcp_state,
         )
     return dict(results=results, errors=errors), metadata
+
+
+def stage_timeline(daily: list[PriceBar], days: list[date]) -> dict[date, str]:
+    """Resolve each close against the last fully settled week, never a future Friday."""
+    from bisect import bisect_right
+
+    try:
+        weeks = weekly_bars(daily, len(daily))
+    except InsufficientDataError:
+        return dict.fromkeys(days, "unknown")
+    ends = [w.date for w in weeks]
+    labels: dict[int, str] = {}
+    timeline = {}
+    for day in days:
+        count = bisect_right(ends, day)
+        if count not in labels:
+            if count < 35:
+                labels[count] = "unknown"
+            else:
+                result = weekly_stage(weeks[max(0, count - WEEK_COUNT) : count])
+                labels[count] = str(result["stage"] or 0)
+        timeline[day] = labels[count]
+    return timeline

@@ -817,6 +817,29 @@ A rolling range can generate multiple trigger dates. Use `stage` for
 non-overlapping Stage 2 bases across detectors. Detectors without a dated
 trigger omit the event fields.
 
+#### Historical outcomes by trading stage
+
+```bash
+ofclient patterns NVDA --include vcp,breakout --within 756 --by-stage
+ofclient patterns AAPL AMD --category growth --within 252 --by-stage
+```
+
+`--by-stage` implies `--stats` and requires `--within 2–1260`. Python and
+MCP accept `by_stage=True` and `"by_stage": true` respectively. Each detector
+keeps its overall statistics and adds `stats.by_stage` keyed by the stages
+observed in the window. Keys 1–4 follow `ofclient stage`, 0 means transitional
+and `unknown` marks unavailable history (including fewer than 35 full weeks).
+
+The label at each close uses only completed weeks through that date, up to
+260 weeks. The additional daily history is used for staging only. Each bar
+counts toward its own stage's match rate. A consecutive run belongs to its
+first observed bar's stage, even across a later transition. For dated events,
+`event_stages` maps trigger dates to stages. Compare
+`stats.by_stage["2"].event_horizons["20"]` with the same field under
+`"3"` for 20-bar returns after independent triggers. Check `samples` in
+each group. Return paths may cross stages and are truncated only by the
+overall cutoff, with incomplete horizons excluded.
+
 #### Python and MCP pattern scans
 
 ```python

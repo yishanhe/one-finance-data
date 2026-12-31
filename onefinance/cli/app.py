@@ -143,7 +143,7 @@ app = typer.Typer(
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
-      Try patterns NVDA AMD --include breakout --stats --lifecycle --within 252.
+      Try patterns NVDA AMD --include breakout --by-stage --within 252.
 
     EXIT CODES
       0 success · 1 invalid arguments · 2 provider failure / rate limit ·
@@ -1753,6 +1753,11 @@ def patterns(
     lifecycle: bool = typer.Option(
         False, "--lifecycle", help="Initial state and subsequent changes over --within N (N >= 2)."
     ),
+    by_stage: bool = typer.Option(
+        False,
+        "--by-stage",
+        help="Group stats by weekly stage at each signal close. Implies --stats.",
+    ),
     stats: bool = typer.Option(
         False, "--stats", help="Run counts, returns and close drawdowns over --within 2–1260 bars."
     ),
@@ -1822,6 +1827,9 @@ def patterns(
     With --stats each consecutive run counts once at its first observed close.
     Dated detectors also report event_dates for --within > 1. Inspect
     stats.event_count and stats.event_horizons for returns from trigger closes.
+    Use --by-stage with --within 2–1260 for stats.by_stage. Stage 0 means
+    transitional. Unknown means insufficient history. Check event_stages
+    for the stage at each trigger.
 
     Swing confirmation uses --pivot-width bars on each side. VCP, relative
     strength and PEAD use --benchmark. Use --category earnings with
@@ -1869,6 +1877,7 @@ def patterns(
                 matched_only=matched_only,
                 series_cache=shared,
                 stats=stats,
+                by_stage=by_stage,
                 lifecycle=lifecycle,
                 within=within,
                 timeframe=timeframe,

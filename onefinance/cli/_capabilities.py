@@ -89,6 +89,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns NVDA",
+        "ofclient patterns NVDA --include vcp --within 756 --by-stage",
         "ofclient patterns AAPL NVDA --timeframe both --matched-only",
         "ofclient patterns AMD --include breakout --within 252 --lifecycle --stats",
         "ofclient patterns NVDA --timeframe weekly --category base --within 4",
@@ -304,6 +305,12 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "by_stage": {
+                "requires": "--within 2–1260",
+                "implies": "--stats",
+                "fields": ["stats.by_stage", "event_stages"],
+                "groups": ["1", "2", "3", "4", "0", "unknown"],
+            },
             "events": {
                 "requires": "--within >= 2",
                 "detectors": list(EVENT_PATTERNS),

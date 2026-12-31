@@ -88,3 +88,38 @@ def _horizons(bars: list[PriceBar], starts: list[int]) -> dict[str, Any]:
             worst_drawdown_pct=min(drawdowns, default=None),
         )
     return horizons
+
+
+def stage_outcomes(
+    bars: list[PriceBar],
+    timeline: dict[date, str],
+    dates: list[date],
+    unavailable: list[date],
+    events: list[date] | None,
+) -> dict[str, Any]:
+    """Group globally identified runs and triggers by the stage at their start."""
+    hits = set(dates)
+    missing = set(unavailable)
+    triggers = set(events or [])
+    starts = [
+        i for i, b in enumerate(bars) if b.date in hits and (not i or bars[i - 1].date not in hits)
+    ]
+    groups: dict[str, Any] = {}
+    for label in ("1", "2", "3", "4", "0", "unknown"):
+        days = {day for day, stage in timeline.items() if stage == label}
+        if not days:
+            continue
+        evaluated = len(days - missing)
+        matched = len(days & hits)
+        indices = [i for i in starts if bars[i].date in days]
+        group: dict[str, Any] = dict(
+            evaluated_bars=evaluated,
+            matching_bars=matched,
+            match_rate_pct=100 * matched / evaluated if evaluated else None,
+            runs=len(indices),
+            horizons=_horizons(bars, indices),
+        )
+        if events is not None:
+            group.update(event_outcomes(bars, sorted(triggers & days)))
+        groups[label] = group
+    return groups

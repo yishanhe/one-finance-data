@@ -1388,3 +1388,60 @@ def test_stage_filter_validation_and_discovery() -> None:
     assert arguments["--within"]["maximum"] == 225
     assert arguments["--from-stage"]["allowed"] == [0, 1, 2, 3, 4]
     assert "broken_out" in arguments["--vcp-state"]["allowed"]
+
+
+def test_stage_outcomes_keep_run_and_event_origins_separate() -> None:
+    from onefinance.indicators.replay import stage_outcomes
+
+    rows = bars([100, 110, 90, 120, 150])
+    days = [b.date for b in rows]
+    timeline = dict(zip(days, ["2", "3", "3", "0", "unknown"], strict=True))
+    groups = stage_outcomes(rows, timeline, days[:3], days[3:4], [days[0], days[2]])
+    assert groups["2"]["runs"] == 1
+    assert groups["2"]["horizons"]["1"]["mean_return_pct"] == pytest.approx(10)
+    assert groups["3"]["runs"] == 0
+    assert groups["3"]["matching_bars"] == 2
+    assert groups["3"]["event_count"] == 1
+    assert groups["3"]["event_horizons"]["1"]["mean_return_pct"] == pytest.approx(100 / 3)
+    assert groups["0"]["match_rate_pct"] is None
+    assert groups["unknown"]["evaluated_bars"] == 1
+
+
+def test_stage_timeline_uses_only_completed_weeks() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.indicators.stage import stage_timeline
+
+    days = [date(2024, 1, 2) + timedelta(days=i) for i in range(256)]
+    days = [d for d in days if _is_trading_day(d)]
+    rows = [
+        b.model_copy(update={"date": d})
+        for b, d in zip(bars(list(range(100, 100 + len(days)))), days, strict=True)
+    ]
+    labels = stage_timeline(rows, days)
+    assert labels[date(2024, 8, 29)] == "unknown"
+    assert labels[date(2024, 8, 30)] == "2"
+    assert labels[days[-1]] == "2"
+    assert stage_timeline(rows[:-1], days[:-1]) == {d: labels[d] for d in days[:-1]}
+    client = Mock()
+    client.get_price_series.return_value = build_price_series("SPY", rows, days[0], days[-1])
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        res = CliRunner().invoke(
+            app,
+            [
+                "patterns",
+                "SPY",
+                "--include",
+                "breakout",
+                "--as-of",
+                str(days[-1]),
+                "--within",
+                "20",
+                "--by-stage",
+            ],
+        )
+    data = json.loads(res.stdout)["data"]
+    stats = data["patterns"]["breakout"]["stats"]
+    assert data["params"]["stats"]
+    assert sum(g["evaluated_bars"] for g in stats["by_stage"].values()) == 20
+    assert sum(g["event_count"] for g in stats["by_stage"].values()) == stats["event_count"]
+    assert client.get_price_series.call_count == 1

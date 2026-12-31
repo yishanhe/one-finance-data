@@ -42,7 +42,14 @@ from onefinance.indicators.growth import GROWTH, scan_growth
 from onefinance.indicators.levels import HORIZONTAL, LEVELS, scan_levels
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
-from onefinance.indicators.replay import EVENT_PATTERNS, event_outcomes, outcomes, trigger_date
+from onefinance.indicators.replay import (
+    EVENT_PATTERNS,
+    event_outcomes,
+    outcomes,
+    stage_outcomes,
+    trigger_date,
+)
+from onefinance.indicators.stage import stage_timeline
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
 from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
@@ -130,6 +137,7 @@ def analyze(
     within: int = 1,
     lifecycle: bool = False,
     stats: bool = False,
+    by_stage: bool = False,
     series_cache: dict[str, PriceSeries] | None = None,
     timeframe: str = "daily",
     earnings_session: str | None = None,
@@ -151,6 +159,7 @@ def analyze(
     both = timeframe == "both" or category == "confluence"
     if both and (weekly or category not in (None, "confluence")):
         raise InvalidArgumentError("Use --timeframe both with the confluence category.")
+    stats = stats or by_stage
     if (stats or lifecycle) and within < 2:
         raise InvalidArgumentError("Use --within 2 or more for --stats or --lifecycle.")
     if not 1 <= within <= (1260 if stats else 60):
@@ -257,6 +266,11 @@ def analyze(
             for _ in range(within - 1):
                 earliest = last_expected_session(earliest - timedelta(days=1))
             fetch_start = earliest - timedelta(days=400)
+            if by_stage:
+                first_week = week_end(earliest)
+                fetch_start = first_week - timedelta(
+                    weeks=WEEK_COUNT - 1, days=first_week.weekday()
+                )
     except (ValueError, OverflowError) as exc:
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
     if cutoff and cutoff > get_clock().now().astimezone(ZoneInfo("America/New_York")).date():
@@ -478,6 +492,12 @@ def analyze(
                 params["lifecycle"] = True
             if stats:
                 params["stats"] = True
+            timeline: dict[date, str] = {}
+            if by_stage:
+                params["by_stage"] = True
+                timeline = stage_timeline(series.bars, sessions)
+                if "unknown" in timeline.values():
+                    warnings.append("Some dates lack 35 complete weeks of stage history.")
             for day in sessions:
                 # Keep the same history as a standalone --as-of scan.
                 since = day - (
@@ -522,6 +542,14 @@ def analyze(
                     )
                     if name in events:
                         detections[name]["stats"].update(event_outcomes(bars, events[name]))
+                    if by_stage:
+                        detections[name]["stats"]["by_stage"] = stage_outcomes(
+                            bars, timeline, dates[name], unavailable.get(name, []), events.get(name)
+                        )
+                        if name in events:
+                            detections[name]["event_stages"] = {
+                                d.isoformat(): timeline[d] for d in events[name]
+                            }
             meta["unavailable_sessions"] = unavailable
         if command == "vcp":
             result = detections["vcp"]

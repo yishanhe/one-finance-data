@@ -211,6 +211,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         matched_only: bool = False,
         lifecycle: bool = False,
         stats: bool = False,
+        by_stage: bool = False,
         as_of: str | None = None,
         benchmark: str = "SPY",
         level: float | None = None,
@@ -229,6 +230,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         2–60 for lifecycle or 2–1260 with stats. matched_only limits output.
         With within > 1, dated detectors return event_dates. Stats includes
         event_count and event_horizons separately from consecutive runs.
+        Set by_stage=true to group outcomes by the weekly stage at the signal close.
         Example categories include base, growth, reversal, levels and relative.
         """
         from pydantic_core import to_jsonable_python
@@ -244,6 +246,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                     matched_only=matched_only,
                     lifecycle=lifecycle,
                     stats=stats,
+                    by_stage=by_stage,
                     as_of=as_of,
                     benchmark=benchmark,
                     level=level,

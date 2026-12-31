@@ -325,3 +325,74 @@ def test_option_quote_quality(
     from onefinance.core.models import option_quote_quality
 
     assert option_quote_quality(bid, ask) == expected
+
+
+def test_reconcile_basic_eps_rounding_missing_inputs_and_losses() -> None:
+    from onefinance.core.quality import statement_quality
+
+    cases = [
+        _income(net_income_common=0, weighted_avg_shares_basic=10, eps_basic=0.004),
+        _income(net_income_common=-20, weighted_avg_shares_basic=10, eps_basic=-2),
+        _income(net_income_common=21, weighted_avg_shares_basic=0, eps_basic=1),
+        _income(net_income=42, weighted_avg_shares_basic=2, eps_basic=0),
+        _income(net_income_common=2, weighted_avg_shares_basic=2, eps_basic=0),
+    ]
+    conflicts = [i for i in statement_quality(cases)["quality_issues"] if i["code"] == "conflict"]
+    assert len(conflicts) == 1
+    assert conflicts[0]["fields"][0] == "eps_basic"
+    assert conflicts[0]["difference"] == -1
+    assert conflicts[0]["tolerance"] == 0.005
+
+
+def test_balance_check_needs_consolidated_equity() -> None:
+    from onefinance.core.quality import statement_quality
+
+    p = FMPProvider(api_key="test")
+    item = {
+        "date": "2025-12-31",
+        "totalAssets": 100,
+        "totalLiabilities": 60,
+        "totalStockholdersEquity": 30,
+    }
+    rows = [
+        p._normalise_balance({**item, "totalEquity": equity}, "ABC", datetime.now(UTC))
+        for equity in (None, 40, 35)
+    ]
+    issues = statement_quality(rows)["quality_issues"]
+    conflicts = [i for i in issues if i["code"] == "conflict"]
+    assert len(conflicts) == 1
+    assert conflicts[0]["fields"] == ["total_assets", "total_liabilities", "consolidated_equity"]
+    assert conflicts[0]["expected"] == 95
+
+
+def test_cash_reconciliation_signed_capex_and_missing_fx() -> None:
+    from onefinance.core.quality import statement_quality
+
+    row = FMPProvider(api_key="test")._normalise_cashflow(
+        {
+            "date": "2025-12-31",
+            "cashAtBeginningOfPeriod": 10,
+            "cashAtEndOfPeriod": 23,
+            "operatingCashFlow": 20,
+            "netCashProvidedByInvestingActivities": -7,
+            "netCashProvidedByFinancingActivities": -1,
+            "effectOfForexChangesOnCash": 1,
+            "capitalExpenditure": -4,
+            "freeCashFlow": 16,
+            "dividendsPaid": 0,
+        },
+        "ABC",
+        datetime.now(UTC),
+    )
+    assert row.cash_beginning == 10 and row.cash_ending == 23
+    outflow = row.model_copy(update={"source": "edgar", "capital_expenditure": 4})
+    unknown_fx = row.model_copy(update={"fx_effect_on_cash": None, "cash_ending": 0})
+    assert statement_quality([row, outflow, unknown_fx])["quality_issues"] == []
+    bad = row.model_copy(update={"free_cash_flow": 19, "cash_ending": 10})
+    result = statement_quality([bad])
+    assert result["data_quality"] == "partial"
+    assert {i["fields"][0]: i["expected"] for i in result["quality_issues"]} == {
+        "free_cash_flow": 16,
+        "cash_ending": 23,
+    }
+    assert bad.free_cash_flow == 19

@@ -102,9 +102,78 @@ def _gross_profit_checks(
                 "code": "conflict",
                 "fields": ["revenue", "cost_of_revenue", "gross_profit"],
                 "detail": "reported gross_profit != revenue - cost_of_revenue",
+                "reported": gross,
+                "expected": revenue - cost,
+                "difference": gross - (revenue - cost),
+                "tolerance": _GROSS_PROFIT_TOLERANCE * revenue,
             }
             return None, conflict
     return None, None
+
+
+def _compare(
+    row: Statement,
+    issues: list[dict[str, Any]],
+    field: str,
+    expected: float,
+    *inputs: str,
+    rounding: float = 0.0,
+) -> None:
+    """Report discrepancies without replacing reported values or imputing missing ones."""
+    reported = getattr(row, field)
+    if reported is None:
+        return
+    tolerance = max(rounding, 0.005 * max(abs(expected), abs(reported)))
+    if abs(reported - expected) > tolerance:
+        issues.append(
+            dict(
+                fiscal_date=row.fiscal_date.isoformat(),
+                code="conflict",
+                fields=[field, *inputs],
+                reported=reported,
+                expected=expected,
+                difference=reported - expected,
+                tolerance=tolerance,
+            )
+        )
+
+
+def _cash_checks(row: CashFlow, issues: list[dict[str, Any]]) -> None:
+    ocf, capex = row.operating_cash_flow, row.capital_expenditure
+    if ocf is None:
+        return
+    if capex is not None:
+        # Yahoo and FMP use signed cash flows. EDGAR, Finnhub and AV report outlays.
+        signed = capex if row.source in {"yfinance", "fmp"} else -capex
+        _compare(
+            row,
+            issues,
+            "free_cash_flow",
+            ocf + signed,
+            "operating_cash_flow",
+            "capital_expenditure",
+        )
+    if (
+        row.cash_beginning is not None
+        and row.investing_cash_flow is not None
+        and row.financing_cash_flow is not None
+        and row.fx_effect_on_cash is not None
+    ):
+        _compare(
+            row,
+            issues,
+            "cash_ending",
+            row.cash_beginning
+            + ocf
+            + row.investing_cash_flow
+            + row.financing_cash_flow
+            + row.fx_effect_on_cash,
+            "cash_beginning",
+            "operating_cash_flow",
+            "investing_cash_flow",
+            "financing_cash_flow",
+            "fx_effect_on_cash",
+        )
 
 
 def _balance_checks(
@@ -133,21 +202,19 @@ def _balance_checks(
                 )
             )
         else:
-            tolerance = 0.005 * max(abs(expected), abs(reported))
-            if abs(reported - expected) > tolerance:
-                issues.append(
-                    dict(
-                        fiscal_date=row.fiscal_date.isoformat(),
-                        code="conflict",
-                        fields=[field, *inputs],
-                        reported=reported,
-                        expected=expected,
-                        difference=reported - expected,
-                        tolerance=tolerance,
-                    )
-                )
+            _compare(row, issues, field, expected, *inputs)
         return True
 
+    # Parent-only equity cannot be used to reconcile consolidated assets.
+    if row.total_liabilities is not None and row.consolidated_equity is not None:
+        _compare(
+            row,
+            issues,
+            "total_assets",
+            row.total_liabilities + row.consolidated_equity,
+            "total_liabilities",
+            "consolidated_equity",
+        )
     reconcile("cash_including_restricted", "cash_and_equivalents", "restricted_cash")
     reconcile("long_term_debt", "current_maturities", "noncurrent_debt")
     if not reconcile("total_debt", "current_debt", "noncurrent_debt"):
@@ -168,8 +235,24 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
                 derived.append(candidate)
             if conflict:
                 issues.append(conflict)
-        if isinstance(row, BalanceSheet):
+            if (
+                row.net_income_common is not None
+                and row.weighted_avg_shares_basic is not None
+                and row.weighted_avg_shares_basic > 0
+            ):
+                _compare(
+                    row,
+                    issues,
+                    "eps_basic",
+                    row.net_income_common / row.weighted_avg_shares_basic,
+                    "net_income_common",
+                    "weighted_avg_shares_basic",
+                    rounding=0.005,
+                )
+        elif isinstance(row, BalanceSheet):
             _balance_checks(row, derived, issues)
+        else:
+            _cash_checks(row, issues)
         absent = {key for key, value in row.model_dump().items() if value is None}
         missing.update(absent)
         if core := absent.intersection(_CORE[type(row)]):

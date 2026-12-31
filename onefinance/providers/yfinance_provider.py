@@ -1508,6 +1508,9 @@ class YFinanceProvider(BaseProvider):
                                 df, "Total Liabilities Net Minority Interest", col
                             ),
                             total_equity=_df_get(df, "Total Equity Gross Minority Interest", col),
+                            consolidated_equity=_df_get(
+                                df, "Total Equity Gross Minority Interest", col
+                            ),
                             cash_and_equivalents=_df_get(df, "Cash And Cash Equivalents", col),
                             total_debt=_df_get(df, "Total Debt", col),
                             currency=currency,
@@ -1530,6 +1533,11 @@ class YFinanceProvider(BaseProvider):
                             operating_cash_flow=_df_get(df, "Operating Cash Flow", col),
                             capital_expenditure=_df_get(df, "Capital Expenditure", col),
                             free_cash_flow=_df_get(df, "Free Cash Flow", col),
+                            cash_beginning=_df_get(df, "Beginning Cash Position", col),
+                            cash_ending=_df_get(df, "End Cash Position", col),
+                            investing_cash_flow=_df_get(df, "Investing Cash Flow", col),
+                            financing_cash_flow=_df_get(df, "Financing Cash Flow", col),
+                            fx_effect_on_cash=_df_get(df, "Effect Of Exchange Rate Changes", col),
                             dividends_paid=_df_get(df, "Common Stock Dividend Paid", col),
                             currency=currency,
                             source=_SOURCE,

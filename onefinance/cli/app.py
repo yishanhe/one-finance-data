@@ -737,6 +737,7 @@ def financials(
 
     WHEN TO USE
       Fundamental analysis, DCF modeling, period-over-period comparisons.
+      Inspect metadata.quality_issues for missing values and accounting conflicts.
 
     WHEN NOT TO USE
       For pre-computed ratios use `ofclient ratios`.

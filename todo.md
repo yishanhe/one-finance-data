@@ -46,7 +46,7 @@ within a priority. Check each item in its implementation commit.
 - [ ] R003 **Comparable units** (Reuse)
   Standardize currency scale, percent versus fraction, capex signs and split
   basis. Preserve raw values and reject incompatible joins.
-- [ ] R005 **Accounting checks** (Reuse)
+- [x] R005 **Accounting checks** (Reuse)
   Extend gross-profit checks to balance sheet, cash movements, FCF and common
   EPS. Give discrepancies and tolerances alongside reported figures.
 - [ ] R016 **Statement vintages** (History)
@@ -109,6 +109,7 @@ within a priority. Check each item in its implementation commit.
   Add acquisitions, disposals, investments, debt issuance and repayment, share
   issuance, FX effects and cash reconciliation. Broaden existing D&A, SBC and
   working-capital coverage.
+  - [ ] Map FMP stable netDividendsPaid and keep dividendsPaid as a fallback.
 - [ ] R020 **Dilution and share bridge** (Adapter)
   Separate period-end, basic and diluted weighted shares. Trace buybacks,
   issuance, options, awards and splits. Flag potential EPS numerator

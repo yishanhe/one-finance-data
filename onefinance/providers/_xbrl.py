@@ -3,6 +3,9 @@
 # DebtCurrent includes current maturities. ShortTermBorrowings may include
 # CommercialPaper. Neither breakdown is additive with its parent.
 CAPITAL_TAGS = {
+    "consolidated_equity": [
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+    ],
     "cash_and_equivalents": ["CashAndCashEquivalentsAtCarryingValue"],
     "cash_including_restricted": ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "restricted_cash": ["RestrictedCashAndCashEquivalents"],

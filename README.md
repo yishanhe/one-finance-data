@@ -1338,6 +1338,25 @@ The CLI and MCP expose complete component sums in `metadata.derived_candidates`
 when a total is unavailable. Discrepancies above 0.5% of the larger absolute
 amount appear in `metadata.quality_issues`. Reported amounts remain unchanged.
 
+**Accounting checks.** CLI and MCP `financials` flag discrepancies in
+`metadata.quality_issues` with `reported`, `expected`, signed `difference`
+(reported minus expected) and absolute `tolerance`. These checks require
+all inputs on the same row. Missing values remain unknown.
+
+- Assets should equal liabilities plus `consolidated_equity` including
+  noncontrolling interests. Parent equity alone is insufficient.
+- Basic EPS uses `net_income_common / weighted_avg_shares_basic` with positive
+  shares. The tolerance is at least 0.005 per share for rounding. Diluted EPS
+  can require numerator adjustments and is excluded.
+- Free cash flow uses operating cash plus signed capex for Yahoo and FMP,
+  or minus the outlay for EDGAR, Alpha Vantage and Finnhub.
+- Cash at period end uses beginning cash plus operating, investing, financing
+  and FX cash flows. An absent FX amount skips the check.
+
+These checks use 0.5% of the larger absolute amount. The existing gross-profit
+check uses 0.5% of revenue. Differences are prompts to review the filing,
+especially where providers use different definitions.
+
 **Migration from 0.3.1.** Python statement values can now be `None`. In JSON,
 a missing EPS previously returned as `{"eps_basic": 0.0}` becomes
 `{"eps_basic": null}`. An explicit reported zero stays zero. Guard arithmetic

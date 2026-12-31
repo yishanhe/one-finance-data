@@ -170,6 +170,7 @@ class BalanceSheet(FinanceModel):
     net_debt: float | None = None
     goodwill: float | None = None
     inventory: float | None = None
+    consolidated_equity: float | None = None  # Including noncontrolling interests.
     cash_including_restricted: float | None = None
     restricted_cash: float | None = None
     current_debt: float | None = None  # Includes current maturities.
@@ -201,6 +202,11 @@ class CashFlow(FinanceModel):
     change_in_working_capital: float | None = None
     stock_based_compensation: float | None = None
     common_stock_repurchased: float | None = None
+    cash_beginning: float | None = None
+    cash_ending: float | None = None
+    investing_cash_flow: float | None = None
+    financing_cash_flow: float | None = None
+    fx_effect_on_cash: float | None = None
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 

@@ -298,3 +298,17 @@ Compare `relative.samples` with the horizon's absolute `samples`.
 Only dates available for both symbols count toward the mean excess
 return in percentage points and the percentage of strict wins. Missing
 benchmark history leaves absolute returns available.
+
+## Combine chart stages and patterns
+
+```bash
+ofclient patterns NVDA AMD --include vcp --stage 2 --matched-only
+ofclient patterns AAPL --include breakout --within 252 --by-stage --benchmark QQQ
+```
+
+The first scan selects tickers in confirmed Stage 2 at the cutoff. The
+second groups historical signals by the stage visible on each signal date.
+For 20-bar performance relative to QQQ, inspect
+`data.patterns.breakout.stats.by_stage["2"].event_horizons["20"].relative`.
+Stage scans measure weeks. Pattern scans measure daily bars by default,
+or completed weeks with `--timeframe weekly`.

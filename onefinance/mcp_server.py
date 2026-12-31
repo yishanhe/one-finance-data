@@ -82,6 +82,21 @@ def _call(command: str, fetch: Callable[[], Any]) -> dict[str, Any]:
     return make_envelope(command, data, metadata)
 
 
+def _technical(command: str, fetch: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Keep technical scan metadata and serialize nested dates for MCP."""
+    from pydantic_core import to_jsonable_python
+
+    try:
+        with capture_cache_activity() as activity:
+            result = fetch()
+    except FinanceError as exc:
+        raise ToolError(json.dumps(exc.to_dict())) from exc
+    meta = {**activity.metadata, **result["metadata"]}
+    records = meta.get("by_symbol", {"single": meta}).values()
+    meta.setdefault("sources", sorted({m["source"] for m in records if m.get("source")}))
+    return make_envelope(command, to_jsonable_python(result["data"]), to_jsonable_python(meta))
+
+
 def _keep_nearest(
     envelope: dict[str, Any], field: str, center: float | None, count: int
 ) -> dict[str, Any]:
@@ -202,6 +217,53 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("estimates", lambda: c().get_forward_estimates(symbol))
 
     @tool
+    def get_stage(
+        symbol: str,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        history: bool = False,
+        stage: int | None = None,
+        maturity: str | None = None,
+        within: int | None = None,
+        from_stage: int | None = None,
+        to_stage: int | None = None,
+        transition: str | None = None,
+        with_vcp: bool = False,
+        vcp_state: str | None = None,
+        transition_vcp_state: str | None = None,
+        stats: bool = False,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Weekly stage on the last complete NYSE week through ISO as_of.
+        Stage 0 filters transitional readings. Use history for the full timeline,
+        within for 1–225 weeks of changes and with_vcp for point-in-time VCP.
+        Stats compares 4/13/26-week returns with the benchmark. Filters or stats
+        return data.results keyed by ticker and data.errors.
+        """
+        return _technical(
+            "stage",
+            lambda: c().get_stage(
+                symbol,
+                as_of=as_of,
+                benchmark=benchmark,
+                history=history,
+                stage=stage,
+                maturity=maturity,
+                within=within,
+                from_stage=from_stage,
+                to_stage=to_stage,
+                transition=transition,
+                with_vcp=with_vcp,
+                vcp_state=vcp_state,
+                transition_vcp_state=transition_vcp_state,
+                stats=stats,
+                no_cache=no_cache,
+                provider=provider,
+            ),
+        )
+
+    @tool
     def get_patterns(
         symbol: str,
         include: str | None = None,
@@ -212,6 +274,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         lifecycle: bool = False,
         stats: bool = False,
         by_stage: bool = False,
+        stage: int | None = None,
         as_of: str | None = None,
         benchmark: str = "SPY",
         level: float | None = None,
@@ -230,42 +293,36 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         2–60 for lifecycle or 2–1260 with stats. matched_only limits output.
         With within > 1, dated detectors return event_dates. Stats includes
         event_count and event_horizons separately from consecutive runs.
+        Stage filters the cutoff week. Stats includes paired benchmark returns.
         Set by_stage=true to group outcomes by the weekly stage at the signal close.
         Example categories include base, growth, reversal, levels and relative.
         """
-        from pydantic_core import to_jsonable_python
-
-        try:
-            with capture_cache_activity() as activity:
-                result = c().get_patterns(
-                    symbol,
-                    include=include,
-                    category=category,
-                    timeframe=timeframe,
-                    within=within,
-                    matched_only=matched_only,
-                    lifecycle=lifecycle,
-                    stats=stats,
-                    by_stage=by_stage,
-                    as_of=as_of,
-                    benchmark=benchmark,
-                    level=level,
-                    anchor=anchor,
-                    earnings_session=earnings_session,
-                    report_date=report_date,
-                    pivot_width=pivot_width,
-                    pivot_basis=pivot_basis,
-                    min_contractions=min_contractions,
-                    max_final_depth_pct=max_final_depth_pct,
-                    no_cache=no_cache,
-                    provider=provider,
-                )
-        except FinanceError as exc:
-            raise ToolError(json.dumps(exc.to_dict())) from exc
-        meta = {**activity.metadata, **result["metadata"]}
-        meta.setdefault("sources", [meta["source"]] if meta.get("source") else [])
-        return make_envelope(
-            "patterns", to_jsonable_python(result["data"]), to_jsonable_python(meta)
+        return _technical(
+            "patterns",
+            lambda: c().get_patterns(
+                symbol,
+                include=include,
+                category=category,
+                timeframe=timeframe,
+                within=within,
+                matched_only=matched_only,
+                lifecycle=lifecycle,
+                stats=stats,
+                by_stage=by_stage,
+                stage=stage,
+                as_of=as_of,
+                benchmark=benchmark,
+                level=level,
+                anchor=anchor,
+                earnings_session=earnings_session,
+                report_date=report_date,
+                pivot_width=pivot_width,
+                pivot_basis=pivot_basis,
+                min_contractions=min_contractions,
+                max_final_depth_pct=max_final_depth_pct,
+                no_cache=no_cache,
+                provider=provider,
+            ),
         )
 
     @tool

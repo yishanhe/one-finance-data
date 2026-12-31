@@ -90,6 +90,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
+        "ofclient patterns NVDA AMD --stage 2 --include vcp --matched-only",
+        "ofclient patterns AAPL --include breakout --stats --within 252 --benchmark QQQ",
         "ofclient patterns NVDA",
         "ofclient patterns NVDA --include vcp --within 756 --by-stage",
         "ofclient patterns AAPL NVDA --timeframe both --matched-only",
@@ -210,6 +212,20 @@ def _leaf_commands(
     yield " ".join(prefix), command
 
 
+_RELATIVE_STATS = dict(
+    field="horizons.<weeks>.relative",
+    default_benchmark="SPY",
+    alignment="same start and horizon close dates",
+    metrics=[
+        "samples",
+        "mean_return_pct",
+        "mean_benchmark_return_pct",
+        "mean_excess_return_pp",
+        "outperformance_rate_pct",
+    ],
+)
+
+
 def _command_capability(name: str, command: Command) -> dict[str, Any]:
     description = " ".join((command.help or command.short_help or "").split())
     hints = _callback_hints(command)
@@ -253,18 +269,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 default_window=MAX_TRANSITION_WEEKS,
                 horizons_weeks=list(TRANSITION_HORIZONS),
                 fields=["benchmark", "count", "horizons", "by_pair"],
-                relative=dict(
-                    field="horizons.<weeks>.relative",
-                    default_benchmark="SPY",
-                    alignment="same confirmation and horizon close dates",
-                    metrics=[
-                        "samples",
-                        "mean_return_pct",
-                        "mean_benchmark_return_pct",
-                        "mean_excess_return_pp",
-                        "outperformance_rate_pct",
-                    ],
-                ),
+                relative=_RELATIVE_STATS,
                 pair_example="0->2",
                 metrics=["samples", "mean_return_pct", "positive_rate_pct", "worst_drawdown_pct"],
                 complete_paths_only=True,
@@ -309,7 +314,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             ],
         }
         capability["batch"] = {
-            "when": "multiple symbols or any stage, transition or VCP state filter",
+            "when": "multiple symbols, --stats or any stage, transition or VCP state filter",
             "fields": ["results", "errors"],
             "metadata": ["by_symbol", "requested", "partial", "stage_filter", "maturity_filter"],
         }
@@ -321,6 +326,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         for argument in capability["arguments"]:
             if argument["name"] == "--within":
                 argument.update(minimum=1, maximum=1260, maximum_without_stats=60)
+            if argument["name"] == "--stage":
+                argument.update(allowed=[0, 1, 2, 3, 4])
             if argument["name"] == "--category":
                 argument.update(type="enum", allowed=list(CATEGORIES))
         capability["batch"] = dict(
@@ -329,6 +336,11 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "stage": {
+                "at": "last completed NYSE week at cutoff",
+                "metadata": ["cutoff_stage", "stage_matched"],
+                "minimum_weeks": 35,
+            },
             "by_stage": {
                 "requires": "--within 2–1260",
                 "implies": "--stats",
@@ -345,7 +357,19 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             "lifecycle": {"requires": "--within >= 2", "fields": ["date", "state"]},
             "stats": {
                 "requires": "--within 2–1260",
-                "fields": ["matching_bars", "evaluated_bars", "match_rate_pct", "runs", "horizons"],
+                "relative": {
+                    **_RELATIVE_STATS,
+                    "field": "horizons.<bars>.relative",
+                    "event_field": "event_horizons.<bars>.relative",
+                },
+                "fields": [
+                    "benchmark",
+                    "matching_bars",
+                    "evaluated_bars",
+                    "match_rate_pct",
+                    "runs",
+                    "horizons",
+                ],
                 "horizons": [1, 5, 10, 20],
                 "metrics": [
                     "samples",

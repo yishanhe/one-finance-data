@@ -1033,6 +1033,54 @@ class OneFinanceClient:
     # Derived — technical indicators computed from price_history
     # -------------------------------------------------------------------
 
+    def get_stage(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        history: bool = False,
+        stage: int | None = None,
+        maturity: str | None = None,
+        within: int | None = None,
+        from_stage: int | None = None,
+        to_stage: int | None = None,
+        transition: str | None = None,
+        with_vcp: bool = False,
+        vcp_state: str | None = None,
+        transition_vcp_state: str | None = None,
+        stats: bool = False,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Weekly stage analysis for one ticker, with CLI data and metadata.
+
+        Filters or stats return data.results keyed by symbol and data.errors.
+        The default snapshot returns the stage directly in data.
+        """
+        from onefinance.indicators.stage import scan_stages
+
+        data, metadata = scan_stages(
+            self,
+            [symbol],
+            as_of=as_of,
+            benchmark=benchmark,
+            history=history,
+            stage=stage,
+            maturity=maturity,
+            within=within,
+            from_stage=from_stage,
+            to_stage=to_stage,
+            transition=transition,
+            with_vcp=with_vcp,
+            vcp_state=vcp_state,
+            transition_vcp_state=transition_vcp_state,
+            stats=stats,
+            no_cache=no_cache,
+            provider=provider,
+        )
+        return dict(data=data, metadata=metadata)
+
     def get_patterns(
         self,
         symbol: str,
@@ -1045,6 +1093,7 @@ class OneFinanceClient:
         lifecycle: bool = False,
         stats: bool = False,
         by_stage: bool = False,
+        stage: int | None = None,
         as_of: str | None = None,
         benchmark: str = "SPY",
         level: float | None = None,
@@ -1080,6 +1129,7 @@ class OneFinanceClient:
             lifecycle=lifecycle,
             stats=stats,
             by_stage=by_stage,
+            stage=stage,
             benchmark=benchmark,
             level=level,
             anchor=anchor,

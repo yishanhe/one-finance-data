@@ -33,7 +33,7 @@ These are computed locally from free data, so they work with no API key:
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
-| `stage` | Weekly four-stage estimates, Stage 2 base counts, transition screens and daily VCP checks. CLI only. |
+| `stage` / `get_stage` | Weekly stages, Stage 2 bases, transition outcomes and daily VCP checks. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
@@ -52,7 +52,7 @@ uvx --from onefinance ofclient filings AAPL --form 10-K -n 3 --format table
 
 ## Use with AI agents (MCP)
 
-onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
+onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for weekly stages, technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
 
 ```bash
 # Claude Code
@@ -861,6 +861,30 @@ A rolling range can generate multiple trigger dates. Use `stage` for
 non-overlapping Stage 2 bases across detectors. Detectors without a dated
 trigger omit the event fields.
 
+#### Benchmark comparisons and cutoff stage filters
+
+```bash
+ofclient patterns NVDA AMD --include vcp --stage 2 --matched-only
+ofclient patterns AAPL --include breakout --within 252 --stats --benchmark QQQ
+```
+
+`patterns --stats` uses the same paired `relative` fields as
+[`stage --stats`](#returns-after-confirmed-stage-changes). Check
+`stats.benchmark` (default SPY). Each run horizon, event horizon and
+corresponding `by_stage` group uses the exact same start and end closes
+for both symbols. The extra benchmark history request is shared across a
+batch. Missing coverage reduces `relative.samples`. A failed benchmark
+leaves absolute outcomes available for detectors that can run without it.
+
+`--stage` selects symbols by the latest confirmed weekly stage at the
+cutoff. Use 1–4 or 0 for transitional. Fewer than 35 complete weeks gives
+`unknown`, which matches no filter. A single excluded ticker returns an
+empty `patterns` object. Batch scans omit it but keep `metadata.by_symbol`.
+Check `cutoff_stage` (string) and `stage_matched` in the ticker's metadata.
+This selects the entire replay by the final stage, which can bias historical
+comparisons. Use `--by-stage` alone to group by the stage known on each
+signal date across all tickers.
+
 #### Historical outcomes by trading stage
 
 ```bash
@@ -884,20 +908,26 @@ first observed bar's stage, even across a later transition. For dated events,
 each group. Return paths may cross stages and are truncated only by the
 overall cutoff, with incomplete horizons excluded.
 
-#### Python and MCP pattern scans
+#### Python and MCP stage and pattern scans
 
 ```python
 from onefinance import OneFinanceClient
 
 with OneFinanceClient() as client:
-    scan = client.get_patterns("NVDA", category="confluence", within=5, lifecycle=True)
+    snapshot = client.get_stage("NVDA", history=True)
+    print(snapshot["data"]["stage"])
+    changes = client.get_stage("NVDA", to_stage=2, stats=True, benchmark="QQQ")
+    print(changes["data"]["results"].get("NVDA"))
+    scan = client.get_patterns("NVDA", include="vcp", stage=2, within=60, stats=True)
     print(scan["data"]["patterns"], scan["metadata"])
 ```
 
-`AsyncOneFinanceClient.get_patterns` takes the same arguments with `await`.
-The read-only MCP tool `get_patterns` returns the CLI envelope. Both interfaces
-take one ticker, ISO date strings, comma-separated `include` and Python-style
-option names such as `matched_only` and `pivot_width`. For example, pass
+Both methods take one ticker and ISO date strings. Use the same arguments
+with `await` on `AsyncOneFinanceClient`. The read-only MCP tools `get_stage`
+and `get_patterns` return the CLI envelope. Stage uses `with_vcp=True` for
+`--vcp` and counts `within` in completed weeks. Filters or stats put stage
+results under `data.results`, with errors under `data.errors`. Patterns uses
+the selected bar timeframe and comma-separated `include`. For example, pass
 `{"symbol":"AMD","include":"breakout","within":60,"stats":true}`.
 Use `ofclient capabilities` for names, categories and output fields.
 

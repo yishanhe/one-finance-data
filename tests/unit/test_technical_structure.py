@@ -1230,6 +1230,7 @@ def test_stage_manifest_and_usage() -> None:
 
 def test_breakout_replay_distinguishes_events_and_runs() -> None:
     from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.errors import InsufficientDataError
 
     dates = [date(2024, 1, 2) + timedelta(days=i) for i in range(50)]
     days = [d for d in dates if _is_trading_day(d)][:24]
@@ -1266,6 +1267,34 @@ def test_breakout_replay_distinguishes_events_and_runs() -> None:
             50 * (-3 / 102 + 2 / 104)
         )
         assert stats["event_horizons"]["5"]["samples"] == 0
+        assert stats["event_horizons"]["1"]["relative"]["mean_excess_return_pp"] == 0
+        ref = [
+            b.model_copy(update={"symbol": "QQQ", "date": day})
+            for b, day in zip(bars([100] * 4), days[-4:], strict=True)
+        ]
+        args_qqq = [*args, "--within", "4", "--benchmark", "QQQ"]
+        for benchmark in (
+            build_price_series("QQQ", ref, days[-4], days[-1]),
+            InsufficientDataError("missing benchmark"),
+        ):
+            with patch.object(
+                client,
+                "get_price_series",
+                side_effect=[client.get_price_series.return_value, benchmark],
+            ):
+                response = json.loads(CliRunner().invoke(app, args_qqq).stdout)
+            measured = response["data"]["patterns"]["breakout"]["stats"]
+            assert measured["benchmark"] == "QQQ"
+            h = measured["event_horizons"]["1"]
+            assert h["samples"] == 2
+            if isinstance(benchmark, InsufficientDataError):
+                assert h["relative"]["samples"] == 0
+                assert h["relative"]["mean_excess_return_pp"] is None
+                assert response["metadata"]["benchmark"]["error"]
+            else:
+                assert h["relative"]["mean_excess_return_pp"] == h["mean_return_pct"]
+                assert h["relative"]["outperformance_rate_pct"] == 50
+                assert measured["horizons"]["1"]["relative"]["outperformance_rate_pct"] == 0
         partial = json.loads(CliRunner().invoke(app, [*args, "--within", "3"]).stdout)
         assert partial["data"]["patterns"]["breakout"]["event_dates"] == [str(days[22])]
 
@@ -1422,7 +1451,11 @@ def test_stage_outcomes_keep_run_and_event_origins_separate() -> None:
     rows = bars([100, 110, 90, 120, 150])
     days = [b.date for b in rows]
     timeline = dict(zip(days, ["2", "3", "3", "0", "unknown"], strict=True))
-    groups = stage_outcomes(rows, timeline, days[:3], days[3:4], [days[0], days[2]])
+    groups = stage_outcomes(
+        rows, timeline, days[:3], days[3:4], [days[0], days[2]], {day: 100 for day in days}
+    )
+    assert groups["2"]["horizons"]["1"]["relative"]["mean_excess_return_pp"] == 10
+    assert groups["3"]["event_horizons"]["1"]["relative"]["outperformance_rate_pct"] == 100
     assert groups["2"]["runs"] == 1
     assert groups["2"]["horizons"]["1"]["mean_return_pct"] == pytest.approx(10)
     assert groups["3"]["runs"] == 0
@@ -1537,3 +1570,46 @@ def test_transition_excess_uses_same_dates_and_counts_strict_wins() -> None:
     del prices[weeks[-1].date]
     relative = transition_outcomes(weeks, events, "QQQ", prices)["horizons"]["4"]["relative"]
     assert relative["samples"] == 1 and relative["mean_excess_return_pp"] == 5
+
+
+def test_stage_filter_and_stage_api_share_cutoff_without_changing_replay() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+
+    days = [date(2023, 1, 3) + timedelta(days=i) for i in range(604)]
+    days = [d for d in days if _is_trading_day(d)]
+    rows = [
+        b.model_copy(update={"date": d})
+        for b, d in zip(bars([100 + i for i in range(len(days))]), days, strict=True)
+    ]
+
+    def fetch(symbol: str, start: date, end: date, **kwargs: object) -> PriceSeries:
+        history = [b for b in rows if start <= b.date <= end]
+        if symbol == "NEW":
+            history = history[-40:]
+        return build_price_series(symbol, history, start, end)
+
+    client = Mock()
+    client.get_price_series.side_effect = fetch
+    cutoff = str(days[-1])
+    snapshot = OneFinanceClient.get_stage(client, "SPY", as_of=cutoff)
+    assert snapshot["data"]["stage"] == 2
+    assert snapshot["data"]["as_of"] < days[-1]
+    scan = OneFinanceClient.get_patterns(client, "SPY", include="breakout", stage=2, as_of=cutoff)
+    plain = OneFinanceClient.get_patterns(client, "SPY", include="breakout", as_of=cutoff)
+    assert scan["data"]["patterns"] == plain["data"]["patterns"]
+    assert scan["data"]["bars_used"] == plain["data"]["bars_used"]
+    assert scan["metadata"]["stage_matched"]
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        runner = CliRunner()
+        args = ["patterns", "SPY", "--as-of", cutoff, "--include", "breakout"]
+        missed = json.loads(runner.invoke(app, [*args, "--stage", "4"]).stdout)
+        assert missed["data"]["patterns"] == {}
+        assert missed["metadata"]["cutoff_stage"] == "2"
+        batch = json.loads(
+            runner.invoke(app, ["patterns", "SPY", "NEW", *args[2:], "--stage", "2"]).stdout
+        )
+        assert list(batch["data"]["results"]) == ["SPY"]
+        assert batch["metadata"]["by_symbol"]["NEW"]["cutoff_stage"] == "unknown"
+        invalid = json.loads(runner.invoke(app, [*args, "--stage", "5"]).stdout)
+        assert invalid["error"]["code"] == "INVALID_ARGUMENT"

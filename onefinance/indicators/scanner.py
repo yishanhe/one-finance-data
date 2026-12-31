@@ -49,7 +49,7 @@ from onefinance.indicators.replay import (
     stage_outcomes,
     trigger_date,
 )
-from onefinance.indicators.stage import stage_timeline
+from onefinance.indicators.stage import PHASES, stage_timeline
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
 from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
@@ -138,6 +138,7 @@ def analyze(
     lifecycle: bool = False,
     stats: bool = False,
     by_stage: bool = False,
+    stage: int | None = None,
     series_cache: dict[str, PriceSeries] | None = None,
     timeframe: str = "daily",
     earnings_session: str | None = None,
@@ -159,6 +160,8 @@ def analyze(
     both = timeframe == "both" or category == "confluence"
     if both and (weekly or category not in (None, "confluence")):
         raise InvalidArgumentError("Use --timeframe both with the confluence category.")
+    if stage is not None and stage not in PHASES:
+        raise InvalidArgumentError("Use --stage 1 to 4, or 0 for transitional.")
     stats = stats or by_stage
     if (stats or lifecycle) and within < 2:
         raise InvalidArgumentError("Use --within 2 or more for --stats, --by-stage or --lifecycle.")
@@ -266,10 +269,11 @@ def analyze(
             for _ in range(within - 1):
                 earliest = last_expected_session(earliest - timedelta(days=1))
             fetch_start = earliest - timedelta(days=400)
-            if by_stage:
-                first_week = week_end(earliest)
-                fetch_start = first_week - timedelta(
-                    weeks=WEEK_COUNT - 1, days=first_week.weekday()
+            if by_stage or stage is not None:
+                first_week = week_end(earliest if by_stage else end)
+                fetch_start = min(
+                    fetch_start,
+                    first_week - timedelta(weeks=WEEK_COUNT - 1, days=first_week.weekday()),
                 )
     except (ValueError, OverflowError) as exc:
         raise InvalidArgumentError("Use a supported ISO date for --as-of.") from exc
@@ -314,6 +318,8 @@ def analyze(
 
     series = fetch(symbol)
     bars = weekly_bars(series.bars, WEEK_COUNT + within - 1) if weekly else series.bars
+    if not weekly and stage is not None and within == 1:
+        bars = [b for b in bars if b.date >= start]
     warnings = []
     if any(not b.volume for b in bars):
         warnings.append(
@@ -328,20 +334,42 @@ def analyze(
         meta["daily_bars_used"] = len(series.bars)
     oldest = min(b.fetched_at for b in bars)
     params: dict[str, Any]
+    if stage is not None:
+        label = stage_timeline(series.bars, [end])[end]
+        meta["cutoff_stage"] = label
+        meta["stage_matched"] = label == str(stage)
+        if label == "unknown":
+            warnings.append("Stage filter requires 35 complete NYSE weeks.")
+        if not meta["stage_matched"]:
+            meta.update(
+                fetched_at=oldest.isoformat(),
+                age_seconds=(get_clock().now() - oldest).total_seconds(),
+            )
+            return dict(
+                symbol=series.symbol,
+                as_of=end,
+                bars_used=len(bars),
+                params=dict(stage=stage),
+                warnings=warnings,
+                patterns={},
+            ), meta
     comparison = []
     needs_benchmark = command == "patterns" and bool(
         set(selected).intersection((*RELATIVE, "pead", "multi-timeframe-rs"))
     )
-    if command == "structure" or wants_vcp or needs_benchmark:
+    if command == "structure" or wants_vcp or needs_benchmark or stats:
         benchmark = normalize_symbol(benchmark)
         try:
             ref = series if series.symbol == benchmark else fetch(benchmark)
             comparison = bars if ref is series else ref.bars
             if weekly and ref is not series:
                 comparison = weekly_bars(ref.bars, WEEK_COUNT + within - 1)
+            if stage is not None and within == 1 and not weekly:
+                comparison = [b for b in comparison if b.date >= start]
             oldest = min(oldest, min(b.fetched_at for b in comparison))
             meta["benchmark"] = dict(symbol=ref.symbol, **ref.metadata)
         except FinanceError as exc:
+            comparison = []
             meta["benchmark"] = dict(symbol=benchmark, error=exc.to_dict())
             warnings.append("Benchmark unavailable. Relative strength is unavailable.")
     if command == "structure":
@@ -490,8 +518,11 @@ def analyze(
             changes: dict[str, list[dict[str, Any]]] = {name: [] for name in selected}
             if lifecycle:
                 params["lifecycle"] = True
+            prices = {b.date: b.close for b in comparison} if stats else {}
             if stats:
-                params["stats"] = True
+                params.update(stats=True, benchmark=benchmark)
+                if prices and any(day not in prices for day in sessions):
+                    warnings.append("Benchmark history covers only part of the replay window.")
             timeline: dict[date, str] = {}
             if by_stage:
                 params["by_stage"] = True
@@ -536,15 +567,21 @@ def analyze(
                 if stats:
                     evaluated = within - len(unavailable.get(name, []))
                     detections[name]["stats"] = dict(
-                        **outcomes(bars, dates[name]),
+                        **outcomes(bars, dates[name], prices),
+                        benchmark=benchmark,
                         evaluated_bars=evaluated,
                         match_rate_pct=100 * len(dates[name]) / evaluated if evaluated else None,
                     )
                     if name in events:
-                        detections[name]["stats"].update(event_outcomes(bars, events[name]))
+                        detections[name]["stats"].update(event_outcomes(bars, events[name], prices))
                     if by_stage:
                         detections[name]["stats"]["by_stage"] = stage_outcomes(
-                            bars, timeline, dates[name], unavailable.get(name, []), events.get(name)
+                            bars,
+                            timeline,
+                            dates[name],
+                            unavailable.get(name, []),
+                            events.get(name),
+                            prices,
                         )
                         if name in events:
                             detections[name]["event_stages"] = {
@@ -565,6 +602,8 @@ def analyze(
                     if not matched_only or detections[name]["state"] not in _NON_MATCHES
                 }
             )
+    if stage is not None:
+        params["stage"] = stage
     result.update(
         symbol=series.symbol, as_of=end, bars_used=len(bars), params=params, warnings=warnings
     )

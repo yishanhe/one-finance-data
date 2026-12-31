@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
+from onefinance.cache.manager import _is_trading_day
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import NotSupportedError
 from onefinance.core.models import CompanyInfo, InstitutionalHolder, PriceBar, Quote
@@ -67,7 +68,7 @@ class StubProvider(BaseProvider):
                 fetched_at=NOW,
             )
             for d in days
-            if d.weekday() < 5
+            if _is_trading_day(d)
         ]
 
     def _holder(self, symbol: str, name: str) -> list[InstitutionalHolder]:
@@ -224,3 +225,23 @@ async def test_patterns_tool_returns_replay(server: MCPServer) -> None:
     hit = envelope["data"]["patterns"]["tight-closes"]
     assert hit["matched_on"] == "2024-01-05"
     assert hit["stats"]["runs"] == 1
+
+
+@pytest.mark.asyncio
+async def test_stage_tool_and_pattern_stage_filter(server: MCPServer) -> None:
+    args = {"symbol": "SPY", "as_of": "2025-12-31"}
+    result = await server.call_tool("get_stage", args)
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope is not None and envelope["command"] == "stage"
+    assert envelope["data"]["as_of"] == "2025-12-26"
+    stage = envelope["data"]["stage"] or 0
+    scan = await server.call_tool(
+        "get_patterns",
+        {**args, "stage": stage, "include": "tight-closes", "within": 5, "stats": True},
+    )
+    assert isinstance(scan, CallToolResult)
+    payload = scan.structured_content
+    assert payload is not None and payload["metadata"]["stage_matched"]
+    stats = payload["data"]["patterns"]["tight-closes"]["stats"]
+    assert stats["horizons"]["1"]["relative"]["mean_excess_return_pp"] == 0

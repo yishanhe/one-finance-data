@@ -861,6 +861,47 @@ class AsyncOneFinanceClient:
             ttl=ttl,
         )
 
+    async def get_stage(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        benchmark: str = "SPY",
+        history: bool = False,
+        stage: int | None = None,
+        maturity: str | None = None,
+        within: int | None = None,
+        from_stage: int | None = None,
+        to_stage: int | None = None,
+        transition: str | None = None,
+        with_vcp: bool = False,
+        vcp_state: str | None = None,
+        transition_vcp_state: str | None = None,
+        stats: bool = False,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the same weekly analysis as OneFinanceClient.get_stage."""
+        return await asyncio.to_thread(
+            self._client.get_stage,
+            symbol,
+            as_of=as_of,
+            benchmark=benchmark,
+            history=history,
+            stage=stage,
+            maturity=maturity,
+            within=within,
+            from_stage=from_stage,
+            to_stage=to_stage,
+            transition=transition,
+            with_vcp=with_vcp,
+            vcp_state=vcp_state,
+            transition_vcp_state=transition_vcp_state,
+            stats=stats,
+            no_cache=no_cache,
+            provider=provider,
+        )
+
     async def get_patterns(
         self,
         symbol: str,
@@ -873,6 +914,7 @@ class AsyncOneFinanceClient:
         lifecycle: bool = False,
         stats: bool = False,
         by_stage: bool = False,
+        stage: int | None = None,
         as_of: str | None = None,
         benchmark: str = "SPY",
         level: float | None = None,
@@ -898,6 +940,7 @@ class AsyncOneFinanceClient:
             lifecycle=lifecycle,
             stats=stats,
             by_stage=by_stage,
+            stage=stage,
             as_of=as_of,
             benchmark=benchmark,
             level=level,

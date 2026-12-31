@@ -54,18 +54,29 @@ def trigger_date(name: str, evidence: dict[str, Any]) -> date | None:
     return event.get("date")
 
 
-def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
+def outcomes(
+    bars: list[PriceBar], dates: list[date], benchmark_prices: dict[date, float] | None = None
+) -> dict[str, Any]:
     """Measure each observed run once, from its first matching close."""
     indices = {b.date: i for i, b in enumerate(bars)}
     hits = {indices[d] for d in dates}
     starts = sorted(i for i in hits if i - 1 not in hits)
-    return dict(matching_bars=len(hits), runs=len(starts), horizons=forward_horizons(bars, starts))
+    return dict(
+        matching_bars=len(hits),
+        runs=len(starts),
+        horizons=forward_horizons(bars, starts, benchmark_prices=benchmark_prices),
+    )
 
 
-def event_outcomes(bars: list[PriceBar], events: list[date]) -> dict[str, Any]:
+def event_outcomes(
+    bars: list[PriceBar], events: list[date], benchmark_prices: dict[date, float] | None = None
+) -> dict[str, Any]:
     dates = set(events)
     starts = [i for i, b in enumerate(bars) if b.date in dates]
-    return dict(event_count=len(starts), event_horizons=forward_horizons(bars, starts))
+    return dict(
+        event_count=len(starts),
+        event_horizons=forward_horizons(bars, starts, benchmark_prices=benchmark_prices),
+    )
 
 
 def _relative_outcomes(
@@ -127,6 +138,7 @@ def stage_outcomes(
     dates: list[date],
     unavailable: list[date],
     events: list[date] | None,
+    benchmark_prices: dict[date, float] | None = None,
 ) -> dict[str, Any]:
     """Group globally identified runs and triggers by the stage at their start."""
     hits = set(dates)
@@ -148,9 +160,9 @@ def stage_outcomes(
             matching_bars=matched,
             match_rate_pct=100 * matched / evaluated if evaluated else None,
             runs=len(indices),
-            horizons=forward_horizons(bars, indices),
+            horizons=forward_horizons(bars, indices, benchmark_prices=benchmark_prices),
         )
         if events is not None:
-            group.update(event_outcomes(bars, sorted(triggers & days)))
+            group.update(event_outcomes(bars, sorted(triggers & days), benchmark_prices))
         groups[label] = group
     return groups

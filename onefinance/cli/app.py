@@ -145,6 +145,7 @@ app = typer.Typer(
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
+      Try patterns NVDA AMD --stage 2 --include vcp --matched-only.
       Try patterns NVDA AMD --include breakout --by-stage --within 252.
 
     EXIT CODES
@@ -1772,6 +1773,9 @@ def patterns(
     lifecycle: bool = typer.Option(
         False, "--lifecycle", help="Initial state and subsequent changes over --within N (N >= 2)."
     ),
+    stage_filter: int | None = typer.Option(
+        None, "--stage", help="Filter the last complete week by stage (1–4, 0 transitional)."
+    ),
     by_stage: bool = typer.Option(
         False,
         "--by-stage",
@@ -1819,7 +1823,9 @@ def patterns(
         + ". Both: "
         + ", ".join(CATEGORIES["confluence"]),
     ),
-    benchmark: str = typer.Option("SPY", help="Relative-strength comparison symbol."),
+    benchmark: str = typer.Option(
+        "SPY", help="Benchmark for relative strength and paired --stats returns."
+    ),
     pivot_width: int = typer.Option(3, help="Bars on each side of a confirmed swing (1–30)."),
     pivot_basis: str = typer.Option(
         "last", help="VCP pivot: final leg high (last) or consolidation high (range)."
@@ -1846,6 +1852,8 @@ def patterns(
     With --stats each consecutive run counts once at its first observed close.
     Dated detectors also report event_dates for --within > 1. Inspect
     stats.event_count and stats.event_horizons for returns from trigger closes.
+    --stage filters symbols at the cutoff. --stats includes paired benchmark
+    returns under each horizon's relative field. The default benchmark is SPY.
     Use --by-stage with --within 2–1260 for stats.by_stage. Stage 0 means
     transitional. Unknown means insufficient history. Check event_stages
     for the stage at each trigger.
@@ -1897,6 +1905,7 @@ def patterns(
                 series_cache=shared,
                 stats=stats,
                 by_stage=by_stage,
+                stage=stage_filter,
                 lifecycle=lifecycle,
                 within=within,
                 timeframe=timeframe,
@@ -1923,7 +1932,7 @@ def patterns(
         if symbol != benchmark.strip().upper():
             shared.pop(symbol, None)
         sources[symbol] = meta
-        if not matched_only or data["patterns"]:
+        if meta.get("stage_matched", True) and (not matched_only or data["patterns"]):
             results[symbol] = data
     if not sources and first_error is not None:
         raise first_error

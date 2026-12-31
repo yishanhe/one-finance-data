@@ -1736,3 +1736,16 @@ ftd applies the standard 1.25% gain and rally days 4–10 to the benchmark,
 including distribution_pressure. breadth and rotation use the same cutoff
 and member pool. Check errors and metadata.partial before comparing dates.
 No combined trading score is assigned.
+
+## Pairwise strength matrix
+
+```bash
+ofclient matrix QQQ SMH XLF --benchmark SPY
+```
+
+matrix adds --benchmark (default SPY) once to the supplied symbols.
+pairs[ROW][COLUMN] divides the row close by the column close. roc_pct
+reports percentage changes in this ratio across 1/5/20/60/126/252 sessions.
+z20 standardizes the latest 20-session change against the preceding 252
+changes using population deviation. Short history or zero deviation gives
+null. Nonmatching dates return unaligned. Output grows quadratically.

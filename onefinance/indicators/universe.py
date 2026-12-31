@@ -175,7 +175,9 @@ def scan_universe(
         s: dict(v.metadata, fetched_at=min(b.fetched_at for b in v.bars).isoformat())
         for s, v in histories.items()
     }
-    if command == "regime":
+    if command == "matrix" and benchmark:
+        data = matrix({**rows, benchmark: ref})
+    elif command == "regime":
         data = regime(rows, ref)
     elif command == "rotation":
         data = rotation(rows, ref)
@@ -310,4 +312,34 @@ def regime(rows: History, ref: list[PriceBar]) -> Row:
     )
     return dict(
         universe=list(rows), ftd=signal, breadth=breadth(rows), rotation=rotation(rows, ref)
+    )
+
+
+def matrix(rows: History) -> Row:
+    """Ratio momentum uses aligned closes, excluding the current ROC from its baseline."""
+    from statistics import pstdev
+
+    def pair(a: list[PriceBar], b: list[PriceBar]) -> Row:
+        n = min(len(a), len(b), 273)
+        ratios = [
+            x.close / y.close for x, y in zip(a[-n:], b[-n:], strict=True) if x.date == y.date
+        ]
+        if len(ratios) != n:
+            return dict(state="unaligned")
+        roc = {
+            str(k): change(ratios[-1], ratios[-1 - k]) if n > k else None
+            for k in (1, 5, 20, 60, 126, 252)
+        }
+        past = [change(ratios[i], ratios[i - 20]) for i in range(20, n - 1)]
+        sigma = pstdev(past) if len(past) == 252 else None
+        value = roc["20"]
+        return dict(
+            ratio=ratios[-1],
+            roc_pct=roc,
+            z20=(value - fmean(past)) / sigma if sigma and value is not None else None,
+        )
+
+    return dict(
+        symbols=list(rows),
+        pairs={x: {y: pair(a, b) for y, b in rows.items() if x != y} for x, a in rows.items()},
     )

@@ -203,3 +203,13 @@ def test_regime_separates_index_from_pool() -> None:
     assert result["ftd"] == ftd(ref, 1.25, 4, 10)
     assert result["breadth"]["current"]["covered"] == 1
     assert list(result["rotation"]["results"]) == ["A"]
+
+
+def test_matrix_direction_and_missing_baseline() -> None:
+    from onefinance.indicators.universe import matrix
+
+    pairs = matrix({"A": series(1), "B": series(), "C": series(0, 20)})["pairs"]
+    assert pairs["A"]["B"]["roc_pct"]["20"] > 0 > pairs["B"]["A"]["roc_pct"]["20"]
+    assert pairs["A"]["B"]["z20"] is not None
+    assert pairs["C"]["B"]["roc_pct"]["20"] is None
+    assert "A" not in pairs["A"]

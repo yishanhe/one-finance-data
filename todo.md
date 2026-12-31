@@ -13,10 +13,6 @@ nr4, inside-day, inside-week), `scan`, `stage`, `rank`, `breadth`, `rotation`,
 The other ~70 detectors still return `evidence_only`. Python, Async and MCP expose
 the same explanations via `explain=True` on the matching `get_*` methods.
 
-## API (from the API audit)
-
-- [ ] Decide whether `--fields` should accept array indexes.
-
 ## Data and product
 
 - [ ] Attributable net income, weighted-average basic and diluted shares (open P0 in

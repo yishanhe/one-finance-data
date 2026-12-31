@@ -139,6 +139,15 @@ def test_fields_handles_wildcards_lists_and_errors() -> None:
         errors={"BAD": "error"},
     )
     assert select_fields(dict(results={}), "results.*.stage") == dict(results={})
+    events = dict(events=[dict(gain_pct=1.0, other=9), dict(gain_pct=2.0, other=9)])
+    assert select_fields(events, "events.0.gain_pct") == dict(events=[dict(gain_pct=1.0)])
+    assert select_fields(events, "events.-1.gain_pct") == dict(events=[dict(gain_pct=2.0)])
+    assert select_fields(events, "events.0.gain_pct,events.-1.gain_pct") == dict(
+        events=[dict(gain_pct=1.0), dict(gain_pct=2.0)]
+    )
+    assert select_fields(events, "events.-1") == dict(events=[events["events"][1]])
+    with pytest.raises(InvalidArgumentError):
+        select_fields(events, "events.2.gain_pct")
     for fields in ("", "a..b", "results.*.unknown", "results.*.stage,"):
         with pytest.raises(InvalidArgumentError):
             select_fields(data, fields)

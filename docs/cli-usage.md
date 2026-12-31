@@ -588,8 +588,11 @@ ofclient vcp NVDA --fields state,contractions.depth_pct
 The same 13 technical commands accept `--fields`. Specify paths relative to
 `data` after any `--summary` projection. Quote `*` to select every key at one
 level, including symbols containing dots. Array paths apply to each item in
-order. Metadata and top-level errors remain available. A path absent from
-every nonempty row returns `INVALID_ARGUMENT`. Empty collections stay empty.
+order, unless a segment is a number: `events.0.date` picks the first item and
+`events.-1.date` the last, and the result stays a list of the picked items.
+An out-of-range index is an invalid path. Metadata and top-level errors remain
+available. A path absent from every nonempty row returns `INVALID_ARGUMENT`.
+Empty collections stay empty.
 Selection reduces output size and does not reduce provider requests.
 
 ## Technical screening

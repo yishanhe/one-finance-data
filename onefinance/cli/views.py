@@ -130,6 +130,24 @@ def select_fields(data: Row, fields: str) -> Row:
         if isinstance(value, list):
             if not value:
                 found.update(selectors)
+                return []
+            indexed = {
+                path: parts for path, parts in selectors.items() if parts[0].lstrip("-").isdigit()
+            }
+            if indexed:
+                mapped = {p: s for p, s in selectors.items() if p not in indexed}
+                picked = []
+                for path, parts in indexed.items():
+                    index = int(parts[0])
+                    if not -len(value) <= index < len(value):
+                        continue
+                    rest = parts[1:]
+                    if not rest:
+                        found.add(path)
+                        picked.append(value[index] if not mapped else visit(value[index], mapped))
+                    else:
+                        picked.append(visit(value[index], {path: rest, **mapped}))
+                return picked
             return [visit(item, selectors) for item in value]
         if not isinstance(value, dict):
             return None

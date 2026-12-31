@@ -39,7 +39,9 @@ def no_cache_option() -> Any:
 
 def fields_option() -> Any:
     return typer.Option(
-        None, help="Comma-separated paths under data. Use * for all keys. Applied after --summary."
+        None,
+        help="Comma-separated paths under data. Use * for all keys or a number to pick "
+        "array items (e.g. events.-1). Applied after --summary.",
     )
 
 

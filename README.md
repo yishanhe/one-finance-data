@@ -1700,6 +1700,19 @@ errors return a JSON error with `INVALID_ARGUMENT` and exit code 1 before
 the command runs. Commands offering `--no-cache` also accept `OFCLIENT_NO_CACHE=1`.
 Use `ofclient capabilities` for option names, defaults and constraints.
 
+## Stable batch output
+
+```bash
+ofclient patterns NVDA --batch --include vcp --summary
+ofclient stage NVDA --batch
+```
+
+Use `--batch` with `patterns` and `stage` for the same `data.results[SYMBOL]`
+and `data.errors[SYMBOL]` paths for one or many tickers. A filtered ticker
+can be absent from results but still counted in `metadata.covered` and
+present in `metadata.by_symbol`. All requests failing still returns an error.
+Without this flag, the existing single-ticker output is unchanged.
+
 ## Compact results
 
 ```bash

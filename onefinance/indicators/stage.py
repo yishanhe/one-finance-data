@@ -182,6 +182,7 @@ def scan_stages(
     vcp_state: str | None = None,
     transition_vcp_state: str | None = None,
     stats: bool = False,
+    force_batch: bool = False,
     provider: str | None,
     no_cache: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -241,7 +242,11 @@ def scan_stages(
         return series
 
     requested = list(dict.fromkeys(s.strip().upper() for s in symbols))
-    batch = len(symbols) > 1 or any(v is not None for v in (stage, within, transition, vcp_state))
+    batch = (
+        force_batch
+        or len(symbols) > 1
+        or any(v is not None for v in (stage, within, transition, vcp_state))
+    )
     results = {}
     errors = {}
     by_symbol = {}
@@ -361,6 +366,7 @@ def scan_stages(
     metadata: dict[str, Any] = dict(
         requested=requested,
         by_symbol=by_symbol,
+        covered=len(by_symbol),
         partial=bool(errors),
         stage_filter=stage,
         maturity_filter=maturity,

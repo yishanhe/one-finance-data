@@ -97,3 +97,27 @@ def test_summary_omits_large_arrays() -> None:
     )
     assert result == dict(results={"SPY": {"matched": None}}, replay={"complete": 1})
     assert summarize("profile", dict(bins=[{}], poc=100)) == {"poc": 100}
+
+
+@pytest.mark.parametrize("cmd", ["patterns", "stage"])
+def test_force_batch_for_one_ticker(cmd: str) -> None:
+    from unittest.mock import Mock
+
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.series import build_price_series
+    from tests.unit.test_universe import series
+
+    bars = [b for b in series(0, 500) if _is_trading_day(b.date)]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", bars, bars[0].date, bars[-1].date
+    )
+    args = [cmd, "SPY", "--as-of", "2024-01-05", "--summary"]
+    if cmd == "patterns":
+        args.extend(["--include", "nr7"])
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        single = json.loads(runner.invoke(app, args).stdout)
+        batch = json.loads(runner.invoke(app, [*args, "--batch"]).stdout)
+    assert batch["data"] == dict(results={"SPY": single["data"]}, errors={})
+    assert batch["metadata"]["covered"] == 1
+    assert batch["metadata"]["requested"] == ["SPY"]

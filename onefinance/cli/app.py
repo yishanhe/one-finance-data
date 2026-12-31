@@ -162,6 +162,7 @@ app = typer.Typer(
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
+      Use stage or patterns with --batch for data.results even with one ticker.
       Add --summary to technical scans for compact results with quality metadata.
       Use --include or --patterns with either scan or patterns.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
@@ -2155,6 +2156,9 @@ def stage(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    batch: bool = typer.Option(
+        False, "--batch", help="Always return data.results and data.errors, even for one ticker."
+    ),
     summary: bool = typer.Option(
         False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
     ),
@@ -2186,6 +2190,7 @@ def stage(
     data, meta = scan_stages(
         _make_client(config),
         symbols,
+        force_batch=batch,
         as_of=as_of,
         benchmark=benchmark,
         history=history,
@@ -2291,6 +2296,9 @@ def patterns(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    batch: bool = typer.Option(
+        False, "--batch", help="Always return data.results and data.errors, even for one ticker."
+    ),
     summary: bool = typer.Option(
         False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
     ),
@@ -2416,7 +2424,7 @@ def patterns(
                 first_error = exc
             errors[symbol] = exc.to_dict()
             continue
-        if len(symbols) == 1:
+        if len(symbols) == 1 and not batch:
             _emit(make_envelope("patterns", data, meta), fmt, summary=summary)
             return
         if symbol != benchmark.strip().upper():
@@ -2434,7 +2442,7 @@ def patterns(
         make_envelope(
             "patterns",
             dict(results=results, errors=errors),
-            dict(by_symbol=sources, requested=unique, partial=bool(errors)),
+            dict(by_symbol=sources, requested=unique, covered=len(sources), partial=bool(errors)),
         ),
         fmt,
         summary=summary,

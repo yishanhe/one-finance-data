@@ -305,6 +305,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             if name != "patterns"
             else "ofclient patterns NVDA --include vcp --summary",
         ]
+    if name in {"patterns", "stage"}:
+        capability["examples"].append(f"ofclient {name} NVDA --batch --summary")
     if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:
         capability["universe_metadata"] = ["requested", "covered", "partial", "by_symbol"]
         for arg in capability["arguments"]:
@@ -401,7 +403,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["batch"] = {
             "when": "multiple symbols, --stats or any stage, transition or VCP state filter",
             "fields": ["results", "errors"],
-            "metadata": ["by_symbol", "requested", "partial", "stage_filter", "maturity_filter"],
+            "metadata": [
+                "by_symbol",
+                "requested",
+                "covered",
+                "partial",
+                "stage_filter",
+                "maturity_filter",
+            ],
         }
     if name == "patterns":
         from onefinance.indicators.events import EARNINGS
@@ -418,7 +427,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["batch"] = dict(
             data_shape="dict",
             fields=["results", "errors"],
-            metadata=["requested", "by_symbol", "partial"],
+            metadata=["requested", "by_symbol", "covered", "partial"],
         )
         capability["catalog"] = dict(
             offline=True,

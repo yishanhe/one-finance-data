@@ -93,6 +93,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient watchlist import chips --etf SOXX",
     ],
     "scan": [
+        "ofclient scan NVDA AMD --include vcp",
         "ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2",
         "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
@@ -118,6 +119,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
+        "ofclient patterns NVDA --patterns vcp",
         "ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 "
         "--as-of 2026-11-10",
         "ofclient patterns NVDA --include breakout --within 60 --target-pct 8",
@@ -520,6 +522,11 @@ def _parameter_capability(
         "required": bool(parameter.required),
         "type": type_name,
     }
+    aliases = [
+        flag for flag in getattr(parameter, "opts", ()) if flag.startswith("--") and flag != name
+    ]
+    if aliases:
+        capability["aliases"] = aliases
     default = parameter.default
     if isinstance(default, enum.Enum):
         default = default.value

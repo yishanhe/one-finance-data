@@ -462,6 +462,11 @@ Use `ofclient capabilities` for option names, defaults and constraints.
 
 ## Technical screening
 
+Both `scan` and `patterns` accept `--include` and `--patterns` as aliases.
+Use one comma-separated list, e.g. `ofclient scan NVDA AMD --include vcp,flat-base`.
+If repeated, the last value wins. The available detectors still depend on the command.
+Python and MCP keep `get_scan(patterns=...)` and `get_patterns(include=...)`.
+
 ```bash
 ofclient scan NVDA AMD MU --stage 2 --rs-min 70 --trend-template --patterns vcp,flat-base --max-pivot-distance 5 --matched-only
 ofclient scan --symbols-file watchlist.txt --min-rvol 1.5 --sort rvol --as-of 2026-12-29

@@ -162,6 +162,7 @@ app = typer.Typer(
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
+      Use --include or --patterns with either scan or patterns.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
@@ -1636,7 +1637,10 @@ def scan(
     ),
     trend_template: bool = typer.Option(False, help="Require all six daily trend checks."),
     patterns: str | None = typer.Option(
-        None, help="Match any listed daily pattern, e.g. vcp,flat-base. See patterns --include."
+        None,
+        "--patterns",
+        "--include",
+        help="Match any listed daily pattern, e.g. vcp,flat-base. See patterns --include.",
     ),
     max_pivot_distance: float | None = typer.Option(
         None, help="Maximum absolute distance from a matched pivot in percent. Requires --patterns."
@@ -2217,6 +2221,8 @@ def patterns(
     ),
     include: str | None = typer.Option(
         None,
+        "--include",
+        "--patterns",
         help="Comma-separated names. Default daily scans: "
         + ", ".join(PATTERN_NAMES)
         + ". Optional with --level: level-hold. With --earnings-session: "

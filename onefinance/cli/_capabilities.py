@@ -78,6 +78,9 @@ _EXAMPLES: dict[str, list[str]] = {
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
     "stage": [
         "ofclient stage NVDA --history",
+        "ofclient stage AAPL NVDA --from-stage 1 --to-stage 2 --within 12 --vcp",
+        "ofclient stage AAPL AMD --stage 2 --vcp-state contracting",
+        "ofclient stage AAPL NVDA --transition pending",
         "ofclient stage NVDA AMD --maturity early",
         "ofclient stage NVDA AMD --stage 2",
         "ofclient stage AAPL --as-of 2026-04-02",
@@ -219,11 +222,49 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if name == "stage":
-        from onefinance.indicators.stage import PHASES
+        from onefinance.indicators.stage import (
+            MAX_TRANSITION_WEEKS,
+            PHASES,
+            TRANSITIONS,
+            VCP_STATES,
+        )
 
         for argument in capability["arguments"]:
-            if argument["name"] == "--stage":
+            if argument["name"] == "--within":
+                argument.update(minimum=1, maximum=MAX_TRANSITION_WEEKS)
+            if argument["name"] == "--transition":
+                argument.update(type="enum", allowed=list(TRANSITIONS))
+            if argument["name"] in ("--vcp-state", "--transition-vcp-state"):
+                argument.update(type="enum", allowed=list(VCP_STATES))
+            if argument["name"] in ("--stage", "--from-stage", "--to-stage"):
                 argument.update(allowed=list(PHASES))
+        capability["transition_scan"] = dict(
+            field="matched_transitions",
+            unit="completed NYSE weeks",
+            default_window=1,
+            metadata=["filters", "by_symbol.SYMBOL.transition_weeks_available"],
+            excludes_initial_classification=True,
+        )
+        capability["with_vcp"] = dict(
+            field="vcp",
+            transition_field="matched_transitions[].vcp",
+            fields=[
+                "as_of",
+                "bars_used",
+                "state",
+                "trend",
+                "trend_checks",
+                "contractions",
+                "pivot_price",
+                "range_high",
+                "declining_leg_volume",
+                "pocket_pivot_volume",
+                "breakout",
+                "from_pivot_pct",
+                "tightness_pct",
+                "volume_5_to_prior_50",
+            ],
+        )
         capability["stage_2"] = {
             "fields": ["base_count", "bases", "stage_2_maturity"],
             "base_fields": ["number", "date", "close", "setups", "volume_to_prior_20"],
@@ -243,7 +284,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             ],
         }
         capability["batch"] = {
-            "when": "multiple symbols, --stage or --maturity",
+            "when": "multiple symbols or any stage, transition or VCP state filter",
             "fields": ["results", "errors"],
             "metadata": ["by_symbol", "requested", "partial", "stage_filter", "maturity_filter"],
         }

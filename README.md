@@ -33,7 +33,7 @@ These are computed locally from free data, so they work with no API key:
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
-| `stage` | Weekly four-stage estimates, Stage 2 base counts, transition history and daily trend checks. CLI only. |
+| `stage` | Weekly four-stage estimates, Stage 2 base counts, transition screens and daily VCP checks. CLI only. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
@@ -322,6 +322,7 @@ ofclient chart NVDA --as-of 2026-12-18       # historical chart without current 
 ofclient chart SOXL --compact --no-walls --inspect  # SOXX bars and overlays as JSON
 ofclient structure AAPL --benchmark SPY
 ofclient stage NVDA --history
+ofclient stage AAPL NVDA --to-stage 2 --within 8 --vcp
 ofclient ftd SPY
 ofclient vcp NVDA
 ofclient patterns NVDA --include breakout,triangle,rsi-divergence
@@ -572,6 +573,49 @@ window and subsequent provider corrections can affect historical comparisons.
   Missing benchmark data leaves the stage intact with a warning.
   `minervini.rs_rating` is null because no market-wide ranking is computed.
 
+#### Stage transitions and daily VCP
+
+```bash
+# Entered Stage 2 from Stage 1 during the last 12 complete weeks
+ofclient stage AAPL NVDA AMD --from-stage 1 --to-stage 2 --within 12 --vcp
+
+# Entered Stage 2 recently and still in Stage 2
+ofclient stage AAPL NVDA AMD --to-stage 2 --within 8 --stage 2
+
+# Pending changes at the cutoff, including the candidate phase
+ofclient stage AAPL NVDA AMD --transition pending
+
+# Currently contracting in Stage 2
+ofclient stage AAPL NVDA AMD --stage 2 --vcp-state contracting
+
+# A breakout was visible when Stage 2 was confirmed
+ofclient stage AAPL NVDA AMD --to-stage 2 --within 52 --transition-vcp-state broken_out
+```
+
+- `--within N` selects symbols with a confirmed change in the last 1–225
+  complete NYSE weeks, including the cutoff week. The first classification
+  has no known predecessor and is excluded. `--from-stage` and `--to-stage`
+  filter the same change, with 0 representing transitional. Either option
+  defaults to one week when `--within` is absent. A 1 → 0 → 2 path does
+  not qualify as a direct 1 → 2 change.
+- `matched_transitions` lists all qualifying changes, oldest first.
+  `--history` additionally retains the unfiltered timeline. For coverage
+  check `metadata.by_symbol[SYMBOL].transition_weeks_available`.
+  `--stage`, `--maturity` and `--transition pending|confirmed|unresolved`
+  independently restrict the current result. A pending candidate alone
+  does not trigger a historical change.
+- `--vcp` adds `vcp` at the cutoff and on each matched change. This uses
+  daily bars through the respective week end, a trailing 400-calendar-day
+  window, swing width 3, at least two contractions, a 10% final depth limit
+  and the last leg high as pivot. The stock history is fetched once and
+  extended when an older change needs more data. The weekly classification
+  window stays unchanged. Relative strength remains a separate cutoff field.
+- `--vcp-state` filters the cutoff. `--transition-vcp-state` filters the
+  change date and defaults to a one-week transition scan. Both imply
+  `--vcp` and accept `contracting`, `broken_out`, `invalidated` or
+  `no_pattern`. A `broken_out` state can persist after the trigger.
+  Inspect `vcp.breakout.date` for the actual breakout session.
+
 #### Stage 2 base count
 
 During the current confirmed Stage 2, `base_count` counts independent daily
@@ -596,11 +640,12 @@ and pivot. A single breakout can satisfy several patterns.
 - `--maturity early|middle|late` implies `--stage 2`. Combining it with a
   different stage returns `INVALID_ARGUMENT`.
 
-Multiple symbols or any `--stage` or `--maturity` filter return `data.results` and
+Multiple symbols or any stage, transition or VCP state filter return `data.results` and
 `data.errors` by symbol. Filter on 1–4 or use 0 for transitional.
 Filtering uses the retained stage during a pending change. A successful
 scan with no matches returns empty results. `metadata.by_symbol` retains
 coverage even for filtered symbols. Check `metadata.partial` for failures.
+A single ticker with `--vcp` or `--history` alone keeps the single-symbol shape.
 
 ### Scan several price patterns at once
 

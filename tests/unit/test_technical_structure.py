@@ -1,6 +1,7 @@
 import json
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -1307,3 +1308,83 @@ def test_maturity_filter_validation() -> None:
             res = CliRunner().invoke(app, ["stage", "SPY", *flags])
             assert json.loads(res.stdout)["error"]["code"] == "INVALID_ARGUMENT"
         client.get_price_series.assert_not_called()
+
+
+def test_stage_transition_scan_uses_confirmation_dates_and_point_in_time_vcp() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.indicators.patterns import vcp
+
+    days = [date(2023, 1, 2) + timedelta(days=i) for i in range(800)]
+    days = [d for d in days if _is_trading_day(d)]
+    days = days[: next(i + 1 for i, d in enumerate(days) if i > 480 and d.weekday() == 4)]
+    closes = [
+        150 - i / 5 if i < 200 else 110 if i < 375 else 110 + (i - 375) / 3
+        for i in range(len(days))
+    ]
+    rows = [b.model_copy(update={"date": d}) for b, d in zip(bars(closes), days, strict=True)]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series("SPY", rows, days[0], days[-1])
+    runner = CliRunner()
+
+    def run(*options: str) -> dict[str, Any]:
+        result: dict[str, Any] = json.loads(
+            runner.invoke(app, ["stage", "SPY", "--as-of", str(days[-1]), *options]).stdout
+        )
+        return result
+
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        initial = run("--history")["data"]
+        assert [e["stage"] for e in initial["history"]] == [4, 1, 2]
+        since = initial["history"][-1]["date"]
+        assert "vcp" not in initial
+        client.get_price_series.reset_mock()
+        selected = run(
+            "--from-stage", "1", "--to-stage", "2", "--within", "60", "--vcp", "--history"
+        )
+        assert client.get_price_series.call_count == 1
+        item = selected["data"]["results"]["SPY"]
+        assert item["history"] == initial["history"]
+        (event,) = item["matched_transitions"]
+        assert event["date"] == since == event["vcp"]["as_of"]
+        assert item["vcp"]["as_of"] == str(days[-1])
+        dt = date.fromisoformat(since)
+        prior = [b for b in rows if dt - timedelta(days=400) <= b.date <= dt]
+        assert event["vcp"]["trend"] == vcp(prior, 3, 2, 10)["trend"]
+        assert item["vcp"]["trend"]["close"] > event["vcp"]["trend"]["close"]
+        assert run("--within", "225", "--to-stage", "4")["data"]["results"] == {}
+        n = str(initial["weeks_in_stage"])
+        assert "SPY" in run("--to-stage", "2", "--within", n)["data"]["results"]
+        assert not run("--to-stage", "2", "--within", str(int(n) - 1))["data"]["results"]
+        assert "SPY" in run("--to-stage", "1", "--within", "60")["data"]["results"]
+        assert not run("--to-stage", "1", "--within", "60", "--stage", "1")["data"]["results"]
+        assert not run("--transition", "pending")["data"]["results"]
+        assert (
+            run("--vcp-state", "no_pattern")["data"]["results"]["SPY"]["vcp"]["state"]
+            == "no_pattern"
+        )
+        assert not run("--transition-vcp-state", "contracting", "--within", "60")["data"]["results"]
+
+
+def test_stage_filter_validation_and_discovery() -> None:
+    client = Mock()
+    runner = CliRunner()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        for flags in [
+            ["--within", "0"],
+            ["--within", "226"],
+            ["--from-stage", "-1"],
+            ["--to-stage", "5"],
+            ["--from-stage", "2", "--to-stage", "2"],
+            ["--transition", "unknown"],
+            ["--vcp-state", "unknown"],
+            ["--transition-vcp-state", "unknown"],
+        ]:
+            response = runner.invoke(app, ["stage", "AAPL", *flags])
+            assert json.loads(response.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()
+    commands = json.loads(runner.invoke(app, ["capabilities"]).stdout)["commands"]
+    stage = next(c for c in commands if c["name"] == "stage")
+    arguments = {a["name"]: a for a in stage["arguments"]}
+    assert arguments["--within"]["maximum"] == 225
+    assert arguments["--from-stage"]["allowed"] == [0, 1, 2, 3, 4]
+    assert "broken_out" in arguments["--vcp-state"]["allowed"]

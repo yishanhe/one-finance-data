@@ -139,6 +139,7 @@ app = typer.Typer(
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
       Use stage NVDA --history for weekly stages, Stage 2 bases and daily trend checks.
+      Try stage NVDA AMD --to-stage 2 --within 8 --vcp for recent transitions.
       Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
@@ -1663,6 +1664,27 @@ def vcp(
 @app.command()
 def stage(
     symbols: list[str] = typer.Argument(..., help="One or more US symbols, e.g. NVDA AMD."),
+    within: int | None = typer.Option(
+        None, help="Require a change in the last 1–225 completed weeks."
+    ),
+    from_stage: int | None = typer.Option(
+        None, help="Previous stage of a change (0–4). Defaults to a one-week window."
+    ),
+    to_stage: int | None = typer.Option(
+        None, help="Destination of a change (0–4). Use --stage for the current stage."
+    ),
+    transition: str | None = typer.Option(
+        None, help="Current status: pending, confirmed or unresolved."
+    ),
+    with_vcp: bool = typer.Option(
+        False, "--vcp", help="Add daily VCP at the cutoff and each matched transition."
+    ),
+    vcp_state: str | None = typer.Option(
+        None, help="Cutoff VCP: contracting, broken_out, invalidated or no_pattern."
+    ),
+    transition_vcp_state: str | None = typer.Option(
+        None, help="Filter by VCP state at the change. Same choices as --vcp-state."
+    ),
     maturity: str | None = typer.Option(
         None, help="Stage 2 filter by observed base count. early 1–2, middle 3–4, late 5+."
     ),
@@ -1696,7 +1718,10 @@ def stage(
     Try ofclient stage NVDA --history or ofclient stage NVDA AMD --stage 2.
     Inspect base_count, bases and stage_2_maturity for non-overlapping daily
     base breakouts during the current Stage 2. With no observed base, maturity
-    is null. Multiple symbols, --stage or --maturity return batch results.
+    is null. Multiple symbols or any filter return data.results and data.errors.
+    A transition scan skips the initial classification. Use 0 for transitional.
+    --history retains the full timeline alongside matched_transitions.
+    Example: ofclient stage AAPL AMD --from-stage 1 --to-stage 2 --within 12 --vcp
     Example: ofclient stage NVDA AMD --maturity early
     """
     from onefinance.indicators.stage import scan_stages
@@ -1709,6 +1734,13 @@ def stage(
         history=history,
         stage=stage_filter,
         maturity=maturity,
+        within=within,
+        from_stage=from_stage,
+        to_stage=to_stage,
+        transition=transition,
+        with_vcp=with_vcp,
+        vcp_state=vcp_state,
+        transition_vcp_state=transition_vcp_state,
         provider=provider,
         no_cache=no_cache,
     )

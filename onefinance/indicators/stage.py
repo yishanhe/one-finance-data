@@ -14,7 +14,7 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.core.series import PriceSeries
-from onefinance.indicators.patterns import trend_checks
+from onefinance.indicators.patterns import trend_checks, vcp
 from onefinance.indicators.scanner import _validated
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, relative_strength, trend, volume_ratio
@@ -25,6 +25,46 @@ PHASES = {0: "transitional", 1: "basing", 2: "advancing", 3: "topping", 4: "decl
 SLOPE = 1.0
 BAND = 10.0
 CONFIRM = 2
+VCP_STATES = ("contracting", "broken_out", "invalidated", "no_pattern")
+TRANSITIONS = ("pending", "confirmed", "unresolved")
+MAX_TRANSITION_WEEKS = WEEK_COUNT - 35
+
+
+def _vcp_at(daily: list[PriceBar], end: date) -> dict[str, Any]:
+    """Match the default daily pattern scan with no post-cutoff evidence."""
+    start = end - timedelta(days=400)
+    rows = [b for b in daily if start <= b.date <= end]
+    result = vcp(rows, 3, 2, 10)
+    return dict(as_of=end, bars_used=len(rows), **result)
+
+
+def _recent_changes(
+    changes: list[dict[str, Any]],
+    weeks: list[PriceBar],
+    daily: list[PriceBar],
+    within: int,
+    from_stage: int | None,
+    to_stage: int | None,
+    with_vcp: bool,
+    transition_vcp_state: str | None,
+) -> list[dict[str, Any]]:
+    # The first classification has no observed predecessor.
+    first = weeks[-min(within, len(weeks))].date
+    matches = []
+    for change_row in changes[1:]:
+        if change_row["date"] < first:
+            continue
+        if from_stage is not None and (change_row["previous_stage"] or 0) != from_stage:
+            continue
+        if to_stage is not None and (change_row["stage"] or 0) != to_stage:
+            continue
+        row = change_row.copy()
+        if with_vcp:
+            row["vcp"] = _vcp_at(daily, row["date"])
+            if transition_vcp_state and row["vcp"]["state"] != transition_vcp_state:
+                continue
+        matches.append(row)
+    return matches
 
 
 def weekly_stage(weeks: list[PriceBar], history: bool = False) -> dict[str, Any]:
@@ -106,9 +146,31 @@ def scan_stages(
     history: bool,
     stage: int | None,
     maturity: str | None = None,
+    within: int | None = None,
+    from_stage: int | None = None,
+    to_stage: int | None = None,
+    transition: str | None = None,
+    with_vcp: bool = False,
+    vcp_state: str | None = None,
+    transition_vcp_state: str | None = None,
     provider: str | None,
     no_cache: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    for value in (from_stage, to_stage):
+        if value is not None and value not in PHASES:
+            raise InvalidArgumentError("Use 0–4 for --from-stage and --to-stage.")
+    if from_stage is not None and from_stage == to_stage:
+        raise InvalidArgumentError("Choose distinct stages for a transition.")
+    if transition is not None and transition not in TRANSITIONS:
+        raise InvalidArgumentError("Choose --transition pending, confirmed or unresolved.")
+    for state in (vcp_state, transition_vcp_state):
+        if state is not None and state not in VCP_STATES:
+            raise InvalidArgumentError("Choose a VCP state from " + ", ".join(VCP_STATES))
+    with_vcp = with_vcp or vcp_state is not None or transition_vcp_state is not None
+    if within is None and any(x is not None for x in (from_stage, to_stage, transition_vcp_state)):
+        within = 1
+    if within is not None and not 1 <= within <= MAX_TRANSITION_WEEKS:
+        raise InvalidArgumentError(f"Use --within 1–{MAX_TRANSITION_WEEKS} completed weeks.")
     if maturity is not None:
         if maturity not in ("early", "middle", "late") or stage not in (None, 2):
             raise InvalidArgumentError("Use --maturity early, middle or late with Stage 2.")
@@ -130,15 +192,23 @@ def scan_stages(
     if not uses_nyse_calendar(benchmark):
         raise InvalidArgumentError("Use a NYSE-calendar benchmark.")
 
+    # Cover the oldest possible VCP without extending the stage history itself.
+    fetch_start = start
+    if with_vcp and within is not None:
+        first_monday = end - timedelta(days=end.weekday(), weeks=within - 1)
+        fetch_start = min(start, first_monday - timedelta(days=400))
+
     def fetch(name: str) -> PriceSeries:
         if not uses_nyse_calendar(name):
             raise InvalidArgumentError(f"{name} requires a different calendar.")
-        series = client.get_price_series(name, start, end, provider=provider, no_cache=no_cache)
+        series = client.get_price_series(
+            name, fetch_start, end, provider=provider, no_cache=no_cache
+        )
         _validated(series, end)
         return series
 
     requested = list(dict.fromkeys(s.strip().upper() for s in symbols))
-    batch = len(symbols) > 1 or stage is not None
+    batch = len(symbols) > 1 or any(v is not None for v in (stage, within, transition, vcp_state))
     results = {}
     errors = {}
     by_symbol = {}
@@ -149,21 +219,53 @@ def scan_stages(
         try:
             symbol = normalize_symbol(name)
             series = ref if symbol == benchmark and ref is not None else fetch(symbol)
-            daily = series.bars
+            daily = [b for b in series.bars if b.date >= start]
             weeks = weekly_bars(daily, WEEK_COUNT)
-            data = weekly_stage(weeks, history)
-            data.update(stage_bases(daily, data["stage_since"] if data["stage"] == 2 else None))
+            data = weekly_stage(weeks, history or within is not None)
         except FinanceError as exc:
             if not batch:
                 raise
             first_error = first_error or exc
             errors[name] = exc.to_dict()
             continue
-        warnings = []
         meta = dict(series.metadata)
+        by_symbol[symbol] = meta
         if symbol == benchmark:
             ref = series
-        elif ref is None and ref_error is None:
+        if stage is not None and (data["stage"] or 0) != stage:
+            continue
+        if transition is not None and data["transition"] != transition:
+            continue
+        if within is not None:
+            changes = data["history"]
+            meta["transition_weeks_available"] = min(
+                within, sum(w.date > changes[0]["date"] for w in weeks) if changes else 0
+            )
+            data["matched_transitions"] = _recent_changes(
+                changes,
+                weeks,
+                series.bars,
+                within,
+                from_stage,
+                to_stage,
+                with_vcp,
+                transition_vcp_state,
+            )
+            if not history:
+                del data["history"]
+            if not data["matched_transitions"]:
+                continue
+        if with_vcp:
+            data["vcp"] = _vcp_at(daily, end)
+            if vcp_state and data["vcp"]["state"] != vcp_state:
+                continue
+        data.update(stage_bases(daily, data["stage_since"] if data["stage"] == 2 else None))
+        if maturity is not None and data["stage_2_maturity"] != maturity:
+            continue
+        warnings = []
+        if within is not None and meta["transition_weeks_available"] < within:
+            warnings.append("Transition history covers fewer weeks than requested.")
+        if ref is None and ref_error is None:
             try:
                 ref = fetch(benchmark)
             except FinanceError as exc:
@@ -210,17 +312,23 @@ def scan_stages(
         )
         if not batch:
             return data, meta
-        by_symbol[symbol] = meta
-        if (stage is None or (data["stage"] or 0) == stage) and (
-            maturity is None or data["stage_2_maturity"] == maturity
-        ):
-            results[symbol] = data
+        results[symbol] = data
     if not by_symbol and first_error:
         raise first_error
-    return dict(results=results, errors=errors), dict(
+    metadata: dict[str, Any] = dict(
         requested=requested,
         by_symbol=by_symbol,
         partial=bool(errors),
         stage_filter=stage,
         maturity_filter=maturity,
     )
+    if within is not None or transition or vcp_state:
+        metadata["filters"] = dict(
+            within=within,
+            from_stage=from_stage,
+            to_stage=to_stage,
+            transition=transition,
+            vcp_state=vcp_state,
+            transition_vcp_state=transition_vcp_state,
+        )
+    return dict(results=results, errors=errors), metadata

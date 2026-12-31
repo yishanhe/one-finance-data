@@ -230,7 +230,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
     @tool
     def get_earnings(symbol: str) -> dict[str, Any]:
-        """Historical EPS actuals against estimates."""
+        """EPS actuals and estimates. report_date is the announcement, fiscal_date the period end.
+
+        A report without a fiscal date can have period "unknown".
+        """
         return _call("earnings", lambda: c().get_earnings(symbol))
 
     @tool

@@ -59,7 +59,6 @@ from onefinance.providers._utils import (
     parse_iso_date,
     parse_iso_datetime_utc,
     parse_price_range,
-    quarter_from_date,
     screen_params,
     utc_now,
 )
@@ -535,13 +534,11 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                 continue
 
             d = parse_iso_date(item_date)
-            period_str = format_period(d.year, quarter_from_date(d))
 
             results.append(
                 EarningsRecord(
                     symbol=sym,
-                    period=period_str,
-                    fiscal_date=d,
+                    period="unknown",
                     report_date=d,
                     eps_actual=_safe_float(item.get("epsActual")),
                     eps_estimate=_safe_float(item.get("epsEstimated")),

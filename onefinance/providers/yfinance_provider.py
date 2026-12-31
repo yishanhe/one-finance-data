@@ -1653,7 +1653,7 @@ class YFinanceProvider(BaseProvider):
             results.append(
                 EarningsRecord(
                     symbol=sym,
-                    period=format_period(report_date.year, quarter_from_date(report_date)),
+                    period="unknown",
                     fiscal_date=None,
                     report_date=report_date,
                     eps_actual=eps_actual,

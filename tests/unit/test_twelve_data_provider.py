@@ -492,10 +492,8 @@ class TestGetEarnings:
         ) as mock_get:
             records = provider.get_earnings("AAPL")
         assert "period" not in mock_get.call_args.kwargs["params"]
-        assert [(r.fiscal_date, r.period) for r in records] == [
-            (date(2026, 11, 2), "2026-Q4"),
-            (date(2026, 7, 30), "2026-Q3"),
-        ]
+        assert [r.report_date for r in records] == [date(2026, 11, 2), date(2026, 7, 30)]
+        assert all(r.fiscal_date is None and r.period == "unknown" for r in records)
         first = records[0]
         assert isinstance(first, EarningsRecord)
         assert (first.eps_actual, first.eps_estimate, first.eps_surprise) == (2.1, 1.98, 0.12)

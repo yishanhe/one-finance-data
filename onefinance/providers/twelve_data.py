@@ -34,11 +34,9 @@ from onefinance.core.models import (
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
-    format_period,
     normalize_symbol,
     parse_iso_date,
     parse_iso_datetime_utc,
-    quarter_from_date,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider, QuoteBatch
@@ -376,8 +374,7 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 results.append(
                     EarningsRecord(
                         symbol=sym,
-                        period=format_period(report_d.year, quarter_from_date(report_d)),
-                        fiscal_date=report_d,
+                        period="unknown",
                         report_date=report_d,
                         eps_actual=eps_actual,
                         eps_estimate=_safe_float(item.get("eps_estimate")),

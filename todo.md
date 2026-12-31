@@ -30,8 +30,8 @@ within a priority. Check each item in its implementation commit.
 - [ ] R012 **Fiscal calendar** (Adapter)
   Separate fiscal start and end, issuer FY and quarter, announcement, acceptance
   and fetch time. Handle non-December issuers, 53-week years and stub periods.
-  - [ ] Separate announcement dates from fiscal dates in FMP and Twelve Data
-    earnings.
+  - [x] Separate announcement dates from fiscal dates in FMP, Twelve Data and
+    unmatched Yahoo earnings.
 - [ ] R035 **Dated consensus** (Adapter)
   Expose fiscal dates, horizon, quarterly or annual frequency, GAAP or adjusted
   basis, source estimate time and retrieval time. Retain EPS-only rows.

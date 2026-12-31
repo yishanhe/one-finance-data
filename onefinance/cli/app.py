@@ -1061,6 +1061,8 @@ def earnings(
 ) -> None:
     """
     Fetch earnings records (EPS actuals vs estimates). Type C endpoint.
+    report_date is the announcement. fiscal_date is null when the quarter end
+    is unavailable. Announcement-only records use period "unknown".
 
     WHEN TO USE
       Earnings surprise analysis, estimate tracking. Empty results fall through

@@ -1291,6 +1291,7 @@ class TestGetEarnings:
         ]
         assert results[2].eps_actual is None
         assert results[2].eps_estimate == pytest.approx(1.70)
+        assert results[2].period == "unknown"
 
     def test_period_label_q2(self, provider: YFinanceProvider) -> None:
         index = pd.DatetimeIndex([datetime(2025, 6, 28)], name="quarter")

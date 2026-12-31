@@ -1338,7 +1338,9 @@ Rows with no usable core data across the entire response trigger provider fallba
 
 `earnings` and `estimates` try the next provider on empty or all-null
 answers. Earnings rows with only an announcement date remain useful for
-event checks. Reported zeros count as data. A forced `--provider` can return
+event checks. FMP, Twelve Data and unmatched Yahoo announcements use
+`report_date`, `fiscal_date: null` and `period: "unknown"`. Do not infer a
+fiscal quarter from an announcement. Reported zeros count as data. A forced `--provider` can return
 an empty list and uses a separate cache. With automatic routing, inspect
 `metadata.cache_status` for stale results and `error.effective_code` for
 `DATA_NOT_FOUND` when coverage is exhausted.

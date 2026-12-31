@@ -10,8 +10,8 @@ rs-lead, pocket-pivot, ma-reclaim, ema-pullback, ma50-bounce, volume-dry-up, nr7
 nr4, inside-day, inside-week), `scan`, `stage`, `rank`, `breadth`, `rotation`,
 `regime`, `frames`, `ftd`, `structure`.
 
-The other ~70 detectors still return `evidence_only`.
-- [ ] Python, Async and MCP access to explanations (today `--explain` is CLI-only).
+The other ~70 detectors still return `evidence_only`. Python, Async and MCP expose
+the same explanations via `explain=True` on the matching `get_*` methods.
 
 ## API (from the API audit)
 

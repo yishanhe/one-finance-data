@@ -225,8 +225,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Rank tickers by weighted relative strength and show 21-session rank changes."""
+        """Rank tickers by weighted relative strength and show 21-session rank changes.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "rank",
             lambda: c().get_rank(
@@ -237,6 +240,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -248,8 +252,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Measure participation, advances, declines and weekly stages in a ticker list."""
+        """Measure participation, advances, declines and weekly stages in a ticker list.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "breadth",
             lambda: c().get_breadth(
@@ -259,6 +266,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -271,8 +279,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Compare leadership across sector ETFs (default) or a supplied list."""
+        """Compare leadership across sector ETFs (default) or a supplied list.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "rotation",
             lambda: c().get_rotation(
@@ -283,6 +294,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -295,8 +307,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
+        """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "regime",
             lambda: c().get_regime(
@@ -307,6 +322,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -364,8 +380,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Compare trends, breakouts and VCP on completed days, weeks and months."""
+        """Compare trends, breakouts and VCP on completed days, weeks and months.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "frames",
             lambda: c().get_frames(
@@ -373,6 +392,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -401,6 +421,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         matched_only: bool = False,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -409,6 +430,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Current ratio filters cannot be replayed.
         Replay uses nonoverlapping equal-weight close returns.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+        Set explain=true for per-rule checks with actual values and thresholds.
         """
         return _technical(
             "scan",
@@ -436,6 +458,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 matched_only=matched_only,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -448,8 +471,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Follow-through and distribution events on a completed index or ETF session."""
+        """Follow-through and distribution events on a completed index or ETF session.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "ftd",
             lambda: c().get_ftd(
@@ -460,6 +486,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -471,8 +498,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Price, volume, relative strength, swings and gaps through the last completed session."""
+        """Price, volume, relative strength, swings and gaps through the last completed session.
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "structure",
             lambda: c().get_structure(
@@ -482,6 +512,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 
@@ -530,6 +561,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         transition_vcp_state: str | None = None,
         stats: bool = False,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Weekly stage on the last complete NYSE week through ISO as_of.
@@ -537,6 +569,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         within for 1–225 weeks of changes and with_vcp for point-in-time VCP.
         Stats compares 4/13/26-week returns with the benchmark. Filters or stats
         return data.results keyed by ticker and data.errors.
+        Set explain=true for per-rule checks with actual values and thresholds.
         """
         return _technical(
             "stage",
@@ -556,6 +589,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 transition_vcp_state=transition_vcp_state,
                 stats=stats,
                 no_cache=no_cache,
+                explain=explain,
                 provider=provider,
             ),
         )
@@ -586,6 +620,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         min_contractions: int = 2,
         max_final_depth_pct: float = 10,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Scan a ticker for price patterns. Use comma-separated include or category.
@@ -598,6 +633,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Stage filters the cutoff week. Stats includes paired benchmark returns.
         Set by_stage=true to group outcomes by the weekly stage at the signal close.
         Example categories include base, growth, reversal, levels and relative.
+        Set explain=true for per-rule checks with actual values and thresholds.
         """
         return _technical(
             "patterns",
@@ -626,6 +662,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 min_contractions=min_contractions,
                 max_final_depth_pct=max_final_depth_pct,
                 no_cache=no_cache,
+                explain=explain,
                 provider=provider,
             ),
         )

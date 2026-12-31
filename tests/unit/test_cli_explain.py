@@ -452,6 +452,48 @@ def test_frames_ftd_and_structure_explanations() -> None:
     assert structure_exp["failed"] == ["RS ratio new 252 high"]
 
 
+def test_client_rank_explain_flag() -> None:
+    from datetime import UTC, date, datetime, timedelta
+    from unittest.mock import Mock
+
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.models import PriceBar
+    from onefinance.core.series import build_price_series
+
+    bars = [
+        PriceBar(
+            symbol="SPY",
+            date=date(2024, 1, 5) - timedelta(days=279 - i),
+            open=c,
+            high=c + 0.1,
+            low=c - 0.1,
+            close=c,
+            adj_close=c,
+            volume=100,
+            source="test",
+            split_adjusted=True,
+            fetched_at=datetime(2025, 1, 1, tzinfo=UTC),
+        )
+        for i, c in enumerate(100 + i * 0.1 for i in range(280))
+    ]
+    client = Mock()
+    client.get_rank = OneFinanceClient.get_rank.__get__(client)
+    client.get_price_series.return_value = build_price_series(
+        "SPY", bars, bars[0].date, bars[-1].date
+    )
+    plain = client.get_rank(["SPY", "AAPL"], as_of="2024-01-05")
+    assert "explanation" not in plain["data"]["results"]["SPY"]
+    explained = client.get_rank(["SPY", "AAPL"], as_of="2024-01-05", explain=True)
+    assert explained["metadata"]["explain"] is True
+    exp = explained["data"]["results"]["SPY"]["explanation"]
+    assert exp["summary"].startswith("Rank ")
+    assert {c["name"] for c in exp["checks"]} == {
+        "Weighted score positive",
+        "Above median percentile",
+        "RS ratio new 252 high",
+    }
+
+
 def test_found_cup_reports_passing_checks() -> None:
     from onefinance.indicators.formations import cup_handle
 

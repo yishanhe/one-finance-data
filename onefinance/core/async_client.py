@@ -871,6 +871,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Rank tickers by weighted relative strength and show 21-session rank changes."""
         return await asyncio.to_thread(
@@ -882,6 +883,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_breadth(
@@ -893,6 +895,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Measure participation, advances, declines and weekly stages in a ticker list."""
         return await asyncio.to_thread(
@@ -903,6 +906,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_rotation(
@@ -915,6 +919,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Compare leadership across sector ETFs (default) or a supplied list."""
         return await asyncio.to_thread(
@@ -926,6 +931,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_regime(
@@ -938,6 +944,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
         return await asyncio.to_thread(
@@ -949,6 +956,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_matrix(
@@ -1004,6 +1012,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Compare trends, breakouts and VCP on completed days, weeks and months."""
         return await asyncio.to_thread(
@@ -1012,6 +1021,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_scan(
@@ -1040,6 +1050,7 @@ class AsyncOneFinanceClient:
         matched_only: bool = False,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -1074,6 +1085,7 @@ class AsyncOneFinanceClient:
             matched_only=matched_only,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_ftd(
@@ -1086,6 +1098,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Follow-through and distribution events on a completed index or ETF session."""
         return await asyncio.to_thread(
@@ -1097,6 +1110,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_structure(
@@ -1108,6 +1122,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Price, volume, relative strength, swings and gaps through the last completed session."""
         return await asyncio.to_thread(
@@ -1118,6 +1133,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_vcp(
@@ -1165,6 +1181,7 @@ class AsyncOneFinanceClient:
         transition_vcp_state: str | None = None,
         stats: bool = False,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Run the same weekly analysis as OneFinanceClient.get_stage."""
@@ -1185,6 +1202,7 @@ class AsyncOneFinanceClient:
             transition_vcp_state=transition_vcp_state,
             stats=stats,
             no_cache=no_cache,
+            explain=explain,
             provider=provider,
         )
 
@@ -1215,6 +1233,7 @@ class AsyncOneFinanceClient:
         min_contractions: int = 2,
         max_final_depth_pct: float = 10,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Run the same pattern scan as OneFinanceClient.get_patterns."""
@@ -1244,6 +1263,7 @@ class AsyncOneFinanceClient:
             min_contractions=min_contractions,
             max_final_depth_pct=max_final_depth_pct,
             no_cache=no_cache,
+            explain=explain,
             provider=provider,
         )
 

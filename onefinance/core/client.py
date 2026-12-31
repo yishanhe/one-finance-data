@@ -1043,11 +1043,12 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Rank tickers by weighted relative strength and show 21-session rank changes."""
         from onefinance.indicators.universe import scan_universe
 
-        return scan_universe(
+        result = scan_universe(
             self,
             "rank",
             symbols,
@@ -1058,6 +1059,12 @@ class OneFinanceClient:
             provider=provider,
             no_cache=no_cache,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("rank", result["data"])
+            result["metadata"]["explain"] = True
+        return result
 
     def get_breadth(
         self,
@@ -1068,11 +1075,12 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Measure participation, advances, declines and weekly stages in a ticker list."""
         from onefinance.indicators.universe import scan_universe
 
-        return scan_universe(
+        result = scan_universe(
             self,
             "breadth",
             symbols,
@@ -1083,6 +1091,12 @@ class OneFinanceClient:
             provider=provider,
             no_cache=no_cache,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("breadth", result["data"])
+            result["metadata"]["explain"] = True
+        return result
 
     def get_rotation(
         self,
@@ -1094,11 +1108,12 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Compare leadership across sector ETFs (default) or a supplied list."""
         from onefinance.indicators.universe import scan_universe
 
-        return scan_universe(
+        result = scan_universe(
             self,
             "rotation",
             symbols,
@@ -1109,6 +1124,12 @@ class OneFinanceClient:
             provider=provider,
             no_cache=no_cache,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("rotation", result["data"])
+            result["metadata"]["explain"] = True
+        return result
 
     def get_regime(
         self,
@@ -1120,11 +1141,12 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
         from onefinance.indicators.universe import scan_universe
 
-        return scan_universe(
+        result = scan_universe(
             self,
             "regime",
             symbols,
@@ -1135,6 +1157,12 @@ class OneFinanceClient:
             provider=provider,
             no_cache=no_cache,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("regime", result["data"])
+            result["metadata"]["explain"] = True
+        return result
 
     def get_matrix(
         self,
@@ -1194,6 +1222,7 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Compare trends, breakouts and VCP on completed days, weeks and months."""
         from onefinance.core.series import daily_prices
@@ -1201,6 +1230,11 @@ class OneFinanceClient:
 
         series = daily_prices(self, symbol, as_of, provider, no_cache, 1900)
         data = frames(series.bars)
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("frames", data)
+            return dict(data=data, metadata={**series.metadata, "explain": True})
         return dict(data=data, metadata=series.metadata)
 
     def get_scan(
@@ -1229,6 +1263,7 @@ class OneFinanceClient:
         matched_only: bool = False,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -1240,7 +1275,7 @@ class OneFinanceClient:
         """
         from onefinance.indicators.screen import screen
 
-        return screen(
+        result = screen(
             self,
             symbols,
             as_of=as_of,
@@ -1266,6 +1301,25 @@ class OneFinanceClient:
             provider=provider,
             no_cache=no_cache,
         )
+        if explain:
+            from onefinance.cli.explain import add_scan_explanations
+
+            add_scan_explanations(
+                result["data"],
+                dict(
+                    stage=stage,
+                    rs_min=rs_min,
+                    min_rvol=min_rvol,
+                    max_pivot_distance=max_pivot_distance,
+                    exclude_earnings_days=exclude_earnings_days,
+                    max_pe=max_pe,
+                    min_roe_pct=min_roe_pct,
+                    min_net_margin_pct=min_net_margin_pct,
+                    max_debt_equity=max_debt_equity,
+                ),
+            )
+            result["metadata"]["explain"] = True
+        return result
 
     def get_ftd(
         self,
@@ -1277,6 +1331,7 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Follow-through and distribution events on a completed index or ETF session."""
         from onefinance.indicators.scanner import analyze
@@ -1292,6 +1347,11 @@ class OneFinanceClient:
             first=first_day,
             last=last_day,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("ftd", data)
+            metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
 
     def get_structure(
@@ -1303,6 +1363,7 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Price, volume, relative strength, swings and gaps through the last completed session."""
         from onefinance.indicators.scanner import analyze
@@ -1317,6 +1378,11 @@ class OneFinanceClient:
             benchmark=benchmark,
             width=pivot_width,
         )
+        if explain:
+            from onefinance.cli.explain import add_view_explanations
+
+            add_view_explanations("structure", data)
+            metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
 
     def get_vcp(
@@ -1368,6 +1434,7 @@ class OneFinanceClient:
         transition_vcp_state: str | None = None,
         stats: bool = False,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Weekly stage analysis for one ticker, with CLI data and metadata.
@@ -1396,6 +1463,11 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider=provider,
         )
+        if explain:
+            from onefinance.cli.explain import add_stage_explanations
+
+            add_stage_explanations(data)
+            metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
 
     def get_patterns(
@@ -1425,6 +1497,7 @@ class OneFinanceClient:
         min_contractions: int = 2,
         max_final_depth_pct: float = 10,
         no_cache: bool = False,
+        explain: bool = False,
         provider: str | None = None,
     ) -> dict[str, Any]:
         """Return pattern data and metadata for one ticker. Dates are ISO inputs.
@@ -1463,6 +1536,11 @@ class OneFinanceClient:
             minimum=min_contractions,
             max_depth=max_final_depth_pct,
         )
+        if explain:
+            from onefinance.cli.explain import add_explanations
+
+            add_explanations(data)
+            metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
 
     def get_indicators(

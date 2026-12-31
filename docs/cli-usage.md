@@ -551,7 +551,9 @@ per symbol on `rank` and `rotation`, once per view on the others. On `rotation`
 the checks are the phase rules (63-session excess return positive, and improving
 versus 21 sessions ago); on `regime` they combine the FTD, distribution-day,
 breadth-majority and leading-sector checks; on `structure` they are the six trend
-template checks plus pocket-pivot volume and the 252-session RS high.
+template checks plus pocket-pivot volume and the 252-session RS high. The matching
+Python, Async and MCP methods accept `explain=True` (MCP: `explain=true`) and
+return the same `explanation` in `data`.
 
 ```bash
 ofclient scan NVDA AMD --stage 2 --rs-min 80 --explain --format table

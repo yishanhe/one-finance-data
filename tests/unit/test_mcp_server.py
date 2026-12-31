@@ -248,6 +248,20 @@ async def test_stage_tool_and_pattern_stage_filter(server: MCPServer) -> None:
 
 
 @pytest.mark.asyncio
+async def test_explain_tool_adds_checks(server: MCPServer) -> None:
+    args = {"symbol": "SPY", "as_of": "2025-12-31", "explain": True}
+    result = await server.call_tool("get_structure", args)
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope is not None and envelope["metadata"]["explain"] is True
+    exp = envelope["data"]["explanation"]
+    assert exp["summary"].startswith("Trend template") and exp["checks"]
+    plain = await server.call_tool("get_structure", {"symbol": "SPY", "as_of": "2025-12-31"})
+    assert isinstance(plain, CallToolResult) and plain.structured_content is not None
+    assert "explanation" not in plain.structured_content["data"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["structure", "ftd", "vcp"])
 async def test_technical_envelopes(server: MCPServer, command: str) -> None:
     args: dict[str, object] = dict(symbol="SPY", as_of="2025-12-31")

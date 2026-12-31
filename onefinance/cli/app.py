@@ -133,6 +133,7 @@ app = typer.Typer(
 
     DAILY ANALYSIS
       Use chart NVDA for a daily PNG or chart NVDA --inspect for JSON.
+      Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
       Use structure for price and volume metrics, ftd for index events,
@@ -1424,6 +1425,11 @@ def chart(
         "--intraday",
         help="Add a forming candle during US regular hours. Cannot be used with --as-of.",
     ),
+    stages: bool = typer.Option(
+        False,
+        "--stages",
+        help="Show confirmed weekly phases and transition dates in the chart and data.stages.",
+    ),
     underlying: str | None = typer.Option(None, help="Override the chart and options symbol."),
     no_walls: bool = typer.Option(False, "--no-walls", help="Skip all options requests."),
     expirations: int = typer.Option(6, help="Nearest option expirations to aggregate (1–24)."),
@@ -1487,6 +1493,7 @@ def chart(
         window=window,
         as_of=as_of,
         intraday=intraday,
+        stages=stages,
         underlying=underlying,
         no_walls=no_walls,
         expirations=expirations,

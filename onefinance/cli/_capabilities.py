@@ -72,6 +72,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "chart": [
         "ofclient chart NVDA -o ./charts",
         "ofclient chart SOXX --intraday",
+        "ofclient chart NVDA --stages --inspect",
         "ofclient chart SOXL --compact --no-walls --inspect",
         "ofclient chart NVDA --as-of 2026-12-18",
     ],
@@ -552,8 +553,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         "patterns": technical_fields + "patterns",
         "chart": (
             "requested_symbol symbol as_of close bars_used bars_displayed indicators "
-            "summary volume intraday relative_strength walls entry warnings pivots swing levels "
-            "trendlines file layout bars averages"
+            "summary volume intraday stages relative_strength walls entry warnings pivots swing "
+            "levels trendlines file layout bars averages"
         ),
         "options-walls": (
             "symbol as_of close status call put secondary_call secondary_put profile "

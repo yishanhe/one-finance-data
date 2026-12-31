@@ -11,6 +11,7 @@ From a checkout, use `uv run --extra charts ofclient chart NVDA`.
 
 ```bash
 ofclient chart NVDA
+ofclient chart NVDA --stages --inspect | jq .data.stages
 ofclient chart NVDA --intraday              # add a forming daily candle during regular hours
 ofclient chart SOXL --output-dir ./charts    # SOXX prices and options
 ofclient chart TQQQ --lang en --window 120   # QQQ with English labels
@@ -131,6 +132,17 @@ Prices and contract counts for nearby levels stay distinct when labels merge.
   volume from the anchor onward omits the estimate with a warning.
   The result includes `indicators.avwap`, `summary.avwap` and the aligned
   series under `averages.avwap` in inspection mode.
+- `--stages` adds a strip below price in both layouts. Each bar uses the
+  latest completed US trading week, including holiday-shortened weeks.
+  A provisional candle carries the last settled stage. Extra history supplies
+  up to 260 weeks without changing daily indicator warm-up. Stage codes are
+  strings, with 1 basing, 2 advancing, 3 topping, 4 declining, 0 transitional
+  and `unknown` for fewer than 35 weeks. The strip hides the daily MA badge.
+  `data.stages.segments` gives stage, phase, inclusive start/end dates and
+  zero-based first_index/last_index within the displayed bars.
+  `transitions` gives date, index, from_stage and to_stage for each dashed
+  marker, including changes at the left edge if the prior stage is known.
+  First available readings after unknown history have no marker.
 - `summary` includes a simple MA stage heuristic. If MA50 exceeds MA200, stage
   2 requires a close above MA50 and a rising MA200 over 20 sessions, otherwise
   the tag is 3. If MA50 is at or below MA200, stage 4 requires a close below

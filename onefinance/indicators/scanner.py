@@ -161,7 +161,7 @@ def analyze(
         raise InvalidArgumentError("Use --timeframe both with the confluence category.")
     stats = stats or by_stage
     if (stats or lifecycle) and within < 2:
-        raise InvalidArgumentError("Use --within 2 or more for --stats or --lifecycle.")
+        raise InvalidArgumentError("Use --within 2 or more for --stats, --by-stage or --lifecycle.")
     if not 1 <= within <= (1260 if stats else 60):
         raise InvalidArgumentError(
             "--within must be between 1 and 60 bars, or 2–1260 with --stats."

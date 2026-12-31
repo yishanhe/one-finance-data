@@ -563,7 +563,7 @@ def _profile(fig: Figure, ax: Axes, chart: Chart) -> None:
 def _badges(fig: Figure, chart: Chart, zh: bool, families: list[str]) -> None:
     stats = chart.stats
     badges: list[tuple[str, str]] = []
-    if stats["stage"]:
+    if stats["stage"] and chart.stages is None:
         stage = stats["stage"]
         title = f"均线阶段 {stage}" if zh else f"MA stage {stage}"
         badges.append((title, {2: _UP, 4: _DOWN}.get(stage, _MUTED)))
@@ -875,6 +875,58 @@ def _figure_labels(
     text(0.978, 0.019, info, size=11, align="right")
 
 
+def _weekly_strip(
+    ax: Axes, strip: Axes, data: dict[str, Any], zh: bool, families: list[str]
+) -> None:
+    colors = {
+        "1": "#86bfff",
+        "2": _UP,
+        "3": "#f6c66c",
+        "4": "#ff8590",
+        "0": _MUTED,
+        "unknown": "#68768a",
+    }
+    names = {"1": "筑底", "2": "上升", "3": "筑顶", "4": "下降", "0": "过渡", "unknown": "未知"}
+    strip.set_axis_off()
+    strip.text(
+        -0.016,
+        0.5,
+        "周线阶段" if zh else "WEEKLY STAGE",
+        transform=strip.transAxes,
+        ha="right",
+        va="center",
+        color=_MUTED,
+        family=families,
+        size=10,
+    )
+    pixels = strip.bbox.width / (ax.get_xlim()[1] - ax.get_xlim()[0])
+    for seg in data["segments"]:
+        start, end = seg["first_index"] - 0.5, seg["last_index"] + 0.5
+        stage = seg["stage"]
+        strip.axvspan(start, end, color=colors[stage], linewidth=0)
+        width = pixels * (end - start)
+        if width < 30:
+            continue
+        title = "?" if stage == "unknown" else f"S{stage}"
+        if width >= (84 if zh else 150):
+            title += "  " + (names[stage] if zh else seg["phase"].capitalize())
+        strip.text(
+            (start + end) / 2,
+            0.5,
+            title,
+            ha="center",
+            va="center",
+            color=_BG,
+            family=families,
+            size=10,
+            weight="bold",
+        )
+    for event in data["transitions"]:
+        ax.axvline(
+            event["index"], linestyle="--", color=colors[event["to_stage"]], alpha=0.55, linewidth=1
+        )
+
+
 def draw(chart: Chart, directory: Path, lang: str) -> tuple[Path, dict[str, Any]]:
     font = _font(lang)
     zh = font is not None
@@ -890,7 +942,8 @@ def draw(chart: Chart, directory: Path, lang: str) -> tuple[Path, dict[str, Any]
     width = right - left
     height = 0.63 if compact else (0.539 if chart.rs else 0.637)
     bottom = (0.877 if compact else 0.86) - height
-    ax = fig.add_axes((left, bottom, width, height))
+    gap = 0.032 if chart.stages else 0.0
+    ax = fig.add_axes((left, bottom + gap, width, height - gap))
     vol_bottom = 0.204 if chart.rs else 0.078
     vol = fig.add_axes((left, vol_bottom, width, bottom - vol_bottom - 0.012), sharex=ax)
     rs_ax = fig.add_axes((left, 0.076, width, 0.115), sharex=ax) if chart.rs else None
@@ -910,6 +963,9 @@ def draw(chart: Chart, directory: Path, lang: str) -> tuple[Path, dict[str, Any]
     ax.tick_params(axis="y", pad=10 + label_width * 72 / fig.dpi)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=10))
     ax.set_xlim(-1.5, n + 1)
+    if chart.stages:
+        strip = fig.add_axes((left, bottom - 0.004, width, 0.028), sharex=ax)
+        _weekly_strip(ax, strip, chart.stages, zh, families)
 
     ticks = sorted({round(i * (n - 1) / 9) for i in range(10)})
     vol.set_xticks(ticks, [f"{bars[i].date:%m/%d}" for i in ticks])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -719,3 +720,47 @@ def test_dynamic_volume_rejects_bad_pace_and_handles_split() -> None:
     assert recent_volume([*samples, samples[1]], current, start, at) is None
     samples[3] = samples[3].model_copy(update={"volume": 0})
     assert recent_volume(samples, current, start, at) is None
+
+
+def test_chart_weekly_segments_and_first_visible_transition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("onefinance._clock.SystemClock.now", lambda self: _NOW)
+    from onefinance.charts import _stage_band
+
+    rows = _bars([100.0] * 10)
+    labels = dict(zip([r.date for r in rows[-5:]], ["1", "2", "2", "0", "0"], strict=True))
+    with patch("onefinance.indicators.stage.stage_timeline", return_value=labels):
+        band = _stage_band(rows, rows[-4:])
+    assert [(s["first_index"], s["last_index"], s["phase"]) for s in band["segments"]] == [
+        (0, 1, "advancing"),
+        (2, 3, "transitional"),
+    ]
+    assert band["transitions"] == [
+        dict(date=rows[-4].date, index=0, from_stage="1", to_stage="2"),
+        dict(date=rows[-2].date, index=2, from_stage="2", to_stage="0"),
+    ]
+
+
+def test_chart_cli_weekly_warmup_and_short_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("onefinance._clock.SystemClock.now", lambda self: _NOW)
+    rows = _bars([100 + i / 10 for i in range(420)])
+
+    def inspect(history: list[PriceBar], *flags: str) -> dict[str, Any]:
+        with patch("onefinance.cli.app._make_client", return_value=_client(history)):
+            result = CliRunner().invoke(
+                app, ["chart", "QQQ", "--compact", "--inspect", "--no-walls", *flags]
+            )
+        assert result.exit_code == 0, result.exception
+        payload: dict[str, Any] = json.loads(result.stdout)["data"]
+        return payload
+
+    plain = inspect([b for b in rows if b.date >= rows[-1].date - timedelta(days=480)])
+    assert "stages" not in plain
+    weekly = inspect(rows, "--stages")
+    assert weekly["averages"] == plain["averages"]
+    assert weekly["stages"]["segments"][-1]["stage"] == "2"
+    short = inspect(rows[-80:], "--stages")
+    assert short["stages"]["segments"][0]["stage"] == "unknown"
+    assert not short["stages"]["transitions"]
+    assert any("35 complete weeks" in w for w in short["warnings"])

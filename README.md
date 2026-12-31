@@ -414,6 +414,7 @@ use `uv run --extra charts ofclient chart NVDA`.
 ```bash
 ofclient chart NVDA -o ./charts
 ofclient chart SOXX --intraday -o ./charts
+ofclient chart AAPL --stages --window 150 --as-of 2026-06-30
 ofclient chart SOXL --compact --inspect --no-walls
 ofclient options-walls NVDA --expirations 6
 ```
@@ -430,6 +431,13 @@ The JSON response includes the timestamped PNG path in `data.file`, the
 displayed date and price in `data.as_of` and `data.close`, and any omissions
 in `data.warnings`. Use `--inspect` for bars and overlays without writing a
 file. Inspection and standalone option walls work without the renderer.
+
+Use `--stages` for a weekly stage strip and dashed transition markers.
+Both PNG and `--inspect` responses include `data.stages.segments` and
+`data.stages.transitions`. Like `patterns --by-stage`, this uses only weeks
+completed by each close. The strip replaces the daily MA badge while
+`summary.stage` retains its daily calculation. Fewer than 35 complete weeks
+give `unknown`, distinct from stage `0` (transitional).
 
 During regular US hours, `--intraday` adds a provisional candle. The solid
 volume bar shows shares traded so far. Gold hatching extends to the projected

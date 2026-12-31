@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import timedelta
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from onefinance.core.errors import ConfigError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.core.series import build_price_series, daily_prices
 from onefinance.indicators.structure import change
+from onefinance.indicators.weekly import WEEK_COUNT
 from onefinance.options.walls import Walls, option_walls
 
 # Chart proxies. Prices, anchors and option strikes must all use the same symbol.
@@ -70,6 +72,30 @@ class Chart:
     volume: Volume
     rs: list[Comparison]
     intraday: Snapshot | None
+    stages: dict[str, Any] | None = None
+
+
+def _stage_band(history: list[PriceBar], bars: list[PriceBar]) -> dict[str, Any]:
+    """Group visible sessions, including a change on the first visible bar."""
+    from onefinance.indicators.stage import PHASES, stage_timeline
+
+    prior = next((b.date for b in reversed(history) if b.date < bars[0].date), None)
+    labels = stage_timeline(history, ([prior] if prior else []) + [b.date for b in bars])
+    previous = labels[prior] if prior else "unknown"
+    segments: list[dict[str, Any]] = []
+    transitions = []
+    for i, bar in enumerate(bars):
+        stage = labels[bar.date]
+        if not segments or stage != previous:
+            if previous != stage and "unknown" not in (previous, stage):
+                transitions.append(
+                    dict(date=bar.date, index=i, from_stage=previous, to_stage=stage)
+                )
+            phase = "unknown" if stage == "unknown" else PHASES[int(stage)]
+            segments.append(dict(start=bar.date, first_index=i, stage=stage, phase=phase))
+        segments[-1].update(end=bar.date, last_index=i)
+        previous = stage
+    return dict(segments=segments, transitions=transitions)
 
 
 def render_chart(
@@ -80,6 +106,7 @@ def render_chart(
     underlying: str | None = None,
     as_of: str | None = None,
     intraday: bool = False,
+    stages: bool = False,
     no_walls: bool = False,
     expirations: int = 6,
     compact: bool = False,
@@ -126,7 +153,12 @@ def render_chart(
             error.suggested_action = "Install the renderer with pip install 'onefinance[charts]'."
             raise error from exc
 
-    series = daily_prices(client, symbol, as_of, provider, no_cache, max(400, 2 * window + 300))
+    days = max(400, 2 * window + 300)
+    series = daily_prices(
+        client, symbol, as_of, provider, no_cache, days + (7 * WEEK_COUNT if stages else 0)
+    )
+    settled = series.bars
+    cutoff = series.end - timedelta(days=days)
     session = None if as_of else regular_session()
     warnings: list[str] = []
     live = None
@@ -139,22 +171,27 @@ def render_chart(
         warnings.append("Outside the regular session. Showing settled prices only.")
     if session and not live:
         warnings.append("Market open. The current incomplete session is excluded.")
-    bars = series.bars[-window:]
+    # Keep EMA seeds and volume baselines independent of the weekly warm-up.
+    inputs = [b for b in series.bars if b.date >= cutoff] if stages else series.bars
+    bars = inputs[-window:]
+    band = _stage_band(settled, bars) if stages else None
+    if band and any(seg["stage"] == "unknown" for seg in band["segments"]):
+        warnings.append("Weekly stage unavailable for some bars. Requires 35 complete weeks.")
     close = bars[-1].close
-    curves = averages(series.bars, window)
+    curves = averages(inputs, window)
     if compact:
         curves.pop("ma200")
-    atr = atr14(series.bars)
+    atr = atr14(inputs)
     geometry = analyze(
         bars,
         provisional=bool(live),
-        atr=atr14(series.bars[:-1]) if live else atr,
+        atr=atr14(inputs[:-1]) if live else atr,
         ascending=ascending,
         descending=descending,
         rebound=rebound,
     )
-    volume = volume_series(series.bars, len(bars))
-    stats = summary(series.bars, curves, volume, atr, provisional=bool(live))
+    volume = volume_series(inputs, len(bars))
+    stats = summary(inputs, curves, volume, atr, provisional=bool(live))
     if vwap:
         start, values = anchored_vwap(bars, geometry.swing, vwap_anchor)
         if start is None:
@@ -172,7 +209,7 @@ def render_chart(
             )
     if requested != symbol:
         warnings.append(f"Using {symbol} for all prices, plan levels and options for {requested}.")
-    if len(bars) < window or len(series.bars) < len(bars) + (49 if compact else 199):
+    if len(bars) < window or len(inputs) < len(bars) + (49 if compact else 199):
         warnings.append("Short history. Some bars or moving averages may be unavailable.")
     if len({b.source for b in series.bars}) > 1:
         warnings.append("Mixed providers may report volume on different bases.")
@@ -249,6 +286,7 @@ def render_chart(
         volume,
         rs,
         live,
+        band,
     )
     data: dict[str, Any] = dict(
         requested_symbol=requested,
@@ -267,6 +305,8 @@ def render_chart(
         warnings=warnings,
         **asdict(geometry),
     )
+    if band:
+        data["stages"] = band
     for level in data["levels"]:
         level["distance_pct"] = change(level["price"], close)
     if inspect:

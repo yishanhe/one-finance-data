@@ -17,6 +17,8 @@ def _state(row: Row) -> Row:
         out["stats"] = _pick(
             row["stats"], "evaluated_bars matching_bars match_rate_pct runs event_count"
         )
+    if "explanation" in row:
+        out["explanation"] = row["explanation"]
     if "contractions" in row:
         out["contraction_count"] = len(row["contractions"])
     return out

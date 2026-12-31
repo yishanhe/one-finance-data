@@ -1749,6 +1749,19 @@ ofclient scan NVDA AMD --stage 2 --summary
 ofclient regime --summary
 ```
 
+`--explain` on `patterns` adds `explanation` to each pattern: the state, a
+`matched` flag, the rule text, `checks` (each with `passed` true/false/null,
+`actual` and `threshold`), `failed` and `unknown` check names,
+`supporting_checks` (the trend template, which does not decide the state) and
+`evidence`. `vcp`, `tight-closes` and `three-weeks-tight` report rule checks
+(`coverage: rules`); other detectors report their scalar evidence only
+(`coverage: evidence_only`). `--format table` prints a checklist:
+
+```bash
+ofclient patterns NVDA --include vcp --explain --format table
+ofclient patterns NVDA AMD --include vcp --explain --fields 'results.*.patterns.vcp.explanation.failed'
+```
+
 `--summary` reduces output after analysis. It preserves errors, warnings and
 quality metadata and adds `metadata.summary=true`. It works on patterns, stage,
 scan, structure, ftd, vcp, rank, rotation, breadth, regime, matrix, frames and

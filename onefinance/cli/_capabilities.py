@@ -122,6 +122,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient patterns list --category base",
         "ofclient patterns NVDA --include vcp --fields symbol,patterns.vcp.state",
         "ofclient patterns describe vcp",
+        "ofclient patterns NVDA --include vcp --explain --format table",
         "ofclient patterns NVDA --patterns vcp",
         "ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 "
         "--as-of 2026-11-10",
@@ -309,6 +310,29 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             if name != "patterns"
             else "ofclient patterns NVDA --include vcp --summary",
         ]
+    if name == "patterns":
+        capability["explain"] = dict(
+            flag="--explain",
+            path="data.patterns[NAME].explanation",
+            batch_path="data.results[SYMBOL].patterns[NAME].explanation",
+            fields=[
+                "state",
+                "matched",
+                "rule",
+                "coverage",
+                "checks",
+                "failed",
+                "unknown",
+                "supporting_checks",
+                "evidence",
+            ],
+            check_fields=["name", "passed", "actual", "threshold"],
+            coverage=dict(
+                rules="checks list the detector's own rules: vcp, tight-closes, three-weeks-tight",
+                evidence_only="other detectors report their scalar evidence without rule checks",
+            ),
+            table="--format table prints a checklist",
+        )
     if name in {"patterns", "stage"}:
         capability["examples"].append(f"ofclient {name} NVDA --batch --summary")
     if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:

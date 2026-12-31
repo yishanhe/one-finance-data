@@ -282,8 +282,21 @@ def _resolve_dates(
 
 
 def _emit(
-    envelope: dict[str, Any], fmt: str, *, summary: bool = False, fields: str | None = None
+    envelope: dict[str, Any],
+    fmt: str,
+    *,
+    summary: bool = False,
+    fields: str | None = None,
+    explain: bool = False,
 ) -> None:
+    if explain:
+        from onefinance.cli.explain import add_explanations, render_text
+
+        envelope["data"] = add_explanations(envelope["data"])
+        envelope["metadata"]["explain"] = True
+        if fmt == "table" and not fields:
+            print(render_text(envelope["data"]))
+            return
     if summary:
         from onefinance.cli.views import summarize
 
@@ -2325,6 +2338,12 @@ def patterns(
     ),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add per-pattern rule checks (passed, actual, threshold) and evidence. "
+        "With --format table, print a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Discover detectors offline with patterns list, patterns list --category base
@@ -2341,6 +2360,7 @@ def patterns(
     --stats includes MFE, MAE, time to peak and upside hit rates.
     --stage filters symbols at the cutoff. --stats includes paired benchmark
     returns under each horizon's relative field. The default benchmark is SPY.
+    Add --explain for rule checks behind each state.
     Use --by-stage with --within 2–1260 for stats.by_stage. Stage 0 means
     transitional. Unknown means insufficient history. Check event_stages
     for the stage at each trigger.
@@ -2448,7 +2468,13 @@ def patterns(
             errors[symbol] = exc.to_dict()
             continue
         if len(symbols) == 1 and not batch:
-            _emit(make_envelope("patterns", data, meta), fmt, summary=summary, fields=fields)
+            _emit(
+                make_envelope("patterns", data, meta),
+                fmt,
+                summary=summary,
+                fields=fields,
+                explain=explain,
+            )
             return
         if symbol != benchmark.strip().upper():
             shared.pop(symbol, None)
@@ -2470,6 +2496,7 @@ def patterns(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
     )
 
 

@@ -1723,3 +1723,16 @@ These limits apply per invocation to history jobs. Provider fallback, retries
 and earnings requests are separate. Scan API arguments are max_workers and
 min_interval_ms. Failed tickers stay under errors. Missing required benchmark
 data fails the comparison.
+
+## Market regime evidence
+
+```bash
+ofclient regime XLK XLF XLE --benchmark SPY
+```
+
+regime defaults to SPY and the 11 rotation ETFs. Tickers, --watchlist or
+--symbols-file replace the ETF pool. universe lists the successful members.
+ftd applies the standard 1.25% gain and rally days 4–10 to the benchmark,
+including distribution_pressure. breadth and rotation use the same cutoff
+and member pool. Check errors and metadata.partial before comparing dates.
+No combined trading score is assigned.

@@ -152,7 +152,7 @@ def scan_universe(
     max_workers: int = 2,
     min_interval_ms: int = 0,
 ) -> tuple[Row, Row]:
-    if command == "rotation" and not symbols and filename is None:
+    if command in ("rotation", "regime") and not symbols and filename is None:
         symbols = SECTORS
     names = read_symbols(symbols, filename)
     if benchmark:
@@ -164,7 +164,7 @@ def scan_universe(
         as_of,
         provider,
         no_cache,
-        1900 if command == "breadth" else 460,
+        1900 if command in ("breadth", "regime") else 460,
         max_workers,
         min_interval_ms,
     )
@@ -175,7 +175,9 @@ def scan_universe(
         s: dict(v.metadata, fetched_at=min(b.fetched_at for b in v.bars).isoformat())
         for s, v in histories.items()
     }
-    if command == "rotation":
+    if command == "regime":
+        data = regime(rows, ref)
+    elif command == "rotation":
         data = rotation(rows, ref)
     elif command == "breadth":
         data = breadth(rows)
@@ -291,4 +293,21 @@ def rotation(rows: History, ref: list[PriceBar]) -> Row:
     return dict(
         results=dict(sorted(result.items(), key=lambda x: x[1]["rank"] or len(rows) + 1)),
         counts={str(n): len(r) for n, r in ranks.items()},
+    )
+
+
+def regime(rows: History, ref: list[PriceBar]) -> Row:
+    """Keep the benchmark and breadth populations separate."""
+    from datetime import timedelta
+
+    from onefinance.indicators.patterns import ftd
+
+    window = [b for b in ref if b.date >= ref[-1].date - timedelta(days=400)]
+    signal = (
+        ftd(window, 1.25, 4, 10)
+        if len(window) >= 10 and any(b.volume for b in window)
+        else dict(state="insufficient_data")
+    )
+    return dict(
+        universe=list(rows), ftd=signal, breadth=breadth(rows), rotation=rotation(rows, ref)
     )

@@ -192,3 +192,14 @@ def test_history_rate_limit() -> None:
     ):
         load_histories(client, ["A", "B"], None, "2024-01-05", None, True, 460, 1, 250)
     wait.assert_called_once_with(0.25)
+
+
+def test_regime_separates_index_from_pool() -> None:
+    from onefinance.indicators.patterns import ftd
+    from onefinance.indicators.universe import regime
+
+    ref = series()
+    result = regime({"A": series(1)}, ref)
+    assert result["ftd"] == ftd(ref, 1.25, 4, 10)
+    assert result["breadth"]["current"]["covered"] == 1
+    assert list(result["rotation"]["results"]) == ["A"]

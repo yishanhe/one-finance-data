@@ -143,6 +143,7 @@ app = typer.Typer(
       Adjust --max-workers and --min-interval-ms for watchlist data requests.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
+      Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
       Use rotation for sector ETF strength and changes in leadership.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
       Python and MCP expose get_structure, get_ftd and get_vcp.
@@ -1745,6 +1746,47 @@ def breadth(
         min_interval_ms,
     )
     _emit(make_envelope("breadth", data, meta), fmt)
+
+
+@app.command()
+def regime(
+    symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
+    symbols_file: str | None = typer.Option(
+        None, help="UTF-8 tickers separated by commas or whitespace."
+    ),
+    benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
+    as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
+
+    Example: ofclient regime XLK XLF XLE --benchmark SPY
+    """
+    from onefinance.indicators.universe import scan_universe
+
+    data, meta = scan_universe(
+        _make_client(config),
+        "regime",
+        members(symbols, watchlist, optional=True),
+        symbols_file,
+        as_of,
+        provider,
+        no_cache,
+        benchmark,
+        max_workers,
+        min_interval_ms,
+    )
+    _emit(make_envelope("regime", data, meta), fmt)
 
 
 @app.command()

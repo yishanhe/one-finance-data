@@ -21,6 +21,7 @@ _FRESHNESS: dict[str, str] = {
     "scan": "A",
     "rank": "A",
     "breadth": "A",
+    "regime": "A",
     "rotation": "A",
     "stage": "A",
     "ftd": "A",
@@ -92,6 +93,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
+    "regime": ["ofclient regime XLK XLF XLE --benchmark SPY"],
     "rotation": ["ofclient rotation XLK XLF XLE --benchmark SPY"],
     "stage": [
         "ofclient stage NVDA --history",
@@ -260,7 +262,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
-    if name in {"scan", "rank", "breadth", "rotation"}:
+    if name in {"scan", "rank", "breadth", "regime", "rotation"}:
         for arg in capability["arguments"]:
             if arg["name"] == "--max-workers":
                 arg.update(minimum=1, maximum=8)
@@ -662,6 +664,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "scan": "as_of benchmark ranked results errors diff",
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
+        "regime": "as_of errors benchmark ftd breadth rotation universe",
         "rotation": "as_of errors benchmark results counts",
         "stage": technical_fields
         + (
@@ -732,6 +735,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "scan",
             "rank",
             "breadth",
+            "regime",
             "rotation",
             "stage",
             "ftd",

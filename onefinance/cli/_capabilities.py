@@ -250,6 +250,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if name in {"ftd", "structure", "vcp", "stage", "patterns"}:
+        capability["python_method"] = capability["mcp_tool"] = "get_" + name
     if name == "stage":
         from onefinance.indicators.stage import (
             MAX_TRANSITION_WEEKS,

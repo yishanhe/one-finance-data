@@ -1033,6 +1033,89 @@ class OneFinanceClient:
     # Derived — technical indicators computed from price_history
     # -------------------------------------------------------------------
 
+    def get_ftd(
+        self,
+        symbol: str = "^GSPC",
+        *,
+        gain_pct: float = 1.25,
+        first_day: int = 4,
+        last_day: int = 10,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Follow-through and distribution events on a completed index or ETF session."""
+        from onefinance.indicators.scanner import analyze
+
+        data, metadata = analyze(
+            self,
+            "ftd",
+            symbol,
+            as_of,
+            provider,
+            no_cache,
+            gain_pct=gain_pct,
+            first=first_day,
+            last=last_day,
+        )
+        return dict(data=data, metadata=metadata)
+
+    def get_structure(
+        self,
+        symbol: str,
+        *,
+        benchmark: str = "SPY",
+        pivot_width: int = 3,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Price, volume, relative strength, swings and gaps through the last completed session."""
+        from onefinance.indicators.scanner import analyze
+
+        data, metadata = analyze(
+            self,
+            "structure",
+            symbol,
+            as_of,
+            provider,
+            no_cache,
+            benchmark=benchmark,
+            width=pivot_width,
+        )
+        return dict(data=data, metadata=metadata)
+
+    def get_vcp(
+        self,
+        symbol: str,
+        *,
+        benchmark: str = "SPY",
+        pivot_width: int = 3,
+        pivot_basis: str = "last",
+        min_contractions: int = 2,
+        max_final_depth_pct: float = 10.0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Volatility contractions and pivot evidence. Use last or range as pivot_basis."""
+        from onefinance.indicators.scanner import analyze
+
+        data, metadata = analyze(
+            self,
+            "vcp",
+            symbol,
+            as_of,
+            provider,
+            no_cache,
+            benchmark=benchmark,
+            width=pivot_width,
+            pivot_basis=pivot_basis,
+            minimum=min_contractions,
+            max_depth=max_final_depth_pct,
+        )
+        return dict(data=data, metadata=metadata)
+
     def get_stage(
         self,
         symbol: str,

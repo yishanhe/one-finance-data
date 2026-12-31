@@ -424,3 +424,19 @@ the configured VCP parameters, with insufficient_data for short histories.
 gap_filled_on is the first touch of the prior close, including the opening
 session. Flat or unfilled gaps give null. anchored_vwap uses daily typical
 price weighted by volume starting on the reaction session.
+
+## Use the same daily analysis outside the CLI
+
+```python
+from onefinance import OneFinanceClient
+
+with OneFinanceClient() as client:
+    events = client.get_ftd("SPY", first_day=4, last_day=10)
+    setup = client.get_vcp("NVDA", pivot_basis="range")
+    metrics = client.get_structure("NVDA", benchmark="QQQ")
+    print(events["data"]["events"], setup["data"]["state"], metrics["metadata"])
+```
+
+AsyncOneFinanceClient accepts the same calls with await. Read-only MCP tools
+use the same names and keyword arguments. Look up python_method and mcp_tool
+in the capabilities entries for structure, ftd, vcp, patterns and stage.

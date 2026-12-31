@@ -459,7 +459,12 @@ ofclient vcp NVDA --pivot-basis range --min-contractions 3
 ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
 ```
 
-The `patterns` and `stage` commands accept multiple symbols. The other three take one symbol. In a source checkout, use
+The `patterns` and `stage` commands accept multiple symbols. The other three take one symbol.
+All five expose matching synchronous, asynchronous and read-only MCP
+operations. Use `get_structure`, `get_ftd`, `get_vcp`, `get_patterns` and
+`get_stage`. Python returns `data` and `metadata`. MCP and CLI add the
+standard JSON envelope. Each method takes one symbol and an optional ISO
+`as_of` date. FTD defaults to ^GSPC. In a source checkout, use
 `uv run ofclient` for the examples here. The published 0.6.0 release supports
 `structure`, `ftd` and `vcp`. The combined scan, `stage` and `--pivot-basis` are newer.
 

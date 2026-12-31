@@ -217,6 +217,80 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("estimates", lambda: c().get_forward_estimates(symbol))
 
     @tool
+    def get_ftd(
+        symbol: str = "^GSPC",
+        gain_pct: float = 1.25,
+        first_day: int = 4,
+        last_day: int = 10,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Follow-through and distribution events on a completed index or ETF session."""
+        return _technical(
+            "ftd",
+            lambda: c().get_ftd(
+                symbol,
+                gain_pct=gain_pct,
+                first_day=first_day,
+                last_day=last_day,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_structure(
+        symbol: str,
+        benchmark: str = "SPY",
+        pivot_width: int = 3,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Price, volume, relative strength, swings and gaps through the last completed session."""
+        return _technical(
+            "structure",
+            lambda: c().get_structure(
+                symbol,
+                benchmark=benchmark,
+                pivot_width=pivot_width,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_vcp(
+        symbol: str,
+        benchmark: str = "SPY",
+        pivot_width: int = 3,
+        pivot_basis: str = "last",
+        min_contractions: int = 2,
+        max_final_depth_pct: float = 10.0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Volatility contractions and pivot evidence. Use last or range as pivot_basis."""
+        return _technical(
+            "vcp",
+            lambda: c().get_vcp(
+                symbol,
+                benchmark=benchmark,
+                pivot_width=pivot_width,
+                pivot_basis=pivot_basis,
+                min_contractions=min_contractions,
+                max_final_depth_pct=max_final_depth_pct,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
     def get_stage(
         symbol: str,
         as_of: str | None = None,

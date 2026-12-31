@@ -140,6 +140,7 @@ app = typer.Typer(
       Use breadth for moving averages, weekly stages and breakout participation.
       Use rotation for sector ETF strength and changes in leadership.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
+      Python and MCP expose get_structure, get_ftd and get_vcp.
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -1681,6 +1682,7 @@ def structure(
 
     Compare closes on matching benchmark dates. Inspect recent_patterns for
     channel breaks and engulfing candles, and warnings for missing inputs.
+    Python and MCP: get_structure.
     Example: ofclient structure AAPL --benchmark SPY --as-of 2026-09-11
     """
     data, meta = analyze(
@@ -1717,6 +1719,7 @@ def ftd(
     A qualifying rally day needs a gain at or above --gain-pct on higher volume
     than the previous session. Read events for confirmations and invalidations,
     and distribution_pressure for active 5/15/25-session age counts.
+    Python and MCP: get_ftd.
     Example: ofclient ftd SPY --first-day 4 --last-day 10
     """
     data, meta = analyze(
@@ -1758,6 +1761,7 @@ def vcp(
     """Identify successive shallower pullbacks with higher lows.
 
     Inspect contractions, trend_checks and breakout for price and volume evidence.
+    Python and MCP: get_vcp.
     Example: ofclient vcp NVDA --pivot-basis range --min-contractions 3
     """
     data, meta = analyze(

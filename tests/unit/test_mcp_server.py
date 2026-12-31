@@ -245,3 +245,23 @@ async def test_stage_tool_and_pattern_stage_filter(server: MCPServer) -> None:
     assert payload is not None and payload["metadata"]["stage_matched"]
     stats = payload["data"]["patterns"]["tight-closes"]["stats"]
     assert stats["horizons"]["1"]["relative"]["mean_excess_return_pp"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", ["structure", "ftd", "vcp"])
+async def test_technical_envelopes(server: MCPServer, command: str) -> None:
+    args: dict[str, object] = dict(symbol="SPY", as_of="2025-12-31")
+    if command == "ftd":
+        args.update(first_day=5, last_day=9)
+    else:
+        args["pivot_width"] = 4
+    result = await server.call_tool("get_" + command, args)
+    assert isinstance(result, CallToolResult)
+    envelope = result.structured_content
+    assert envelope and envelope["command"] == command
+    assert envelope["data"]["as_of"] == "2025-12-31"
+    params = envelope["data"]["params"]
+    if command == "ftd":
+        assert (params["first_day"], params["last_day"]) == (5, 9)
+    else:
+        assert params["pivot_width"] == 4

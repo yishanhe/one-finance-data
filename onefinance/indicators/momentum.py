@@ -106,6 +106,7 @@ def _pocket(bars: list[PriceBar]) -> dict[str, Any]:
         ma10=ma10,
         ma50=ma50,
         volume=last.volume,
+        close=last.close,
     )
 
 

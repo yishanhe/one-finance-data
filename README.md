@@ -1753,7 +1753,7 @@ ofclient regime --summary
 `matched` flag, the rule text, `checks` (each with `passed` true/false/null,
 `actual` and `threshold`), `failed` and `unknown` check names,
 `supporting_checks` (the trend template, which does not decide the state) and
-`evidence`. `vcp`, `tight-closes`, `three-weeks-tight`, `breakout`, `flat-base`, `bull-flag`, `bear-flag`, `high-tight-flag`, `cup-with-handle`, `double-bottom` and `double-top` report rule checks
+`evidence`. `vcp`, `tight-closes`, `three-weeks-tight`, `breakout`, `flat-base`, `bull-flag`, `bear-flag`, `high-tight-flag`, `cup-with-handle`, `double-bottom`, `double-top`, `rs-lead`, `pocket-pivot`, `ma-reclaim`, `ema-pullback`, `ma50-bounce`, `volume-dry-up`, `nr7`, `nr4`, `inside-day` and `inside-week` report rule checks
 (`coverage: rules`); other detectors report their scalar evidence only
 (`coverage: evidence_only`). `--format table` prints a checklist:
 

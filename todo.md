@@ -5,12 +5,11 @@ Planned work. Remove an item when it ships. `FEEDBACK.md` stays the list of open
 ## Explainability (`--explain`)
 
 Shipped: `patterns` (vcp, tight-closes, three-weeks-tight, breakout, flat-base,
-bull-flag, bear-flag, high-tight-flag, cup-with-handle, double-bottom, double-top),
-`scan`, `stage`.
+bull-flag, bear-flag, high-tight-flag, cup-with-handle, double-bottom, double-top,
+rs-lead, pocket-pivot, ma-reclaim, ema-pullback, ma50-bounce, volume-dry-up, nr7,
+nr4, inside-day, inside-week), `scan`, `stage`.
 
-- [ ] Rule checks for single-step detectors: `rs-lead`, `pocket-pivot`, `ma-reclaim`,
-  `ema-pullback`, `ma50-bounce`, `volume-dry-up`, `nr7`, `inside-day`. The other
-  ~80 detectors still return `evidence_only`.
+The other ~70 detectors still return `evidence_only`.
 - [ ] `--explain` for the remaining technical commands: `rank`, `breadth`, `rotation`,
   `regime`, `frames`, `ftd`, `structure`.
 - [ ] Python, Async and MCP access to explanations (today `--explain` is CLI-only).

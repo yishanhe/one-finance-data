@@ -105,10 +105,18 @@ def _pullback(name: str, bars: list[PriceBar], closes: list[float]) -> dict[str,
         return _signal(move < 0 and ratio < 0.75, change_5_pct=move, volume_5_to_prior_20=ratio)
     if name == "ema-pullback":
         touched = []
+        emas = {}
         for span, line in [(10, _ema(closes, 10)), (21, _ema(closes, 21))]:
-            if line[-1] > line[-6] and closes[-2] > line[-2] and last.low <= line[-1] < last.close:
+            rising = line[-1] > line[-6]
+            prior_above = closes[-2] > line[-2]
+            emas[f"ema{span}"] = dict(
+                value=line[-1], rising=rising, previous_close_above=prior_above
+            )
+            if rising and prior_above and last.low <= line[-1] < last.close:
                 touched.append(span)
-        return _signal(bool(touched), ema_periods=touched)
+        return _signal(
+            bool(touched), ema_periods=touched, emas=emas, low=last.low, close=last.close
+        )
     ma50 = _mean(closes, 50)
     if name == "ma-cross":
         ma200 = _mean(closes, 200)
@@ -120,8 +128,15 @@ def _pullback(name: str, bars: list[PriceBar], closes: list[float]) -> dict[str,
             state = "death_cross"
         return dict(state=state, ma50=ma50, ma200=ma200, previous_spread=prior)
     if name == "ma50-bounce":
-        clear = all(bars[-1 - i].low > _mean(closes, 50, i) for i in range(1, 11))
-        return _signal(clear and last.low <= ma50 < last.close, ma50=ma50, prior_10_above=clear)
+        held = sum(bars[-1 - i].low > _mean(closes, 50, i) for i in range(1, 11))
+        return _signal(
+            held == 10 and last.low <= ma50 < last.close,
+            ma50=ma50,
+            prior_10_above=held == 10,
+            prior_10_above_count=held,
+            low=last.low,
+            close=last.close,
+        )
     ema21 = _ema(closes, 21)
     if name == "power-trend":
         rising = ma50 > _mean(closes, 50, 5)
@@ -140,7 +155,13 @@ def _pullback(name: str, bars: list[PriceBar], closes: list[float]) -> dict[str,
     reclaimed = [
         key for key, (prev, now) in levels.items() if closes[-2] <= prev and last.close > now
     ]
-    return _signal(bool(reclaimed), reclaimed=reclaimed)
+    return _signal(
+        bool(reclaimed),
+        reclaimed=reclaimed,
+        close=last.close,
+        previous_close=closes[-2],
+        levels={key: dict(previous=prev, current=now) for key, (prev, now) in levels.items()},
+    )
 
 
 def _bandwidth(closes: list[float]) -> float:

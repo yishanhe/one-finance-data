@@ -66,7 +66,7 @@ RULES = {
     ),
     "key-reversal": "Look for a new extreme followed by a close in the opposite direction.",
     "island-reversal": "Look for opposing gaps isolating a price range.",
-    "rs-lead": "Check for relative strength leading price to new highs.",
+    "rs-lead": "RS ratio at a new high while price remains below its prior high.",
     "rs-divergence": (
         "The benchmark breaks its prior 20-bar low while the ticker holds above its own."
     ),
@@ -82,7 +82,8 @@ RULES = {
         "Measure post-earnings announcement drift against the benchmark after an EPS surprise."
     ),
     "pocket-pivot": (
-        "Compare up-bar volume with recent down-bar volumes and inspect moving averages."
+        "An up close on volume above the prior 10 down-bar maximum, within a 15% "
+        "base, above MA50 and near MA10."
     ),
     "momentum-burst": (
         "A gain of at least 4% with range and volume at least 1.5 times prior 20-bar means."
@@ -92,7 +93,9 @@ RULES = {
     "breakaway-gap": "Check for a volume-backed gap beyond the previous range.",
     "ema-pullback": "Test a rising 10 or 21 EMA and close back above it.",
     "ma50-bounce": "Test the 50-bar moving average and rebound above it.",
-    "ma-reclaim": "Look for a close recovering a moving average from below.",
+    "ma-reclaim": (
+        "A close recovering the EMA21, MA50 or MA200 from at/below it the prior session."
+    ),
     "volume-dry-up": (
         "Price declines over five bars while average volume falls below 75% of the "
         "preceding 20-bar mean."

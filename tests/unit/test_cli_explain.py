@@ -203,6 +203,94 @@ def test_cup_near_miss_reports_handle_diagnostics() -> None:
     assert checks["Cup depth and containment"]["passed"] is True
 
 
+def test_rs_lead_reports_ratio_and_price_checks() -> None:
+    result = dict(
+        state="no_pattern",
+        ratio=1.2,
+        previous_ratio_high=1.25,
+        previous_price_high=110.0,
+        high=105.0,
+    )
+    exp = explain_pattern("rs-lead", result, {})
+    assert exp["coverage"] == "rules" and exp["failed"] == ["RS ratio at new high"]
+    checks = {c["name"]: c for c in exp["checks"]}
+    assert checks["RS ratio at new high"]["actual"] == "1.2000 vs prior high 1.2500"
+    assert checks["Price not at new high"]["passed"] is True
+    leading = explain_pattern("rs-lead", {**result, "state": "leading", "ratio": 1.3}, {})
+    assert leading["matched"] is True and leading["failed"] == []
+
+
+def test_pocket_pivot_reports_failed_volume() -> None:
+    result = dict(
+        state="no_pattern",
+        passed=False,
+        prior_10_max_down_volume=2000,
+        prior_depth_pct=10.0,
+        ma10=100.0,
+        ma50=95.0,
+        volume=1500,
+        close=104.0,
+    )
+    exp = explain_pattern("pocket-pivot", result, {})
+    assert exp["failed"] == ["Pocket volume"]
+    checks = {c["name"]: c for c in exp["checks"]}
+    assert checks["Close above MA50"]["passed"] is True
+    assert checks["Close near MA10"]["passed"] is True
+
+
+def test_ma_reclaim_reports_each_average() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    result = scan_continuation(_bars([100] * 200 + [105], spread=0.1), ["ma-reclaim"])["ma-reclaim"]
+    exp = explain_pattern("ma-reclaim", result, {})
+    assert exp["matched"] is True and exp["failed"] == []
+    assert {c["name"] for c in exp["checks"]} == {
+        "Close recovers EMA21",
+        "Close recovers MA50",
+        "Close recovers MA200",
+    }
+
+
+def test_ema_pullback_and_ma50_bounce_checks() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    rows = _bars(list(range(100, 170)), spread=0.1)
+    rows[-1] = rows[-1].model_copy(update={"low": 140})
+    results = scan_continuation(rows, ["ema-pullback", "ma50-bounce"])
+    ema_exp = explain_pattern("ema-pullback", results["ema-pullback"], {})
+    assert ema_exp["matched"] is True and ema_exp["failed"] == []
+    bounce_exp = explain_pattern("ma50-bounce", results["ma50-bounce"], {})
+    assert bounce_exp["matched"] is True and bounce_exp["failed"] == []
+    checks = {c["name"]: c for c in bounce_exp["checks"]}
+    assert checks["Prior 10 bars above MA50"]["actual"] == "10/10 held"
+
+
+def test_volume_dry_up_reports_decline_and_ratio() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    rows = _bars([100] * 20 + [99] * 5, spread=0.1)
+    rows[-5:] = [b.model_copy(update={"volume": 10}) for b in rows[-5:]]
+    result = scan_continuation(rows, ["volume-dry-up"])["volume-dry-up"]
+    exp = explain_pattern("volume-dry-up", result, {})
+    assert exp["matched"] is True and exp["failed"] == []
+    checks = {c["name"]: c for c in exp["checks"]}
+    assert checks["5-bar decline"]["actual"] == "-1.0%"
+    assert checks["Volume dry-up"]["actual"] == "0.01x"
+
+
+def test_nr7_and_inside_day_checks() -> None:
+    from onefinance.indicators.continuation import scan_continuation
+
+    rows = _bars([99, 101] * 64 + [100] * 20, spread=0.1)
+    rows[-1] = rows[-1].model_copy(update={"low": 99.95, "high": 100.05})
+    results = scan_continuation(rows, ["nr7", "inside-day"])
+    for name in ("nr7", "inside-day"):
+        exp = explain_pattern(name, results[name], {})
+        assert exp["matched"] is True and exp["failed"] == [], name
+    failed = explain_pattern("nr7", dict(state="no_pattern", daily_range=5.0, previous_min=3.0), {})
+    assert failed["failed"] == ["Narrowest range of 7"]
+
+
 def test_found_cup_reports_passing_checks() -> None:
     from onefinance.indicators.formations import cup_handle
 

@@ -386,11 +386,221 @@ def _cup(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, evidence
 
 
+def _insufficient(result: Row) -> tuple[list[Row], Row]:
+    return [], dict(
+        required_bars=result.get("required_bars"),
+        required_weeks=result.get("required_weeks"),
+        reason=result.get("reason"),
+    )
+
+
+def _rs_lead(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    ratio, prior = result["ratio"], result["previous_ratio_high"]
+    checks = [
+        _check(
+            "RS ratio at new high",
+            ratio > prior,
+            f"{ratio:.4f} vs prior high {prior:.4f}",
+            "ratio > prior high",
+        ),
+        _check(
+            "Price not at new high",
+            result["high"] < result["previous_price_high"],
+            f"{result['high']:.2f} vs prior high {result['previous_price_high']:.2f}",
+            "high < prior high",
+        ),
+    ]
+    return checks, dict(ratio=ratio)
+
+
+def _pocket(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    close, ma10, ma50 = result["close"], result["ma10"], result["ma50"]
+    checks = [
+        _check(
+            "Pocket volume",
+            result.get("passed"),
+            f"volume {result['volume']} vs max down-bar {result['prior_10_max_down_volume']}",
+            "up close above prior 10 down-bar max volume",
+        ),
+        _check(
+            "Prior depth",
+            result["prior_depth_pct"] <= 15,
+            _pct(result["prior_depth_pct"]),
+            "<= 15%",
+        ),
+        _check(
+            "Close above MA50",
+            close > ma50,
+            f"close {close:.2f} vs MA50 {ma50:.2f}",
+            "close > MA50",
+        ),
+        _check(
+            "Close near MA10",
+            ma10 <= close <= 1.05 * ma10,
+            f"close {close:.2f} vs MA10 {ma10:.2f}",
+            "MA10 <= close <= 1.05x MA10",
+        ),
+    ]
+    evidence = dict(
+        volume=result.get("volume"),
+        prior_10_max_down_volume=result.get("prior_10_max_down_volume"),
+        close=close,
+        ma10=ma10,
+        ma50=ma50,
+    )
+    return checks, evidence
+
+
+def _ma_reclaim(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    labels = dict(ema21="EMA21", ma50="MA50", ma200="MA200")
+    checks = []
+    for key, label in labels.items():
+        level = (result.get("levels") or {}).get(key)
+        if level is None:
+            continue
+        passed = (
+            result["previous_close"] <= level["previous"] and result["close"] > level["current"]
+        )
+        checks.append(
+            _check(
+                f"Close recovers {label}",
+                passed,
+                f"close {result['close']:.2f} vs {label} {level['current']:.2f}; "
+                f"prior close {result['previous_close']:.2f} vs {level['previous']:.2f}",
+                "prior close at/below level, close above it",
+            )
+        )
+    evidence = dict(
+        close=result.get("close"),
+        previous_close=result.get("previous_close"),
+        reclaimed=result.get("reclaimed"),
+    )
+    return checks, evidence
+
+
+def _ema_pullback(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    checks = []
+    for span in (10, 21):
+        facts = (result.get("emas") or {}).get(f"ema{span}")
+        if facts is None:
+            continue
+        passed = (
+            facts["rising"]
+            and facts["previous_close_above"]
+            and result["low"] <= facts["value"] < result["close"]
+        )
+        note = ""
+        if not facts["rising"]:
+            note = "; EMA not rising"
+        elif not facts["previous_close_above"]:
+            note = "; prior close below EMA"
+        checks.append(
+            _check(
+                f"EMA{span} pullback",
+                passed,
+                f"low {result['low']:.2f} vs EMA{span} {facts['value']:.2f}, "
+                f"close {result['close']:.2f}{note}",
+                "rising EMA, low touches, close above",
+            )
+        )
+    evidence = dict(
+        low=result.get("low"), close=result.get("close"), ema_periods=result.get("ema_periods")
+    )
+    return checks, evidence
+
+
+def _ma50_bounce(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    held = result.get("prior_10_above_count")
+    checks = [
+        _check(
+            "Prior 10 bars above MA50",
+            result.get("prior_10_above"),
+            f"{held}/10 held" if held is not None else None,
+            "all 10 lows above their MA50",
+        ),
+        _check(
+            "Low touches MA50, close above",
+            result["low"] <= result["ma50"] < result["close"],
+            f"low {result['low']:.2f} vs MA50 {result['ma50']:.2f}, close {result['close']:.2f}",
+            "low <= MA50 < close",
+        ),
+    ]
+    return checks, dict(ma50=result.get("ma50"))
+
+
+def _volume_dry_up(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    checks = [
+        _check("5-bar decline", result["change_5_pct"] < 0, _pct(result["change_5_pct"]), "< 0%"),
+        _check(
+            "Volume dry-up",
+            result["volume_5_to_prior_20"] < 0.75,
+            f"{result['volume_5_to_prior_20']:.2f}x",
+            "< 0.75x prior 20-bar mean volume",
+        ),
+    ]
+    return checks, {}
+
+
+def _nr(result: Row, params: Row, name: str) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    periods = int(name[-1])
+    checks = [
+        _check(
+            f"Narrowest range of {periods}",
+            result["daily_range"] < result["previous_min"],
+            f"{result['daily_range']:.2f} vs prior min {result['previous_min']:.2f}",
+            f"strictly below prior {periods - 1} ranges",
+        )
+    ]
+    evidence = dict(daily_range=result.get("daily_range"), previous_min=result.get("previous_min"))
+    return checks, evidence
+
+
+def _inside(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    checks = [
+        _check(
+            "Inside prior high",
+            result["high"] < result["prior_high"],
+            f"{result['high']:.2f} vs prior high {result['prior_high']:.2f}",
+            "high < prior high",
+        ),
+        _check(
+            "Above prior low",
+            result["low"] > result["prior_low"],
+            f"{result['low']:.2f} vs prior low {result['prior_low']:.2f}",
+            "low > prior low",
+        ),
+    ]
+    evidence = dict(end=result.get("end"), prior_end=result.get("prior_end"))
+    return checks, evidence
+
+
 _EXPLAINERS = {
     "breakout": _breakout,
     "vcp": _vcp,
     "tight-closes": _tight_closes,
     "three-weeks-tight": _three_weeks_tight,
+    "rs-lead": _rs_lead,
+    "pocket-pivot": _pocket,
+    "ma-reclaim": _ma_reclaim,
+    "ema-pullback": _ema_pullback,
+    "ma50-bounce": _ma50_bounce,
+    "volume-dry-up": _volume_dry_up,
 }
 _SKIP = {"state", "current_state", "trend", "trend_checks", "contractions", "explanation"}
 
@@ -414,6 +624,12 @@ def explain_pattern(name: str, result: Row, params: Row) -> Row:
         coverage = "rules"
     elif name in ("double-bottom", "double-top"):
         checks, evidence = _double(result, params, name == "double-top")
+        coverage = "rules"
+    elif name in ("nr4", "nr7"):
+        checks, evidence = _nr(result, params, name)
+        coverage = "rules"
+    elif name in ("inside-day", "inside-week"):
+        checks, evidence = _inside(result, params)
         coverage = "rules"
     elif explainer is not None:
         checks, evidence = explainer(result, params)

@@ -24,7 +24,7 @@ from onefinance.cli._admin_commands import register_admin_commands
 from onefinance.cli._audit_commands import register_audit_commands
 from onefinance.cli._capabilities import build_capabilities
 from onefinance.cli._history import history_response as _history_response
-from onefinance.cli._options import no_cache_option, output_option
+from onefinance.cli._options import fields_option, no_cache_option, output_option, summary_option
 from onefinance.cli.format import (
     make_batch_error,
     make_dry_run_envelope,
@@ -163,6 +163,7 @@ app = typer.Typer(
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
       Use stage or patterns with --batch for data.results even with one ticker.
+      Select data paths with --fields symbol,patterns.vcp.state on technical scans.
       Add --summary to technical scans for compact results with quality metadata.
       Use --include or --patterns with either scan or patterns.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
@@ -280,12 +281,19 @@ def _resolve_dates(
     return s, e
 
 
-def _emit(envelope: dict[str, Any], fmt: str, *, summary: bool = False) -> None:
+def _emit(
+    envelope: dict[str, Any], fmt: str, *, summary: bool = False, fields: str | None = None
+) -> None:
     if summary:
         from onefinance.cli.views import summarize
 
         envelope["data"] = summarize(envelope["command"], envelope["data"])
         envelope["metadata"]["summary"] = True
+    if fields is not None:
+        from onefinance.cli.views import select_fields
+
+        envelope["data"] = select_fields(envelope["data"], fields)
+        envelope["metadata"]["fields"] = [path.strip() for path in fields.split(",")]
     data = envelope.get("data", [])
     if fmt == "table":
         rows = data if isinstance(data, list) else [data]
@@ -1634,9 +1642,8 @@ def scan(
         None, help="UTF-8 tickers separated by commas or whitespace."
     ),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
     as_of: str | None = typer.Option(
         None, help="Last completed US session on or before YYYY-MM-DD."
@@ -1713,7 +1720,12 @@ def scan(
         provider=provider,
         no_cache=no_cache,
     )
-    _emit(make_envelope("scan", result["data"], result["metadata"]), fmt, summary=summary)
+    _emit(
+        make_envelope("scan", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1732,9 +1744,8 @@ def rank(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Use rank for weighted relative strength and 21-session rank changes.
@@ -1755,7 +1766,7 @@ def rank(
         max_workers,
         min_interval_ms,
     )
-    _emit(make_envelope("rank", data, meta), fmt, summary=summary)
+    _emit(make_envelope("rank", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1773,9 +1784,8 @@ def breadth(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Use breadth for moving averages, weekly stages and breakout participation.
@@ -1796,7 +1806,7 @@ def breadth(
         max_workers,
         min_interval_ms,
     )
-    _emit(make_envelope("breadth", data, meta), fmt, summary=summary)
+    _emit(make_envelope("breadth", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1815,9 +1825,8 @@ def regime(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Use regime for benchmark FTD, breadth and rotation across sector ETFs or a list.
@@ -1840,7 +1849,7 @@ def regime(
         max_workers,
         min_interval_ms,
     )
-    _emit(make_envelope("regime", data, meta), fmt, summary=summary)
+    _emit(make_envelope("regime", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1859,9 +1868,8 @@ def matrix(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Use matrix for pairwise close ratios, relative returns and 20-day momentum z-scores.
@@ -1884,7 +1892,7 @@ def matrix(
         max_workers,
         min_interval_ms,
     )
-    _emit(make_envelope("matrix", data, meta), fmt, summary=summary)
+    _emit(make_envelope("matrix", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1903,9 +1911,8 @@ def rotation(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Use rotation for sector ETF strength and changes in leadership.
@@ -1928,7 +1935,7 @@ def rotation(
         max_workers,
         min_interval_ms,
     )
-    _emit(make_envelope("rotation", data, meta), fmt, summary=summary)
+    _emit(make_envelope("rotation", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1941,9 +1948,8 @@ def profile(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Estimate volume by price from daily ranges, including the point of control and value area.
@@ -1961,7 +1967,7 @@ def profile(
     if len(series.bars) < window:
         raise InsufficientDataError("Not enough sessions for --window.")
     data = profile(series.bars[-window:], bins, value_area)
-    _emit(make_envelope("profile", data, series.metadata), fmt, summary=summary)
+    _emit(make_envelope("profile", data, series.metadata), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1971,9 +1977,8 @@ def frames(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Compare trends, breakouts and VCP across completed days, weeks and months.
@@ -1985,7 +1990,7 @@ def frames(
 
     series = daily_prices(_make_client(config), symbol, as_of, provider, no_cache, 1900)
     data = frames(series.bars)
-    _emit(make_envelope("frames", data, series.metadata), fmt, summary=summary)
+    _emit(make_envelope("frames", data, series.metadata), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -1997,9 +2002,8 @@ def structure(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Daily trend, volatility, volume, relative strength, confirmed swings and open gaps.
@@ -2019,7 +2023,7 @@ def structure(
         benchmark=benchmark,
         width=pivot_width,
     )
-    _emit(make_envelope("structure", data, meta), fmt, summary=summary)
+    _emit(make_envelope("structure", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -2034,9 +2038,8 @@ def ftd(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Follow-through and distribution days for one index or ETF.
@@ -2058,7 +2061,7 @@ def ftd(
         first=first_day,
         last=last_day,
     )
-    _emit(make_envelope("ftd", data, meta), fmt, summary=summary)
+    _emit(make_envelope("ftd", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -2079,9 +2082,8 @@ def vcp(
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Identify successive shallower pullbacks with higher lows.
@@ -2103,7 +2105,7 @@ def vcp(
         pivot_basis=pivot_basis,
         max_depth=max_final_depth_pct,
     )
-    _emit(make_envelope("vcp", data, meta), fmt, summary=summary)
+    _emit(make_envelope("vcp", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -2159,9 +2161,8 @@ def stage(
     batch: bool = typer.Option(
         False, "--batch", help="Always return data.results and data.errors, even for one ticker."
     ),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Estimate the weekly trading stage and report six daily Minervini price checks.
@@ -2207,7 +2208,7 @@ def stage(
         provider=provider,
         no_cache=no_cache,
     )
-    _emit(make_envelope("stage", data, meta), fmt, summary=summary)
+    _emit(make_envelope("stage", data, meta), fmt, summary=summary, fields=fields)
 
 
 @app.command()
@@ -2299,9 +2300,8 @@ def patterns(
     batch: bool = typer.Option(
         False, "--batch", help="Always return data.results and data.errors, even for one ticker."
     ),
-    summary: bool = typer.Option(
-        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
-    ),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
     fmt: str = output_option(),
 ) -> None:
     """Discover detectors offline with patterns list, patterns list --category base
@@ -2425,7 +2425,7 @@ def patterns(
             errors[symbol] = exc.to_dict()
             continue
         if len(symbols) == 1 and not batch:
-            _emit(make_envelope("patterns", data, meta), fmt, summary=summary)
+            _emit(make_envelope("patterns", data, meta), fmt, summary=summary, fields=fields)
             return
         if symbol != benchmark.strip().upper():
             shared.pop(symbol, None)
@@ -2446,6 +2446,7 @@ def patterns(
         ),
         fmt,
         summary=summary,
+        fields=fields,
     )
 
 

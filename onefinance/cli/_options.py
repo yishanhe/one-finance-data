@@ -35,3 +35,15 @@ def no_cache_option() -> Any:
         envvar="OFCLIENT_NO_CACHE",
         help="Bypass cache read and fetch live. The result is still written to cache.",
     )
+
+
+def fields_option() -> Any:
+    return typer.Option(
+        None, help="Comma-separated paths under data. Use * for all keys. Applied after --summary."
+    )
+
+
+def summary_option() -> Any:
+    return typer.Option(
+        False, "--summary", help="Keep key states and metrics. Omit detailed evidence and history."
+    )

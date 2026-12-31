@@ -121,3 +121,45 @@ def test_force_batch_for_one_ticker(cmd: str) -> None:
     assert batch["data"] == dict(results={"SPY": single["data"]}, errors={})
     assert batch["metadata"]["covered"] == 1
     assert batch["metadata"]["requested"] == ["SPY"]
+
+
+def test_fields_handles_wildcards_lists_and_errors() -> None:
+    from onefinance.cli.views import select_fields
+    from onefinance.core.errors import InvalidArgumentError
+
+    data = dict(
+        results={
+            "BRK.B": dict(stage=None, bases=[dict(depth=5, other=1)]),
+            "SPY": dict(stage=2, bases=[]),
+        },
+        errors={"BAD": "error"},
+    )
+    assert select_fields(data, "results.*.stage,results.*.bases.depth") == dict(
+        results={"BRK.B": dict(stage=None, bases=[dict(depth=5)]), "SPY": dict(stage=2, bases=[])},
+        errors={"BAD": "error"},
+    )
+    assert select_fields(dict(results={}), "results.*.stage") == dict(results={})
+    for fields in ("", "a..b", "results.*.unknown", "results.*.stage,"):
+        with pytest.raises(InvalidArgumentError):
+            select_fields(data, fields)
+
+
+def test_fields_after_summary() -> None:
+    with (
+        patch("onefinance.cli.app._make_client"),
+        patch(
+            "onefinance.cli.app.analyze",
+            return_value=(
+                dict(
+                    symbol="SPY",
+                    patterns=dict(vcp=dict(state="contracting", contractions=[{}, {}])),
+                ),
+                dict(source="test"),
+            ),
+        ),
+    ):
+        args = ["patterns", "SPY", "--summary", "--fields", "patterns.vcp.contraction_count"]
+        result = json.loads(runner.invoke(app, args).stdout)
+        assert result["data"] == dict(patterns=dict(vcp=dict(contraction_count=2)))
+        assert result["metadata"]["source"] == "test"
+        assert runner.invoke(app, [*args[:-1], "patterns.vcp.contractions"]).exit_code == 1

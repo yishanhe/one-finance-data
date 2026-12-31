@@ -120,6 +120,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
         "ofclient patterns list --category base",
+        "ofclient patterns NVDA --include vcp --fields symbol,patterns.vcp.state",
         "ofclient patterns describe vcp",
         "ofclient patterns NVDA --patterns vcp",
         "ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 "
@@ -294,6 +295,9 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
     }
     capability.update(_output_contract(name))
     if any(arg["name"] == "--summary" for arg in capability["arguments"]):
+        capability["field_selection"] = dict(
+            root="data", separator=",", wildcard="*", after_summary=True, metadata="fields"
+        )
         capability["summary"] = dict(
             metadata="summary",
             preserves=["errors", "warnings", "metadata"],

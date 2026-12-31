@@ -107,3 +107,51 @@ def summarize(command: str, data: Row) -> Row:
     else:
         raise ValueError(f"Unsupported summary: {command}")
     return out
+
+
+def select_fields(data: Row, fields: str) -> Row:
+    """Project paths relative to data, retaining nested keys and array order."""
+    from onefinance.core.errors import InvalidArgumentError
+
+    paths = list(dict.fromkeys(item.strip() for item in fields.split(",")))
+    if any(not all(path.split(".")) for path in paths):
+        raise InvalidArgumentError(
+            "Use comma-separated data paths, e.g. symbol,patterns.vcp.state."
+        )
+    found: set[str] = set()
+
+    def visit(value: Any, selectors: dict[str, list[str]]) -> Any:
+        if isinstance(value, list):
+            if not value:
+                found.update(selectors)
+            return [visit(item, selectors) for item in value]
+        if not isinstance(value, dict):
+            return None
+        if not value:
+            found.update(selectors)
+        result = {}
+        for key, child in value.items():
+            matches = {
+                path: parts[1:] for path, parts in selectors.items() if parts[0] in ("*", str(key))
+            }
+            if not matches:
+                continue
+            complete = [path for path, parts in matches.items() if not parts]
+            found.update(complete)
+            nested = {path: parts for path, parts in matches.items() if parts}
+            if nested:
+                result[key] = visit(child, nested)
+            if complete:
+                result[key] = child
+        return result
+
+    selected: Row = visit(data, {path: path.split(".") for path in paths})
+    if missing := [path for path in paths if path not in found]:
+        raise InvalidArgumentError(
+            "Fields unavailable in this result: "
+            + ", ".join(missing)
+            + ". Use paths relative to data and check --summary."
+        )
+    if "errors" in data:
+        selected["errors"] = data["errors"]
+    return selected

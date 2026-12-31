@@ -1020,6 +1020,7 @@ class TestGetFinancials:
                     "Basic EPS": 7.36,
                     "Diluted EPS": 7.34,
                     "EBITDA": 150000e6,
+                    "Net Income Common Stockholders": 111010e6,
                     "Basic Average Shares": 15000000000,
                     "Diluted Average Shares": 15100000000,
                 }
@@ -1038,6 +1039,7 @@ class TestGetFinancials:
         assert stmt.currency == "USD"
         assert stmt.source == "yfinance"
         assert stmt.net_income_attributable == 112010e6
+        assert stmt.net_income_common == 111010e6
         assert stmt.weighted_avg_shares_basic == 15000000000
         assert stmt.weighted_avg_shares_diluted == 15100000000
 

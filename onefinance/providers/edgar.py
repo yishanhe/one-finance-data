@@ -76,6 +76,11 @@ _INCOME_TAGS: dict[str, list[str]] = {
     "eps_basic": ["EarningsPerShareBasic"],
     "eps_diluted": ["EarningsPerShareDiluted"],
     "net_income_attributable": ["NetIncomeLoss"],
+    "net_income_common": [
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        "NetIncomeLossAvailableToCommonStockholdersDiluted",
+        "NetIncomeLoss",
+    ],
     "weighted_avg_shares_basic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
     "weighted_avg_shares_diluted": ["WeightedAverageNumberOfDilutedSharesOutstanding"],
 }
@@ -335,6 +340,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         source=_SOURCE,
                         fetched_at=now,
                         net_income_attributable=val("net_income_attributable"),
+                        net_income_common=val("net_income_common"),
                         weighted_avg_shares_basic=val("weighted_avg_shares_basic"),
                         weighted_avg_shares_diluted=val("weighted_avg_shares_diluted"),
                     )

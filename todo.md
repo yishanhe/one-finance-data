@@ -57,7 +57,7 @@ Start with detectors that already return the facts a check needs. Add
   `FEEDBACK.md`). It blocks reliable EPS checks for fundamental screening.
   Probe each statement provider's raw field names before mapping: yfinance,
   EDGAR, FMP, Finnhub, Alpha Vantage.
-- [ ] Income available to common stockholders, so EPS checks can use the
+- [x] Income available to common stockholders, so EPS checks can use the
   preferred-dividend numerator. JPM FY2025 attributable income is 57.048B;
   basic EPS 20.05 uses 55.681B available to common.
 - [ ] Point-in-time fundamentals so `scan` fundamental filters can run with `--as-of`,

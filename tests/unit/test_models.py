@@ -197,6 +197,7 @@ class TestIncomeStatement:
         assert stmt.revenue is not None and stmt.revenue > 0
         assert stmt.currency == "USD"
         assert stmt.net_income_attributable is None
+        assert stmt.net_income_common is None
         assert stmt.weighted_avg_shares_basic is None
         assert stmt.weighted_avg_shares_diluted is None
 

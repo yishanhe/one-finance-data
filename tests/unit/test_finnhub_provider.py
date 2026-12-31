@@ -373,6 +373,7 @@ class TestGetFinancials:
         assert isinstance(stmt, IncomeStatement)
         assert stmt.revenue == 383285000000
         assert stmt.net_income_attributable == 96995000000
+        assert stmt.net_income_common == 96995000000
         assert stmt.weighted_avg_shares_basic == 15000000000
         assert stmt.weighted_avg_shares_diluted == 15100000000
 

@@ -128,6 +128,7 @@ class IncomeStatement(FinanceModel):
     # Parent-attributable earnings and period-weighted share counts.
     # Preferred dividends can make EPS use income available to common instead.
     net_income_attributable: float | None = None
+    net_income_common: float | None = None
     weighted_avg_shares_basic: float | None = None
     weighted_avg_shares_diluted: float | None = None
 

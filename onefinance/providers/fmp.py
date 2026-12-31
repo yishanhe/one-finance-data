@@ -420,6 +420,7 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
             research_and_development=_safe_float(item.get("researchAndDevelopmentExpenses")),
             sga_expenses=_safe_float(item.get("sellingGeneralAndAdministrativeExpenses")),
             net_income_attributable=_safe_float(item.get("netIncome")),
+            net_income_common=_safe_float(item.get("bottomLineNetIncome")),
             weighted_avg_shares_basic=_safe_float(item.get("weightedAverageShsOut")),
             weighted_avg_shares_diluted=_safe_float(item.get("weightedAverageShsOutDil")),
         )

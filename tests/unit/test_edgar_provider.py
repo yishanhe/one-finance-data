@@ -297,6 +297,7 @@ class TestIncomeStatement:
         assert latest.revenue == 391e9
         assert latest.net_income == 93e9
         assert latest.net_income_attributable == 93e9
+        assert latest.net_income_common == 93e9
         assert latest.weighted_avg_shares_basic == 15_000_000_000
         assert latest.weighted_avg_shares_diluted == 15_100_000_000
         assert latest.eps_diluted == 6.08

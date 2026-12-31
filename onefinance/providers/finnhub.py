@@ -407,6 +407,14 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                                 ],
                             ),
                             net_income_attributable=_xbrl_float(vals, ["us-gaap:NetIncomeLoss"]),
+                            net_income_common=_xbrl_float(
+                                vals,
+                                [
+                                    "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",
+                                    "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted",
+                                    "us-gaap:NetIncomeLoss",
+                                ],
+                            ),
                             weighted_avg_shares_basic=_xbrl_float(
                                 vals, ["us-gaap:WeightedAverageNumberOfSharesOutstandingBasic"]
                             ),

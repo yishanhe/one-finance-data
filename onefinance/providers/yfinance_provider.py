@@ -1435,6 +1435,9 @@ class YFinanceProvider(BaseProvider):
                             "Net Income From Continuing Operation Net Minority Interest",
                             col,
                         )
+                    common = _df_get(df, "Net Income Common Stockholders", col)
+                    if common is None:
+                        common = _df_get(df, "Diluted NI Availto Com Stockholders", col)
                     results.append(
                         IncomeStatement(
                             symbol=sym,
@@ -1460,6 +1463,7 @@ class YFinanceProvider(BaseProvider):
                                 col,
                             ),
                             net_income_attributable=attributable,
+                            net_income_common=common,
                             weighted_avg_shares_basic=_df_get(df, "Basic Average Shares", col),
                             weighted_avg_shares_diluted=_df_get(df, "Diluted Average Shares", col),
                         )

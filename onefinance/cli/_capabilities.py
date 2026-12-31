@@ -91,6 +91,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient watchlist import chips --etf SOXX",
     ],
     "scan": [
+        "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
         "ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only",
     ],
@@ -667,7 +668,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
         "watchlist": "name symbols count names",
-        "scan": "as_of benchmark ranked results errors diff",
+        "scan": "as_of benchmark ranked results errors diff replay",
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
         "regime": "as_of errors benchmark ftd breadth rotation universe",

@@ -558,3 +558,19 @@ gives unknown. trend_alignment requires agreement. Each frame runs the
 20-bar breakout and VCP (width 3, two contractions, 10% final depth).
 aligned_patterns lists detectors active on all three frames, counting
 broken_out, retested or contracting. Inspect individual states for details.
+
+## Historical screen replay
+
+```bash
+ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10
+```
+
+scan --replay N starts at the oldest of N completed sessions (2–252).
+Every --holding-days sessions (default 5), re-evaluate ranks and filters
+using only bars through that close. Equal-weight the selected names at
+the signal close. Empty selections hold cash at zero return. Compound
+complete intervals only. An unfinished interval has null returns.
+The same-close assumption ignores execution delays, dividends and fees.
+Today's fixed universe and missing histories can bias results. Inspect
+errors and cohort unavailable lists. Current earnings filters and --diff
+cannot be combined with replay. get_scan uses replay and holding_days.

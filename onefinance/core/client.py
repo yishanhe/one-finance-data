@@ -1049,6 +1049,8 @@ class OneFinanceClient:
         sort: str = "rs-percentile",
         max_workers: int = 2,
         min_interval_ms: int = 0,
+        replay: int | None = None,
+        holding_days: int | None = None,
         diff: int | None = None,
         matched_only: bool = False,
         provider: str | None = None,
@@ -1058,6 +1060,7 @@ class OneFinanceClient:
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
+        Replay uses nonoverlapping equal-weight close returns.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
         """
         from onefinance.indicators.screen import screen
@@ -1077,6 +1080,8 @@ class OneFinanceClient:
             sort=sort,
             max_workers=max_workers,
             min_interval_ms=min_interval_ms,
+            replay=replay,
+            holding_days=holding_days,
             diff=diff,
             matched_only=matched_only,
             provider=provider,

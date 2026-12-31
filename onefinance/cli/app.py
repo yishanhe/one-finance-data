@@ -138,6 +138,7 @@ app = typer.Typer(
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
+      Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Adjust --max-workers and --min-interval-ms for watchlist data requests.
@@ -1633,6 +1634,10 @@ def scan(
     min_rvol: float | None = None,
     exclude_earnings_days: int | None = None,
     sort: str = "rs-percentile",
+    replay: int | None = typer.Option(None, help="Replay the last 2–252 sessions."),
+    holding_days: int | None = typer.Option(
+        None, help="Nonoverlapping holding interval in sessions (default 5)."
+    ),
     diff: int | None = typer.Option(None, help="Compare with the close 1–252 sessions earlier."),
     matched_only: bool = False,
     provider: str | None = None,
@@ -1642,6 +1647,7 @@ def scan(
 
     Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
     Compare with the close 1–252 sessions earlier.
+        Replay uses nonoverlapping equal-weight close returns.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
     """
     from onefinance.indicators.screen import screen
@@ -1662,6 +1668,8 @@ def scan(
         sort=sort,
         max_workers=max_workers,
         min_interval_ms=min_interval_ms,
+        replay=replay,
+        holding_days=holding_days,
         diff=diff,
         matched_only=matched_only,
         provider=provider,

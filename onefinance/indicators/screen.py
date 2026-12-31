@@ -36,6 +36,8 @@ def screen(
     sort: str,
     max_workers: int,
     min_interval_ms: int,
+    replay: int | None,
+    holding_days: int | None,
     diff: int | None,
     matched_only: bool,
     provider: str | None,
@@ -64,7 +66,19 @@ def screen(
         raise InvalidArgumentError("Earnings exclusion needs live dates and nonnegative days.")
     if diff is not None and (not 1 <= diff <= 252 or exclude_earnings_days is not None):
         raise InvalidArgumentError("Use --diff 1–252 without earnings exclusion.")
-    days = 1900 + 2 * (diff or 0)
+    if holding_days is not None and replay is None:
+        raise InvalidArgumentError("--holding-days requires --replay.")
+    step = 5 if holding_days is None else holding_days
+    if replay is not None and (
+        not 2 <= replay <= 252
+        or not 1 <= step <= 252
+        or diff is not None
+        or exclude_earnings_days is not None
+    ):
+        raise InvalidArgumentError(
+            "Use --replay 2–252 and holding days 1–252 without diff or earnings exclusion."
+        )
+    days = 1900 + 2 * (diff or replay or 0)
     series, errors = load_histories(
         client, names, benchmark, as_of, provider, no_cache, days, max_workers, min_interval_ms
     )
@@ -143,7 +157,7 @@ def screen(
                     earnings = exc.to_dict()
                     checks["earnings"] = None
             matched = _all(list(checks.values()))
-            if diff or not matched_only or matched:
+            if diff or replay or not matched_only or matched:
                 results[name] = dict(
                     symbol=name,
                     matched=matched,
@@ -174,6 +188,59 @@ def screen(
 
     results, ranked = evaluate(0)
     data: Row = dict(as_of=end, benchmark=benchmark, ranked=ranked, results=results, errors=errors)
+    if replay:
+        if len(ref.bars) < replay:
+            raise InsufficientDataError("Benchmark history shorter than --replay.")
+        from statistics import fmean
+
+        cohorts = []
+        growth = base = 1.0
+        for lag in range(replay - 1, 0, -step):
+            snapshot, eligible = evaluate(lag)
+            picks = [s for s, r in snapshot.items() if r["matched"]]
+            entry = ref.bars[-1 - lag]
+            cohort: Row = dict(
+                as_of=entry.date,
+                ranked=eligible,
+                selected=picks,
+                unavailable=[
+                    s for s in names if s not in snapshot or snapshot[s]["matched"] is None
+                ],
+                end=None,
+                return_pct=None,
+                benchmark_return_pct=None,
+                excess_pp=None,
+            )
+            if lag >= step:
+                exit_bar = ref.bars[-1 - lag + step]
+                returns = {
+                    s: change(series[s].bars[-1 - lag + step].close, series[s].bars[-1 - lag].close)
+                    for s in picks
+                }
+                gain = fmean(returns.values()) if picks else 0.0
+                benchmark_gain = change(exit_bar.close, entry.close)
+                growth *= 1 + gain / 100
+                base *= 1 + benchmark_gain / 100
+                cohort.update(
+                    end=exit_bar.date,
+                    returns_pct=returns,
+                    return_pct=gain,
+                    benchmark_return_pct=benchmark_gain,
+                    excess_pp=gain - benchmark_gain,
+                )
+            cohorts.append(cohort)
+        complete = sum(c["end"] is not None for c in cohorts)
+        data["replay"] = dict(
+            sessions=replay,
+            holding_days=step,
+            cohorts=cohorts,
+            complete=complete,
+            compounded_return_pct=(growth - 1) * 100 if complete else None,
+            benchmark_return_pct=(base - 1) * 100 if complete else None,
+            warning="Fixed input membership may introduce survivorship bias.",
+        )
+        if matched_only:
+            data["results"] = {s: r for s, r in results.items() if r["matched"]}
     if diff:
         if len(ref.bars) <= diff:
             raise InsufficientDataError("Benchmark history shorter than --diff.")

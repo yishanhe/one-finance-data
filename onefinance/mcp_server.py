@@ -231,6 +231,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         sort: str = "rs-percentile",
         max_workers: int = 2,
         min_interval_ms: int = 0,
+        replay: int | None = None,
+        holding_days: int | None = None,
         diff: int | None = None,
         matched_only: bool = False,
         provider: str | None = None,
@@ -240,6 +242,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
+        Replay uses nonoverlapping equal-weight close returns.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
         """
         return _technical(
@@ -258,6 +261,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 sort=sort,
                 max_workers=max_workers,
                 min_interval_ms=min_interval_ms,
+                replay=replay,
+                holding_days=holding_days,
                 diff=diff,
                 matched_only=matched_only,
                 provider=provider,

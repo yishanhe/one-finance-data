@@ -242,3 +242,27 @@ def test_frames_drop_partial_month_and_week() -> None:
     assert data["frames"]["weekly"]["as_of"] == date(2023, 12, 29)
     assert data["trend_alignment"] == "up"
     assert frames(rows[-10:])["trend_alignment"] == "unknown"
+
+
+def test_replay_respects_signal_dates_and_censors_tail() -> None:
+    import pytest
+
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+
+    rows = [b for b in series(1, 500) if _is_trading_day(b.date)]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    data = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of="2024-01-05", replay=12, holding_days=5
+    )["data"]["replay"]
+    assert data["complete"] == 2
+    first, second, tail = data["cohorts"]
+    assert first["end"] == second["as_of"] == rows[-7].date
+    assert tail["return_pct"] is None
+    assert data["compounded_return_pct"] == pytest.approx(
+        100 * (rows[-2].close / rows[-12].close - 1)
+    )
+    assert client.get_price_series.call_count == 1

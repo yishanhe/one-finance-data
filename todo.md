@@ -27,7 +27,7 @@ Start with detectors that already return the facts a check needs. Add
   `rs-divergence`, `rs-breakdown`, `bearish-rs-divergence`, `level-hold`.
 - [x] Level detectors: `support-bounce`, `resistance-rejection`, `sr-flip`,
   `breakdown`, `breakdown-retest`, `gap-fill`, `gap-support`.
-- [ ] Candlestick detectors: `engulfing`, `hammer`, `shooting-star`,
+- [x] Candlestick detectors: `engulfing`, `hammer`, `shooting-star`,
   `morning-star`, `evening-star`, `outside-reversal`, `key-reversal`,
   `island-reversal`.
 - [ ] Nested-search detectors that need near-miss diagnostics, in the same

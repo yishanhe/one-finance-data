@@ -622,6 +622,246 @@ def _gap_level(result: Row, params: Row, support: bool) -> tuple[list[Row], Row]
     return checks, dict(close=result.get("close"))
 
 
+def _pin_bar(result: Row, params: Row, hammer: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    c = (result.get("diagnostics") or {}).get("candle") or result["candles"][-1]
+    body = c["body_ratio"]
+    long_wick = c["lower_ratio"] if hammer else c["upper_ratio"]
+    short_wick = c["upper_ratio"] if hammer else c["lower_ratio"]
+    long_label = "Long lower wick" if hammer else "Long upper wick"
+    short_label = "Short upper wick" if hammer else "Short lower wick"
+    checks = [
+        _check(
+            "Small real body",
+            None if body is None else 0 < body <= 0.3,
+            _pct(body * 100) if body is not None else "flat bar",
+            "0% < body <= 30% of range",
+        ),
+        _check(
+            long_label,
+            None if body is None or long_wick is None else long_wick >= 2 * body,
+            f"{long_wick:.2f} vs 2x body {2 * body:.2f}"
+            if body is not None and long_wick is not None
+            else None,
+            "wick >= 2x body",
+        ),
+        _check(
+            short_label,
+            None if short_wick is None else short_wick <= 0.1,
+            _pct(short_wick * 100) if short_wick is not None else None,
+            "<= 10% of range",
+        ),
+    ]
+    return checks, dict(date=c.get("date"))
+
+
+def _star(result: Row, params: Row, morning: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    first, middle, third = (result.get("diagnostics") or {}).get("candles") or result["candles"]
+    sign = 1 if morning else -1
+    size = sign * (first["open"] - first["close"])
+    span = first["high"] - first["low"]
+    strong = size > 0 and size >= 0.5 * span
+    mid_body = abs(middle["open"] - middle["close"])
+    midpoint = (first["open"] + first["close"]) / 2
+    mid_beyond = (
+        None
+        if size <= 0
+        else max(sign * middle["open"], sign * middle["close"]) <= sign * first["close"]
+    )
+    third_ok = (
+        sign * (third["close"] - third["open"]) > 0 and sign * (third["close"] - midpoint) > 0
+    )
+    checks = [
+        _check(
+            "First candle strong directional body",
+            strong,
+            f"body {size:.2f} of range {span:.2f}",
+            "down body >= 50%" if morning else "up body >= 50%",
+        ),
+        _check(
+            "Small middle body",
+            None if size <= 0 else mid_body <= size / 3,
+            f"{mid_body:.2f} vs limit {size / 3:.2f}" if size > 0 else "not reached",
+            "<= 1/3 of first body",
+        ),
+        _check(
+            "Middle body beyond first close",
+            mid_beyond,
+            f"mid [{middle['open']:.2f}, {middle['close']:.2f}] vs {first['close']:.2f}"
+            if size > 0
+            else "not reached",
+            "at or below first close" if morning else "at or above first close",
+        ),
+        _check(
+            "Third candle reverses past midpoint",
+            third_ok,
+            f"open {third['open']:.2f}, close {third['close']:.2f} vs midpoint {midpoint:.2f}",
+            "up close > midpoint" if morning else "down close < midpoint",
+        ),
+    ]
+    return checks, {}
+
+
+def _engulfing(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    prev, curr = (result.get("diagnostics") or {}).get("candles") or result["candles"]
+    prev_body = prev["close"] - prev["open"]
+    curr_body = curr["close"] - curr["open"]
+    opposite = prev_body * curr_body < 0
+    bull = curr["open"] <= prev["close"] < prev["open"] <= curr["close"] and curr_body > -prev_body
+    bear = curr["close"] <= prev["open"] < prev["close"] <= curr["open"] and -curr_body > prev_body
+    checks = [
+        _check(
+            "Opposite candle bodies",
+            opposite,
+            f"prior {prev_body:+.2f}, current {curr_body:+.2f}",
+            "opposite signs",
+        ),
+        _check(
+            "Current body engulfs prior",
+            None if not opposite else (bull or bear),
+            f"[{curr['open']:.2f}, {curr['close']:.2f}] vs "
+            f"[{prev['open']:.2f}, {prev['close']:.2f}]"
+            if opposite
+            else "not reached",
+            "strictly larger body covering prior body",
+        ),
+    ]
+    return checks, {}
+
+
+def _outside_reversal(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    prev, curr = (result.get("diagnostics") or {}).get("candles") or result["candles"]
+    outside = curr["low"] < prev["low"] and curr["high"] > prev["high"]
+    beyond = curr["close"] > prev["high"] or curr["close"] < prev["low"]
+    checks = [
+        _check(
+            "Outside prior range",
+            outside,
+            f"[{curr['low']:.2f}, {curr['high']:.2f}] vs [{prev['low']:.2f}, {prev['high']:.2f}]",
+            "lower low and higher high",
+        ),
+        _check(
+            "Reversal close beyond prior range",
+            None if not outside else beyond,
+            f"close {curr['close']:.2f}" if outside else "not reached",
+            "close > prior high or < prior low",
+        ),
+    ]
+    return checks, {}
+
+
+def _key_reversal(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        c = result["candles"][-1]
+        prev = result["previous_close"]
+        if result["state"] == "bullish":
+            checks = [
+                _check(
+                    "New 20-bar low",
+                    c["low"] < result["prior_20_low"],
+                    f"{c['low']:.2f} vs {result['prior_20_low']:.2f}",
+                    "low < prior 20-bar low",
+                ),
+                _check(
+                    "Reversal close above prior close",
+                    c["close"] > prev,
+                    f"{c['close']:.2f} vs {prev:.2f}",
+                    "close > prior close",
+                ),
+            ]
+        else:
+            checks = [
+                _check(
+                    "New 20-bar high",
+                    c["high"] > result["prior_20_high"],
+                    f"{c['high']:.2f} vs {result['prior_20_high']:.2f}",
+                    "high > prior 20-bar high",
+                ),
+                _check(
+                    "Reversal close below prior close",
+                    c["close"] < prev,
+                    f"{c['close']:.2f} vs {prev:.2f}",
+                    "close < prior close",
+                ),
+            ]
+        return checks, {}
+    c = d["candle"]
+    new_low = c["low"] < d["prior_20_low"]
+    new_high = c["high"] > d["prior_20_high"]
+    new_ext = new_low or new_high
+    opp = (
+        None
+        if not new_ext
+        else (new_low and c["close"] > d["previous_close"])
+        or (new_high and c["close"] < d["previous_close"])
+    )
+    checks = [
+        _check(
+            "New 20-bar extreme",
+            new_ext,
+            f"range [{c['low']:.2f}, {c['high']:.2f}] vs "
+            f"[{d['prior_20_low']:.2f}, {d['prior_20_high']:.2f}]",
+            "new 20-bar low or high",
+        ),
+        _check(
+            "Opposite close vs prior close",
+            opp,
+            f"close {c['close']:.2f} vs prior {d['previous_close']:.2f}"
+            if new_ext
+            else "not reached",
+            "close reverses past prior close",
+        ),
+    ]
+    return checks, {}
+
+
+def _island_reversal(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is None:
+        cs = result["candles"]
+        checks = [
+            _check(
+                "Opposing gaps isolate island",
+                True,
+                f"{len(cs) - 2} bar(s) ({cs[0]['date']}..{cs[-1]['date']})",
+                "opposing gaps isolate 1-10 bars",
+            )
+        ]
+        return checks, {}
+    gap_today = bool(d.get("gap_today_up") or d.get("gap_today_down"))
+    checks = [
+        _check(
+            "Today opens with isolating gap",
+            gap_today,
+            "gap up"
+            if d.get("gap_today_up")
+            else "gap down"
+            if d.get("gap_today_down")
+            else "none",
+            "non-overlapping range vs prior bar",
+        ),
+        _check(
+            "Matching opposite prior gap (1-10 bars)",
+            None if not gap_today else False,
+            f"none in {d.get('windows_tested')} windows" if gap_today else "not reached",
+            "opposite gap isolating 1-10 bars",
+        ),
+    ]
+    return checks, {}
+
+
 EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "first-pullback": _first_pullback,
     "power-trend": _power_trend,
@@ -650,4 +890,12 @@ EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "breakdown-retest": lambda r, p: _breakdown(r, p, True),
     "gap-fill": lambda r, p: _gap_level(r, p, False),
     "gap-support": lambda r, p: _gap_level(r, p, True),
+    "hammer": lambda r, p: _pin_bar(r, p, True),
+    "shooting-star": lambda r, p: _pin_bar(r, p, False),
+    "morning-star": lambda r, p: _star(r, p, True),
+    "evening-star": lambda r, p: _star(r, p, False),
+    "engulfing": _engulfing,
+    "outside-reversal": _outside_reversal,
+    "key-reversal": _key_reversal,
+    "island-reversal": _island_reversal,
 }

@@ -42,7 +42,9 @@ def test_insufficient_data_has_null_matched() -> None:
 
 
 def test_other_detectors_report_evidence_only() -> None:
-    exp = explain_pattern("hammer", dict(state="matched", pivot_price=10.0, events=[1]), {})
+    exp = explain_pattern(
+        "custom-detector", dict(state="matched", pivot_price=10.0, events=[1]), {}
+    )
     assert exp["coverage"] == "evidence_only" and exp["checks"] == []
     assert exp["evidence"] == {"pivot_price": 10.0} and exp["matched"] is True
 
@@ -687,3 +689,28 @@ def test_level_detectors_explain() -> None:
         "gap-support"
     ]
     assert explain_pattern("gap-support", no_gap, {})["failed"] == ["Open upward gap exists"]
+
+
+def test_candlestick_detectors_explain() -> None:
+    from onefinance.indicators.candles import scan_candles
+
+    cases = [
+        ("hammer", [(100, 100, 90, 99)]),
+        ("shooting-star", [(99, 110, 99, 100)]),
+        ("engulfing", [(102, 102, 99, 99), (98, 104, 98, 104)]),
+        ("outside-reversal", [(101, 102, 100, 102), (103, 104, 98, 99)]),
+        ("morning-star", [(105, 105, 100, 100), (99, 100, 98, 99), (100, 104, 100, 104)]),
+        ("evening-star", [(100, 105, 100, 105), (106, 107, 105, 106), (105, 105, 101, 101)]),
+        ("key-reversal", [(100, 104, 90, 103)]),
+        ("island-reversal", [(100, 101, 99, 100), (110, 112, 108, 111), (101, 103, 99, 100)]),
+    ]
+    for name, ohlc in cases:
+        base = _bars([100] * (20 + len(ohlc)), spread=0.5)
+        miss = scan_candles(base, [name])[name]
+        miss_exp = explain_pattern(name, miss, {})
+        assert miss_exp["coverage"] == "rules" and miss_exp["failed"], (name, miss_exp)
+        for i, (o, h, lo, c) in enumerate(ohlc, 20):
+            base[i] = base[i].model_copy(update=dict(open=o, high=h, low=lo, close=c))
+        hit = scan_candles(base, [name])[name]
+        hit_exp = explain_pattern(name, hit, {})
+        assert hit_exp["matched"] is True and hit_exp["failed"] == [], (name, hit_exp)

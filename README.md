@@ -1739,7 +1739,11 @@ Use `--batch` with `patterns` and `stage` for the same `data.results[SYMBOL]`
 and `data.errors[SYMBOL]` paths for one or many tickers. A filtered ticker
 can be absent from results but still counted in `metadata.covered` and
 present in `metadata.by_symbol`. All requests failing still returns an error.
-Without this flag, the existing single-ticker output is unchanged.
+Without this flag, the existing single-ticker output is unchanged. No other
+multi-ticker command changes shape with the ticker count: `scan`, `rank` and
+`rotation` always return `data.results`, `matrix` always returns `data.pairs`,
+`breadth` and `regime` always return their single composite object, and
+`quotes` and `infos` always return a list.
 
 ## Compact results
 

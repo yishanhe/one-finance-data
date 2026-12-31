@@ -15,8 +15,6 @@ the same explanations via `explain=True` on the matching `get_*` methods.
 
 ## API (from the API audit)
 
-- [ ] Align single-symbol and multi-symbol result shapes on the commands that still differ
-  (`--batch` covers only `patterns` and `stage`).
 - [ ] Decide whether `--fields` should accept array indexes.
 
 ## Data and product

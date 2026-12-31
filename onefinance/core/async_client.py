@@ -1151,6 +1151,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Volatility contractions and pivot evidence. Use last or range as pivot_basis."""
         return await asyncio.to_thread(
@@ -1164,6 +1165,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
 
     async def get_stage(

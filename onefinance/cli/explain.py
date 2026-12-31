@@ -827,6 +827,12 @@ def add_stage_explanations(data: Row) -> Row:
     return data
 
 
+def add_vcp_explanation(data: Row) -> Row:
+    """Attach ``explanation`` to a standalone ``vcp`` result."""
+    data["explanation"] = explain_pattern("vcp", data, data.get("params") or {})
+    return data
+
+
 def _view_explanation(summary: str, checks: list[Row], evidence: Row) -> Row:
     return dict(
         summary=summary,
@@ -1234,11 +1240,18 @@ def render_other(command: str, data: Row) -> str:
             )
         elif command == "stage":
             head = f"Stage {exp['stage']} ({exp['phase']})"
+        elif command == "vcp":
+            head = f"VCP — {str(exp['state']).replace('_', ' ').title()}"
         else:
             head = exp.get("summary") or ""
-        lines.append(f"{symbol} — {head}" if head else f"{symbol}")
-        if exp.get("summary") and exp["summary"] != head:
-            lines.append(f"  {exp['summary']}")
+        if command == "vcp":
+            lines.append(f"{symbol} {head}")
+            if exp.get("rule"):
+                lines.append(f"  {exp['rule']}")
+        else:
+            lines.append(f"{symbol} — {head}" if head else f"{symbol}")
+            if exp.get("summary") and exp["summary"] != head:
+                lines.append(f"  {exp['summary']}")
         _render_checks(lines, exp)
         lines.append("")
     for symbol, error in (data.get("errors") or {}).items():

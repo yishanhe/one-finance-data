@@ -1400,6 +1400,7 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
         """Volatility contractions and pivot evidence. Use last or range as pivot_basis."""
         from onefinance.indicators.scanner import analyze
@@ -1417,6 +1418,11 @@ class OneFinanceClient:
             minimum=min_contractions,
             max_depth=max_final_depth_pct,
         )
+        if explain:
+            from onefinance.cli.explain import add_vcp_explanation
+
+            add_vcp_explanation(data)
+            metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
 
     def get_stage(

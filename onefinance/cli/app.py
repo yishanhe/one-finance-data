@@ -298,6 +298,8 @@ def _emit(
             ex.add_scan_explanations(envelope["data"], explain_filters or {})
         elif command == "stage":
             ex.add_stage_explanations(envelope["data"])
+        elif command == "vcp":
+            ex.add_vcp_explanation(envelope["data"])
         elif command in ("rank", "breadth", "rotation", "regime", "frames", "ftd", "structure"):
             ex.add_view_explanations(command, envelope["data"])
         else:
@@ -2207,6 +2209,12 @@ def vcp(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add per-rule checks with actual values and thresholds. "
+        "--format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Identify successive shallower pullbacks with higher lows.
@@ -2228,7 +2236,7 @@ def vcp(
         pivot_basis=pivot_basis,
         max_depth=max_final_depth_pct,
     )
-    _emit(make_envelope("vcp", data, meta), fmt, summary=summary, fields=fields)
+    _emit(make_envelope("vcp", data, meta), fmt, summary=summary, fields=fields, explain=explain)
 
 
 @app.command()

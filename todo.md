@@ -8,7 +8,7 @@ Mark completed items with `[x]` when they ship, and add new items as they come u
 Shipped: `patterns` (vcp, tight-closes, three-weeks-tight, breakout, flat-base,
 bull-flag, bear-flag, high-tight-flag, cup-with-handle, double-bottom, double-top,
 rs-lead, pocket-pivot, ma-reclaim, ema-pullback, ma50-bounce, volume-dry-up, nr7,
-nr4, inside-day, inside-week), `scan`, `stage`, `rank`, `breadth`, `rotation`,
+nr4, inside-day, inside-week), `vcp`, `scan`, `stage`, `rank`, `breadth`, `rotation`,
 `regime`, `frames`, `ftd`, `structure`.
 
 The other 70 detectors still return `evidence_only`. Python, Async and MCP expose
@@ -46,7 +46,7 @@ Start with detectors that already return the facts a check needs. Add
 
 ### Remaining command coverage
 
-- [ ] `--explain` on the standalone `vcp` command, and `explain=True` on
+- [x] `--explain` on the standalone `vcp` command, and `explain=True` on
   `get_vcp`. `patterns --include vcp --explain` already has the checks.
 - [ ] `scan --explain` on `--diff` and `--replay`. Explanations currently
   attach only to the latest `data.results` snapshot.

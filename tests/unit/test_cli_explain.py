@@ -506,3 +506,49 @@ def test_found_cup_reports_passing_checks() -> None:
         "Cup depth",
         "Handle pullback",
     }
+
+
+def test_vcp_command_and_client_explain() -> None:
+    from datetime import UTC, date, datetime, timedelta
+    from unittest.mock import Mock
+
+    from onefinance.cli.explain import add_vcp_explanation, render_other
+    from onefinance.cli.views import summarize
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.models import PriceBar
+    from onefinance.core.series import build_price_series
+
+    data: dict[str, Any] = dict(symbol="NVDA", params=dict(max_final_depth_pct=10.0), **VCP)
+    add_vcp_explanation(data)
+    assert data["explanation"]["failed"] == ["Final depth"]
+    assert summarize("vcp", data)["explanation"] is data["explanation"]
+    text = render_other("vcp", data)
+    assert text.startswith("NVDA VCP — No Pattern")
+    assert "✗ Final depth" in text
+
+    bars = [
+        PriceBar(
+            symbol="SPY",
+            date=date(2024, 1, 5) - timedelta(days=279 - i),
+            open=c,
+            high=c + 0.1,
+            low=c - 0.1,
+            close=c,
+            adj_close=c,
+            volume=100,
+            source="test",
+            split_adjusted=True,
+            fetched_at=datetime(2025, 1, 1, tzinfo=UTC),
+        )
+        for i, c in enumerate(100 + i * 0.1 for i in range(280))
+    ]
+    client = Mock()
+    client.get_vcp = OneFinanceClient.get_vcp.__get__(client)
+    client.get_price_series.return_value = build_price_series(
+        "SPY", bars, bars[0].date, bars[-1].date
+    )
+    plain = client.get_vcp("SPY", as_of="2024-01-05")
+    assert "explanation" not in plain["data"]
+    explained = client.get_vcp("SPY", as_of="2024-01-05", explain=True)
+    assert explained["metadata"]["explain"] is True
+    assert explained["data"]["explanation"]["coverage"] == "rules"

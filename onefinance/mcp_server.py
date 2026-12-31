@@ -530,8 +530,12 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        """Volatility contractions and pivot evidence. Use last or range as pivot_basis."""
+        """Volatility contractions and pivot evidence. Use last or range as pivot_basis.
+
+        Set explain=true for per-rule checks with actual values and thresholds.
+        """
         return _technical(
             "vcp",
             lambda: c().get_vcp(
@@ -544,6 +548,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                explain=explain,
             ),
         )
 

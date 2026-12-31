@@ -260,6 +260,12 @@ async def test_explain_tool_adds_checks(server: MCPServer) -> None:
     assert isinstance(plain, CallToolResult) and plain.structured_content is not None
     assert "explanation" not in plain.structured_content["data"]
 
+    vcp_res = await server.call_tool("get_vcp", args)
+    assert isinstance(vcp_res, CallToolResult)
+    vcp_env = vcp_res.structured_content
+    assert vcp_env is not None and vcp_env["metadata"]["explain"] is True
+    assert vcp_env["data"]["explanation"]["coverage"] == "rules"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("command", ["structure", "ftd", "vcp"])

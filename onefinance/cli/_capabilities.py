@@ -149,7 +149,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient patterns NVDA --include vcp,flat-base",
         "ofclient patterns NVDA --include triangle,rsi-divergence --as-of 2026-09-11",
     ],
-    "vcp": ["ofclient vcp NVDA --pivot-basis range --min-contractions 3"],
+    "vcp": [
+        "ofclient vcp NVDA --pivot-basis range --min-contractions 3",
+        "ofclient vcp NVDA --explain --format table",
+    ],
     "quote": ["ofclient quote AAPL"],
     "quotes": ["ofclient quotes AAPL MSFT"],
     "financials": ["ofclient financials AAPL --statement income --period annual"],
@@ -358,6 +361,24 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 "inside-day, inside-week",
                 evidence_only="other detectors report their scalar evidence without rule checks",
             ),
+            table="--format table prints a checklist",
+        )
+    if name == "vcp":
+        capability["explain"] = dict(
+            flag="--explain",
+            path="data.explanation",
+            fields=[
+                "state",
+                "matched",
+                "rule",
+                "coverage",
+                "checks",
+                "failed",
+                "unknown",
+                "supporting_checks",
+                "evidence",
+            ],
+            check_fields=["name", "passed", "actual", "threshold"],
             table="--format table prints a checklist",
         )
     if name in {"rank", "breadth", "rotation", "regime", "frames", "ftd", "structure"}:

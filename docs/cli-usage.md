@@ -344,3 +344,20 @@ count, eligible and pct for closes above 20/50/150/200-session simple averages,
 minimum), and fresh breakout or failure events using the breakout detector.
 Unknown stages are excluded. changes_pp subtracts earlier percentages from
 current values. Check eligible at both dates because membership can differ.
+
+## Simultaneous pattern matches
+
+```bash
+ofclient patterns NVDA AMD --include vcp,tight-closes --require-all --matched-only
+ofclient patterns AAPL --category growth --min-matches 2 --within 60 --stats
+```
+
+Use either --require-all or --min-matches 1 through the number of selected
+detectors. The same bar must satisfy the threshold using --matched-only
+state rules. Missing inputs never qualify. combination.match_dates lists
+qualifying bars and evidence holds the latest simultaneous readings.
+With --stats, combination.stats counts consecutive qualifying runs.
+Individual detector histories keep their own dates. No joint match yields
+empty patterns or omission from batch results. Python and MCP use require_all
+and min_matches. Use --timeframe both with the confluence category for
+detectors that combine daily and weekly evidence.

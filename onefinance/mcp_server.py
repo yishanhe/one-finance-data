@@ -271,6 +271,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         timeframe: str = "daily",
         within: int = 1,
         matched_only: bool = False,
+        require_all: bool = False,
+        min_matches: int | None = None,
         lifecycle: bool = False,
         stats: bool = False,
         by_stage: bool = False,
@@ -293,6 +295,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         2–60 for lifecycle or 2–1260 with stats. matched_only limits output.
         With within > 1, dated detectors return event_dates. Stats includes
         event_count and event_horizons separately from consecutive runs.
+        Use require_all or min_matches for simultaneous hits on one bar.
         Stage filters the cutoff week. Stats includes paired benchmark returns.
         Set by_stage=true to group outcomes by the weekly stage at the signal close.
         Example categories include base, growth, reversal, levels and relative.
@@ -306,6 +309,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 timeframe=timeframe,
                 within=within,
                 matched_only=matched_only,
+                require_all=require_all,
+                min_matches=min_matches,
                 lifecycle=lifecycle,
                 stats=stats,
                 by_stage=by_stage,

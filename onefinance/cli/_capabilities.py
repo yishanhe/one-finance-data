@@ -94,6 +94,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
+        "ofclient patterns NVDA --include vcp,tight-closes --require-all",
         "ofclient patterns NVDA AMD --stage 2 --include vcp --matched-only",
         "ofclient patterns AAPL --include breakout --stats --within 252 --benchmark QQQ",
         "ofclient patterns NVDA",
@@ -340,6 +341,11 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "combination": dict(
+                flags=["--require-all", "--min-matches"],
+                same_bar=True,
+                fields=["selected", "required", "matched_on", "match_dates", "evidence", "stats"],
+            ),
             "stage": {
                 "at": "last completed NYSE week at cutoff",
                 "metadata": ["cutoff_stage", "stage_matched"],
@@ -603,7 +609,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "stage_since weeks_in_stage history matched_transitions transition_stats vcp "
             "transition candidate_phase candidate_weeks weinstein minervini relative_strength"
         ),
-        "patterns": technical_fields + "patterns",
+        "patterns": technical_fields + "patterns combination",
         "chart": (
             "requested_symbol symbol as_of close bars_used bars_displayed indicators "
             "summary volume intraday stages relative_strength walls entry warnings pivots swing "

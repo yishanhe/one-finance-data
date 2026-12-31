@@ -134,6 +134,8 @@ def analyze(
     include: str | None = None,
     category: str | None = None,
     matched_only: bool = False,
+    require_all: bool = False,
+    min_matches: int | None = None,
     within: int = 1,
     lifecycle: bool = False,
     stats: bool = False,
@@ -205,6 +207,11 @@ def analyze(
                 "Use daily bars for earnings and inside-day. Weekly scans support inside-week."
             )
         selected = [name for name in selected if name not in DAILY_ONLY]
+    if require_all and min_matches is not None:
+        raise InvalidArgumentError("Choose --require-all or --min-matches.")
+    threshold = len(selected) if require_all else min_matches
+    if threshold is not None and not 1 <= threshold <= len(selected):
+        raise InvalidArgumentError(f"Use --min-matches 1–{len(selected)}.")
     if level is None and "level-hold" in selected:
         raise InvalidArgumentError("level-hold requires --level.")
     if level is not None and (
@@ -501,8 +508,25 @@ def analyze(
                         detections[name] = scan_base(bars, rule)
             return detections
 
+        joint_dates: list[date] = []
+        joint: dict[str, Any] = {}
+
+        def record_joint(day: date, detected: dict[str, Any]) -> None:
+            if threshold is None:
+                return
+            hits = {
+                k: v
+                for k, v in detected.items()
+                if k in selected and v["state"] not in _NON_MATCHES
+            }
+            if len(hits) >= threshold:
+                joint_dates.append(day)
+                joint.clear()
+                joint.update(hits)
+
         if within == 1:
             detections = scan_at(bars, comparison)
+            record_joint(end, detections)
         else:
             sessions = [bar.date for bar in bars if bar.date >= earliest]
             if len(sessions) != within:
@@ -540,6 +564,7 @@ def analyze(
                     [b for b in bars if since <= b.date <= day],
                     [b for b in comparison if since <= b.date <= day],
                 )
+                record_joint(day, detections)
                 for name, evidence in detections.items():
                     if lifecycle and (
                         not changes[name] or changes[name][-1]["state"] != evidence["state"]
@@ -602,6 +627,22 @@ def analyze(
                     if not matched_only or detections[name]["state"] not in _NON_MATCHES
                 }
             )
+            if threshold is not None:
+                meta["combination_matched"] = bool(joint_dates)
+                combo: dict[str, Any] = dict(
+                    required=threshold,
+                    selected=selected,
+                    match_dates=joint_dates,
+                    matched_on=joint_dates[-1] if joint_dates else None,
+                    evidence=joint,
+                )
+                if stats:
+                    combo["stats"] = outcomes(bars, joint_dates, prices)
+                result["combination"] = combo
+                if not joint_dates:
+                    result["patterns"] = {}
+                elif matched_only:
+                    result["patterns"] = {n: result["patterns"][n] for n in joint}
     if stage is not None:
         params["stage"] = stage
     result.update(

@@ -1864,6 +1864,12 @@ def patterns(
     within: int = typer.Option(
         1, help="Latest match in the last 1–60 completed bars, up to 1260 with --stats."
     ),
+    require_all: bool = typer.Option(
+        False, "--require-all", help="Require every selected detector on the same bar."
+    ),
+    min_matches: int | None = typer.Option(
+        None, help="Minimum matching detectors on one bar. Exclusive with --require-all."
+    ),
     matched_only: bool = typer.Option(
         False,
         "--matched-only",
@@ -1971,6 +1977,8 @@ def patterns(
                 include=include,
                 category=category,
                 matched_only=matched_only,
+                require_all=require_all,
+                min_matches=min_matches,
                 series_cache=shared,
                 stats=stats,
                 by_stage=by_stage,
@@ -2001,7 +2009,11 @@ def patterns(
         if symbol != benchmark.strip().upper():
             shared.pop(symbol, None)
         sources[symbol] = meta
-        if meta.get("stage_matched", True) and (not matched_only or data["patterns"]):
+        if (
+            meta.get("stage_matched", True)
+            and meta.get("combination_matched", True)
+            and (not matched_only or data["patterns"])
+        ):
             results[symbol] = data
     if not sources and first_error is not None:
         raise first_error

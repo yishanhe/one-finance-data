@@ -1613,3 +1613,42 @@ def test_stage_filter_and_stage_api_share_cutoff_without_changing_replay() -> No
         assert batch["metadata"]["by_symbol"]["NEW"]["cutoff_stage"] == "unknown"
         invalid = json.loads(runner.invoke(app, [*args, "--stage", "5"]).stdout)
         assert invalid["error"]["code"] == "INVALID_ARGUMENT"
+
+
+def test_joint_filter_requires_same_bar_and_preserves_evidence() -> None:
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
+
+    client = Mock()
+    rows = bars([100] * 4)
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+
+    def scan(**kwargs: Any) -> dict[str, Any]:
+        data: dict[str, Any] = OneFinanceClient.get_patterns(
+            client, "SPY", include="breakout,undercut-rally", as_of="2024-01-05", within=4, **kwargs
+        )["data"]
+        return data
+
+    def detect(active: set[int]) -> list[dict[str, str]]:
+        return [dict(state="hit" if i in active else "no_pattern", bar=str(i)) for i in range(4)]
+
+    with (
+        patch("onefinance.indicators.scanner.breakout", side_effect=detect({1, 3})),
+        patch("onefinance.indicators.scanner.undercut_rally", side_effect=detect({2})),
+    ):
+        assert not scan(require_all=True)["patterns"]
+    with (
+        patch("onefinance.indicators.scanner.breakout", side_effect=detect({1, 3})),
+        patch("onefinance.indicators.scanner.undercut_rally", side_effect=detect({1, 2})),
+    ):
+        result = scan(min_matches=2, stats=True)
+        combo = result["combination"]
+        assert combo["match_dates"] == [rows[1].date]
+        assert combo["evidence"]["breakout"]["bar"] == "1"
+        assert combo["stats"]["runs"] == 1
+    with pytest.raises(InvalidArgumentError):
+        scan(min_matches=3)
+    with pytest.raises(InvalidArgumentError):
+        scan(min_matches=1, require_all=True)

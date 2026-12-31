@@ -58,3 +58,9 @@ def test_batch_and_text_rendering() -> None:
     assert "NVDA VCP — No Pattern" in text
     assert "✗ Final depth" in text and "✓ 5-close spread" in text
     assert "BAD: INVALID_ARGUMENT" in text
+
+
+def test_single_leg_cannot_show_contraction_sequence() -> None:
+    result = dict(state="no_pattern", contractions=[dict(depth_pct=8.0, low=1.0)])
+    exp = explain_pattern("vcp", result, {})
+    assert exp["unknown"] == ["Declining depth", "Rising lows"]

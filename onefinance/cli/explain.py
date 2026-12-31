@@ -40,13 +40,13 @@ def _vcp(result: Row, params: Row) -> tuple[list[Row], Row]:
         _check("Contractions", len(legs) >= minimum, len(legs), f">= {minimum}"),
         _check(
             "Declining depth",
-            all(b < a for a, b in zip(depths, depths[1:], strict=False)) if legs else None,
+            all(b < a for a, b in zip(depths, depths[1:], strict=False)) if len(legs) > 1 else None,
             " -> ".join(_pct(d) or "?" for d in depths) or None,
             "each leg shallower",
         ),
         _check(
             "Rising lows",
-            all(b > a for a, b in zip(lows, lows[1:], strict=False)) if legs else None,
+            all(b > a for a, b in zip(lows, lows[1:], strict=False)) if len(legs) > 1 else None,
             [round(v, 2) for v in lows] or None,
             "each low higher",
         ),

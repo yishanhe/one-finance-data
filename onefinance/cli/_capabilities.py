@@ -98,6 +98,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
         "ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only",
+        "ofclient scan NVDA AMD --stage 2 --rs-min 80 --explain --format table",
     ],
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
@@ -310,6 +311,27 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             if name != "patterns"
             else "ofclient patterns NVDA --include vcp --summary",
         ]
+    if name in {"scan", "stage"}:
+        capability["explain"] = dict(
+            flag="--explain",
+            path="data.results[SYMBOL].explanation"
+            + ("" if name == "scan" else " (or data.explanation)"),
+            check_fields=["name", "passed", "actual", "threshold"],
+            fields=["matched", "checks", "failed", "unknown", "evidence"]
+            if name == "scan"
+            else [
+                "stage",
+                "phase",
+                "summary",
+                "checks",
+                "failed",
+                "unknown",
+                "supporting_checks",
+                "evidence",
+            ],
+            note="passed is true, false or null (not evaluable). Omit --matched-only for failures.",
+            table="--format table prints a checklist",
+        )
     if name == "patterns":
         capability["explain"] = dict(
             flag="--explain",

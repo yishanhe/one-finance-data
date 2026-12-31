@@ -26,6 +26,8 @@ def _state(row: Row) -> Row:
 
 def _ticker(command: str, row: Row) -> Row:
     out = _pick(row, "symbol as_of bars_used warnings")
+    if "explanation" in row:
+        out["explanation"] = row["explanation"]
     if command == "patterns":
         out["patterns"] = {name: _state(value) for name, value in row["patterns"].items()}
         if "combination" in row:

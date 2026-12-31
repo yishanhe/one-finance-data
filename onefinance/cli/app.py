@@ -288,14 +288,26 @@ def _emit(
     summary: bool = False,
     fields: str | None = None,
     explain: bool = False,
+    explain_filters: dict[str, Any] | None = None,
 ) -> None:
     if explain:
-        from onefinance.cli.explain import add_explanations, render_text
+        from onefinance.cli import explain as ex
 
-        envelope["data"] = add_explanations(envelope["data"])
+        command = envelope["command"]
+        if command == "scan":
+            ex.add_scan_explanations(envelope["data"], explain_filters or {})
+        elif command == "stage":
+            ex.add_stage_explanations(envelope["data"])
+        else:
+            ex.add_explanations(envelope["data"])
         envelope["metadata"]["explain"] = True
         if fmt == "table" and not fields:
-            print(render_text(envelope["data"]))
+            text = (
+                ex.render_text(envelope["data"])
+                if command == "patterns"
+                else ex.render_other(command, envelope["data"])
+            )
+            print(text)
             return
     if summary:
         from onefinance.cli.views import summarize
@@ -1657,6 +1669,12 @@ def scan(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add per-filter checks with actual values and thresholds. "
+        "Use without --matched-only to see why tickers failed. --format table prints a checklist.",
+    ),
     fmt: str = output_option(),
     as_of: str | None = typer.Option(
         None, help="Last completed US session on or before YYYY-MM-DD."
@@ -1738,6 +1756,18 @@ def scan(
         fmt,
         summary=summary,
         fields=fields,
+        explain=explain,
+        explain_filters=dict(
+            stage=stage,
+            rs_min=rs_min,
+            min_rvol=min_rvol,
+            max_pivot_distance=max_pivot_distance,
+            exclude_earnings_days=exclude_earnings_days,
+            max_pe=max_pe,
+            min_roe_pct=min_roe_pct,
+            min_net_margin_pct=min_net_margin_pct,
+            max_debt_equity=max_debt_equity,
+        ),
     )
 
 
@@ -2199,6 +2229,12 @@ def stage(
     ),
     fields: str | None = fields_option(),
     summary: bool = summary_option(),
+    explain: bool = typer.Option(
+        False,
+        "--explain",
+        help="Add the stage rule checks, confirmation status and evidence. "
+        "--format table prints a checklist.",
+    ),
     fmt: str = output_option(),
 ) -> None:
     """Estimate the weekly trading stage and report six daily Minervini price checks.
@@ -2244,7 +2280,7 @@ def stage(
         provider=provider,
         no_cache=no_cache,
     )
-    _emit(make_envelope("stage", data, meta), fmt, summary=summary, fields=fields)
+    _emit(make_envelope("stage", data, meta), fmt, summary=summary, fields=fields, explain=explain)
 
 
 @app.command()

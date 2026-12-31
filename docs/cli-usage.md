@@ -537,6 +537,18 @@ ofclient patterns NVDA --include vcp --explain --format table
 ofclient patterns NVDA AMD --include vcp --explain --fields 'results.*.patterns.vcp.explanation.failed'
 ```
 
+`--explain` also works on `scan` and `stage`. On `scan`, each ticker gets
+`explanation.checks` with one entry per active filter (`passed`, `actual`,
+`threshold`) and `failed` / `unknown` lists; omit `--matched-only` to see why a
+ticker was filtered out. On `stage`, `explanation.checks` evaluates the stage 2,
+stage 4 and stage 1/3 candidate rules for the latest week and whether the
+candidate has held for the confirmation weeks, so a pending change is visible.
+
+```bash
+ofclient scan NVDA AMD --stage 2 --rs-min 80 --explain --format table
+ofclient stage NVDA --explain --format table
+```
+
 `--summary` reduces output after analysis. It preserves errors, warnings and
 quality metadata and adds `metadata.summary=true`. It works on patterns, stage,
 scan, structure, ftd, vcp, rank, rotation, breadth, regime, matrix, frames and

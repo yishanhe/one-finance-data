@@ -137,6 +137,26 @@ def ftd(bars: list[PriceBar], gain_pct: float, first: int, last: int) -> dict[st
     )
 
 
+def trend_checks(values: dict[str, float | None]) -> dict[str, bool | None]:
+    """Six price-only trend checks shared by VCP and stage analysis."""
+    close = values["close"]
+    assert close is not None
+    ma50, ma150, ma200 = values["ma50"], values["ma150"], values["ma200"]
+    slope, year_high, year_low = (
+        values["ma200_change_20_pct"],
+        values["high_252"],
+        values["low_252"],
+    )
+    return dict(
+        close_above_ma50=close > ma50 if ma50 else None,
+        ma50_above_ma150=ma50 > ma150 if ma50 and ma150 else None,
+        ma150_above_ma200=ma150 > ma200 if ma150 and ma200 else None,
+        ma200_rising=slope > 0 if slope is not None else None,
+        within_25pct_of_high=close >= year_high * 0.75 if year_high else None,
+        above_low_by_30pct=close >= year_low * 1.3 if year_low else None,
+    )
+
+
 def vcp(
     bars: list[PriceBar], width: int, minimum: int, max_depth: float, pivot_basis: str = "last"
 ) -> dict[str, Any]:
@@ -213,21 +233,8 @@ def vcp(
                 )
                 break
     values = trend(bars)
-    ma50, ma150, ma200 = values["ma50"], values["ma150"], values["ma200"]
-    slope, year_high, year_low = (
-        values["ma200_change_20_pct"],
-        values["high_252"],
-        values["low_252"],
-    )
     return dict(
-        trend_checks=dict(
-            close_above_ma50=latest.close > ma50 if ma50 else None,
-            ma50_above_ma150=ma50 > ma150 if ma50 and ma150 else None,
-            ma150_above_ma200=ma150 > ma200 if ma150 and ma200 else None,
-            ma200_rising=slope > 0 if slope is not None else None,
-            within_25pct_of_high=latest.close >= year_high * 0.75 if year_high else None,
-            above_low_by_30pct=latest.close >= year_low * 1.3 if year_low else None,
-        ),
+        trend_checks=trend_checks(values),
         state=state,
         contractions=legs,
         pivot_price=pivot,

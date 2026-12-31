@@ -1116,3 +1116,112 @@ def test_patterns_batch_and_python_replay() -> None:
                 ]
                 == "INVALID_ARGUMENT"
             )
+
+
+@pytest.mark.parametrize(
+    ("start", "step", "direction", "sideways"), [(100, 1, 2, 3), (200, -1, 4, 1)]
+)
+def test_stage_confirmations_and_sideways_context(
+    start: int, step: int, direction: int, sideways: int
+) -> None:
+    from onefinance.indicators.stage import weekly_stage
+
+    closes = [start + step * i for i in range(45)]
+    rows = bars(closes + [closes[-1]] * 40)
+    result = weekly_stage(rows, True)
+    assert result["stage"] == sideways
+    assert result["weinstein"]["last_directional_stage"] == direction
+    assert result["history"][0]["date"] == rows[34].date
+    assert result["history"][0]["stage"] == direction
+    assert result["history"][-1]["stage"] == sideways
+    for i in range(35, len(rows)):
+        prefix = weekly_stage(rows[:i], True)
+        assert prefix["history"] == [e for e in result["history"] if e["date"] <= rows[i - 1].date]
+    assert weekly_stage(bars([100] * 40))["stage"] is None
+
+
+def test_stage_does_not_backdate_or_flip_on_one_week() -> None:
+    from onefinance.core.errors import InsufficientDataError
+    from onefinance.indicators.stage import weekly_stage
+
+    up = [100 + i * 0.35 for i in range(45)]
+    with pytest.raises(InsufficientDataError):
+        weekly_stage(bars(up[:34]))
+    pending = weekly_stage(bars(up + [25]), True)
+    assert pending["stage"] == 2
+    assert pending["transition"] == "pending"
+    assert pending["candidate_phase"] == "declining"
+    confirmed = weekly_stage(bars(up + [25, 24]), True)
+    assert confirmed["stage"] == 4
+    assert confirmed["previous_stage"] == 2
+    assert confirmed["weeks_in_stage"] == 1
+    assert confirmed["stage_since"] == confirmed["history"][-1]["date"]
+
+
+def test_stage_cli_cutoff_batch_and_benchmark_failure() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.errors import InsufficientDataError
+    from onefinance.indicators.patterns import vcp
+    from onefinance.indicators.structure import trend
+
+    dates = [date(2023, 1, 3) + timedelta(days=i) for i in range(451)]
+    days = [d for d in dates if _is_trading_day(d)]
+    rows = [
+        b.model_copy(update={"date": d})
+        for b, d in zip(bars(list(range(100, 100 + len(days)))), days, strict=True)
+    ]
+
+    def fetch(symbol: str, start: date, end: date, **kwargs: object) -> PriceSeries:
+        assert end == date(2024, 3, 28)
+        if symbol == "QQQ":
+            raise InsufficientDataError("missing")
+        return build_price_series(symbol, rows, rows[0].date, end)
+
+    runner = CliRunner()
+    client = Mock()
+    client.get_price_series.side_effect = fetch
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = ["stage", "SPY", "--as-of", "2024-04-03"]
+        for flag in [["--stage", "5"], ["--as-of", "2099-01-01"]]:
+            assert (
+                json.loads(runner.invoke(app, [*args, *flag]).stdout)["error"]["code"]
+                == "INVALID_ARGUMENT"
+            )
+        client.get_price_series.assert_not_called()
+        single = json.loads(runner.invoke(app, [*args, "--benchmark", "QQQ", "--history"]).stdout)
+        data = single["data"]
+        assert data["as_of"] == "2024-03-28" and data["stage"] == 2
+        assert data["relative_strength"]["ratio"] is None and data["warnings"]
+        assert data["minervini"]["checks"] == vcp(rows, 3, 2, 10)["trend_checks"]
+        assert data["minervini"]["trend"] == trend(rows)
+        assert data["minervini"]["rs_rating"] is None
+        assert data["minervini"]["passed"] == 6
+        assert data["history"]
+        client.get_price_series.reset_mock()
+        batch = json.loads(
+            runner.invoke(
+                app, ["stage", "AAPL", "SPY", "QQQ", "--stage", "2", "--as-of", "2024-04-03"]
+            ).stdout
+        )
+        assert set(batch["data"]["results"]) == {"SPY", "AAPL"}
+        assert "QQQ" in batch["data"]["errors"] and batch["metadata"]["partial"]
+        assert client.get_price_series.call_count == 3
+        assert (
+            json.loads(runner.invoke(app, [*args, "--stage", "4"]).stdout)["data"]["results"] == {}
+        )
+
+
+def test_stage_manifest_and_usage() -> None:
+    from pathlib import Path
+
+    from onefinance.indicators.stage import PHASES
+
+    runner = CliRunner()
+    manifest = json.loads(runner.invoke(app, ["capabilities"]).stdout)
+    command = next(c for c in manifest["commands"] if c["name"] == "stage")
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text()
+    assert command["stages"] == {str(k): v for k, v in PHASES.items()}
+    assert all(name in readme for name in PHASES.values())
+    assert "stage NVDA" in runner.invoke(app, ["--help"], terminal_width=200).stdout
+    assert "candidate_phase" in runner.invoke(app, ["stage", "--help"], terminal_width=200).stdout
+    assert {"stage", "transition", "minervini", "weinstein"} <= set(command["fields"])

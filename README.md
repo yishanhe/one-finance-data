@@ -33,6 +33,7 @@ These are computed locally from free data, so they work with no API key:
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
+| `stage` | Weekly four-stage estimates, transition history and daily trend checks. CLI only. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
@@ -320,6 +321,7 @@ ofclient chart SOXX --intraday               # forming candle and volume forecas
 ofclient chart NVDA --as-of 2026-12-18       # historical chart without current options
 ofclient chart SOXL --compact --no-walls --inspect  # SOXX bars and overlays as JSON
 ofclient structure AAPL --benchmark SPY
+ofclient stage NVDA --history
 ofclient ftd SPY
 ofclient vcp NVDA
 ofclient patterns NVDA --include breakout,triangle,rsi-divergence
@@ -448,11 +450,11 @@ ofclient vcp NVDA --pivot-basis range --min-contractions 3
 ofclient vcp NVDA --pivot-width 3 --min-contractions 2 --max-final-depth-pct 10
 ```
 
-The `patterns` command accepts multiple symbols. The other three take one symbol. In a source checkout, use
+The `patterns` and `stage` commands accept multiple symbols. The other three take one symbol. In a source checkout, use
 `uv run ofclient` for the examples here. The published 0.6.0 release supports
-`structure`, `ftd` and `vcp`. The combined scan and `--pivot-basis` are newer.
+`structure`, `ftd` and `vcp`. The combined scan, `stage` and `--pivot-basis` are newer.
 
-By default, each scan uses daily OHLCV from 400 calendar days before the selected
+Except for `stage`, the default scans use daily OHLCV from 400 calendar days before the selected
 completed NYSE session through that session. `--as-of` sets the inclusive cutoff
 (default today in US/Eastern). Weekends and holidays roll back to the previous
 close. Future dates return `INVALID_ARGUMENT`. Each command returns the
@@ -517,6 +519,63 @@ runs use the provider's current revision of the price history.
   close above the selected pivot from the final low's confirmation onward,
   volume vs the prior 20 sessions, close location and next close when available.
   The CLI reports price and volume evidence separately from market-wide rankings.
+
+### Trading stage analysis
+
+```bash
+ofclient stage NVDA --history
+ofclient stage AAPL --as-of 2026-04-02
+ofclient stage NVDA AMD AAPL SPY --stage 2
+ofclient stage AAPL MSFT --benchmark QQQ --stage 0
+```
+
+The CLI uses up to 260 complete NYSE weeks. At least 35 weeks are required.
+`as_of` is the last closed session of the most recent complete week through
+the requested cutoff. The daily checks and benchmark use that same date.
+`bars_used` counts daily bars and `weeks_used` counts full weeks.
+
+The Weinstein-inspired estimate uses the weekly close and the percentage
+change in the 30-week simple moving average over four weeks. These are
+heuristic thresholds, not calibrated probabilities.
+
+| Stage | Phase | Weekly candidate rule |
+|---|---|---|
+| 1 | `basing` | Flat and near the average after the last confirmed decline. |
+| 2 | `advancing` | Close above the average and its four-week change above +1%. |
+| 3 | `topping` | Flat and near the average after the last confirmed advance. |
+| 4 | `declining` | Close below the average and its four-week change below −1%. |
+| null | `transitional` | Other combinations, including flat prices without a known prior direction. |
+
+Flat means a change within ±1%. Near means a close within ±10% of the
+average. Two consecutive observations of the same candidate confirm a
+change, including a move to transitional. On the first divergent week
+`transition` is `pending` and `stage` retains the previous classification.
+Inspect `candidate_phase` and `candidate_weeks`. Otherwise `transition` is
+`confirmed` for stages 1–4 or `unresolved` for transitional.
+
+`--history` adds the observed changes in chronological order. Dates mark
+confirmation, including the first classification in the window. `previous_stage`,
+`stage_since` and `weeks_in_stage` describe observed changes only. The initial
+transition date and duration can be unknown. Earlier history outside the
+window and subsequent provider corrections can affect historical comparisons.
+
+- `weinstein` includes the price, average, slope, distance, last directional
+  stage, 20-week range break, relative volume and confirmed weekly swings.
+  Range, volume and swings provide context and do not change the label.
+- `minervini.checks` uses the six daily price tests shared with VCP. These
+  compare close > SMA50 > SMA150 > SMA200 as three separate tests, check
+  that SMA200 rose over 20 sessions, require a close at least 30% above
+  the 252-session low and within 25% of the high. Missing tests are null
+  and excluded from `evaluated`. `passed` counts true tests.
+- `relative_strength` compares closes to `--benchmark` (SPY by default).
+  Missing benchmark data leaves the stage intact with a warning.
+  `minervini.rs_rating` is null because no market-wide ranking is computed.
+
+Multiple symbols or any `--stage` filter return `data.results` and
+`data.errors` by symbol. Filter on 1–4 or use 0 for transitional.
+Filtering uses the retained stage during a pending change. A successful
+scan with no matches returns empty results. `metadata.by_symbol` retains
+coverage even for filtered symbols. Check `metadata.partial` for failures.
 
 ### Scan several price patterns at once
 

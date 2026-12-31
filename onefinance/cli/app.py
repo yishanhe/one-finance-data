@@ -138,6 +138,7 @@ app = typer.Typer(
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
+      Use stage NVDA --history for weekly stages and daily trend checks.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
       Try patterns NVDA AMD --include breakout --stats --lifecycle --within 252.
@@ -1656,6 +1657,54 @@ def vcp(
         max_depth=max_final_depth_pct,
     )
     _emit(make_envelope("vcp", data, meta), fmt)
+
+
+@app.command()
+def stage(
+    symbols: list[str] = typer.Argument(..., help="One or more US symbols, e.g. NVDA AMD."),
+    stage_filter: int | None = typer.Option(
+        None,
+        "--stage",
+        help="Filter confirmed stages 1–4 or 0 for transitional. Returns batch output.",
+    ),
+    history: bool = typer.Option(
+        False, "--history", help="Include changes dated at the confirming weekly close."
+    ),
+    as_of: str | None = typer.Option(
+        None, help="Use the last complete NYSE week through YYYY-MM-DD."
+    ),
+    benchmark: str = typer.Option(
+        "SPY", help="Relative strength comparison. Does not determine stage."
+    ),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Estimate the weekly trading stage and report six daily Minervini price checks.
+
+    Stages 1–4 are basing, advancing, topping and declining. Two consecutive
+    weeks confirm a change. A null stage means transitional. Inspect candidate_phase
+    and transition for pending changes. The scan needs 35 complete weeks.
+
+    Try ofclient stage NVDA --history or ofclient stage NVDA AMD --stage 2.
+    Multiple symbols or --stage return data.results and data.errors.
+    """
+    from onefinance.indicators.stage import scan_stages
+
+    data, meta = scan_stages(
+        _make_client(config),
+        symbols,
+        as_of=as_of,
+        benchmark=benchmark,
+        history=history,
+        stage=stage_filter,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(make_envelope("stage", data, meta), fmt)
 
 
 @app.command()

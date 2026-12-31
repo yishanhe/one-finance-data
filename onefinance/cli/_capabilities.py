@@ -17,6 +17,7 @@ _FRESHNESS: dict[str, str] = {
     "chart": "B",
     "options-walls": "B",
     "structure": "A",
+    "stage": "A",
     "ftd": "A",
     "patterns": "A",
     "vcp": "A",
@@ -75,6 +76,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient chart NVDA --as-of 2026-12-18",
     ],
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
+    "stage": [
+        "ofclient stage NVDA --history",
+        "ofclient stage NVDA AMD --stage 2",
+        "ofclient stage AAPL --as-of 2026-04-02",
+    ],
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
@@ -210,6 +216,30 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if name == "stage":
+        from onefinance.indicators.stage import PHASES
+
+        for argument in capability["arguments"]:
+            if argument["name"] == "--stage":
+                argument.update(allowed=list(PHASES))
+        capability["stages"] = {str(k): v for k, v in PHASES.items()}
+        capability["with_history"] = {
+            "field": "history",
+            "fields": [
+                "date",
+                "previous_stage",
+                "stage",
+                "phase",
+                "close",
+                "ma30w",
+                "slope_4w_pct",
+            ],
+        }
+        capability["batch"] = {
+            "when": "multiple symbols or --stage",
+            "fields": ["results", "errors"],
+            "metadata": ["by_symbol", "requested", "partial", "stage_filter"],
+        }
     if name == "patterns":
         from onefinance.indicators.events import EARNINGS
         from onefinance.indicators.scanner import CATEGORIES, DAILY_ONLY, PATTERN_NAMES
@@ -451,6 +481,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         }
     technical_fields = "symbol as_of bars_used params warnings "
     custom = {
+        "stage": technical_fields
+        + (
+            "weeks_used stage phase previous_stage stage_since weeks_in_stage "
+            "transition candidate_phase candidate_weeks weinstein minervini relative_strength"
+        ),
         "patterns": technical_fields + "patterns",
         "chart": (
             "requested_symbol symbol as_of close bars_used bars_displayed indicators "
@@ -510,6 +545,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "chart",
             "options-walls",
             "structure",
+            "stage",
             "ftd",
             "patterns",
             "vcp",

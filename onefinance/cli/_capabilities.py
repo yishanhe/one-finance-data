@@ -91,6 +91,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient watchlist import chips --etf SOXX",
     ],
     "scan": [
+        "ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2",
         "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
         "ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only",
@@ -279,6 +280,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             *capability["examples"],
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
+    if name == "scan":
+        capability["fundamentals"] = dict(
+            live_only=True,
+            field="results.SYMBOL.fundamentals",
+            filters=["--max-pe", "--min-roe-pct", "--min-net-margin-pct", "--max-debt-equity"],
+            metadata=["fundamental_errors", "unknown_fundamentals"],
+        )
     if name in {"scan", "ftd", "structure", "vcp", "stage", "patterns"}:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
     if name == "stage":

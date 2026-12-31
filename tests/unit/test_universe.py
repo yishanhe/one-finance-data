@@ -266,3 +266,43 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
         100 * (rows[-2].close / rows[-12].close - 1)
     )
     assert client.get_price_series.call_count == 1
+
+
+def test_live_ratio_screen_and_replay_guard() -> None:
+    import pytest
+
+    from onefinance.cache.manager import completed_sessions
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
+    from onefinance.core.models import FinancialRatios
+    from onefinance.core.series import daily_window
+
+    end = daily_window(None, 400)[1]
+    rows = [
+        b.model_copy(update={"date": d, "fetched_at": datetime.now(UTC)})
+        for b, d in zip(series(), completed_sessions(280), strict=True)
+    ]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series("SPY", rows, rows[0].date, end)
+    row = FinancialRatios(
+        symbol="SPY",
+        period="TTM",
+        source="test",
+        pe_ratio=-2,
+        net_margin=0.15,
+        debt_to_equity=1,
+        fetched_at=datetime.now(UTC),
+    )
+    client.get_ratios.return_value = [row]
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(client, ["SPY"], max_pe=30, replay=10)
+    client.get_price_series.assert_not_called()
+    payload = OneFinanceClient.get_scan(
+        client, ["SPY"], max_pe=30, min_net_margin_pct=15, min_roe_pct=5, max_debt_equity=1
+    )
+    item = payload["data"]["results"]["SPY"]
+    assert item["checks"] == dict(
+        pe_ratio=False, return_on_equity=None, net_margin=True, debt_to_equity=True
+    )
+    assert item["fundamentals"]["source"] == "test"
+    assert payload["metadata"]["unknown_fundamentals"] == {"SPY": ["return_on_equity"]}

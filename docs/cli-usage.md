@@ -574,3 +574,20 @@ The same-close assumption ignores execution delays, dividends and fees.
 Today's fixed universe and missing histories can bias results. Inspect
 errors and cohort unavailable lists. Current earnings filters and --diff
 cannot be combined with replay. get_scan uses replay and holding_days.
+
+## Combined technical and fundamental screens
+
+```bash
+ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2
+```
+
+Add --max-pe (positive P/E), --max-debt-equity (nonnegative multiple),
+--min-roe-pct or --min-net-margin-pct to live scans. Bounds are inclusive.
+ROE and margin inputs are percentages, returned ratios are fractions.
+The latest fiscal row from the annual ratios request supplies all checks.
+Some providers return TTM or snapshot fields. Inspect fundamentals for
+period, source, values, units and basis. Missing fields yield null checks
+and are listed in metadata.unknown_fundamentals even with --matched-only.
+Provider failures appear in metadata.fundamental_errors. No historic
+publication timestamps are assumed. --as-of, --diff and --replay reject
+these filters. Python, async and MCP get_scan accept snake_case names.

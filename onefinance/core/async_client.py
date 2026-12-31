@@ -879,6 +879,10 @@ class AsyncOneFinanceClient:
         min_interval_ms: int = 0,
         replay: int | None = None,
         holding_days: int | None = None,
+        max_pe: float | None = None,
+        min_roe_pct: float | None = None,
+        min_net_margin_pct: float | None = None,
+        max_debt_equity: float | None = None,
         diff: int | None = None,
         matched_only: bool = False,
         provider: str | None = None,
@@ -888,6 +892,7 @@ class AsyncOneFinanceClient:
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
+        Current ratio filters cannot be replayed.
         Replay uses nonoverlapping equal-weight close returns.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
         """
@@ -908,6 +913,10 @@ class AsyncOneFinanceClient:
             min_interval_ms=min_interval_ms,
             replay=replay,
             holding_days=holding_days,
+            max_pe=max_pe,
+            min_roe_pct=min_roe_pct,
+            min_net_margin_pct=min_net_margin_pct,
+            max_debt_equity=max_debt_equity,
             diff=diff,
             matched_only=matched_only,
             provider=provider,

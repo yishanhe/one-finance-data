@@ -38,11 +38,38 @@ def screen(
     min_interval_ms: int,
     replay: int | None,
     holding_days: int | None,
+    max_pe: float | None,
+    min_roe_pct: float | None,
+    min_net_margin_pct: float | None,
+    max_debt_equity: float | None,
     diff: int | None,
     matched_only: bool,
     provider: str | None,
     no_cache: bool,
 ) -> Row:
+    from onefinance.core.quality import ratio_metadata
+
+    limits = {
+        "pe_ratio": max_pe,
+        "return_on_equity": min_roe_pct,
+        "net_margin": min_net_margin_pct,
+        "debt_to_equity": max_debt_equity,
+    }
+    active = {k: v for k, v in limits.items() if v is not None}
+    if active and (as_of is not None or diff is not None or replay is not None):
+        raise InvalidArgumentError(
+            "Current financial ratios cannot be used with --as-of, --diff or --replay."
+        )
+    if (
+        any(not isfinite(v) for v in active.values())
+        or (max_pe is not None and max_pe <= 0)
+        or (max_debt_equity is not None and max_debt_equity < 0)
+    ):
+        raise InvalidArgumentError(
+            "Use finite thresholds, positive max PE and nonnegative max debt/equity."
+        )
+    fundamental_errors = {}
+    unknown: dict[str, list[str]] = {}
     names = read_symbols(symbols, None)
     benchmark = normalize_symbol(benchmark)
     selected = (
@@ -137,9 +164,9 @@ def screen(
                 )
                 evidence = detected["patterns"]
             hits = [k for k, v in evidence.items() if v["state"] not in _NON_MATCHES]
-            unknown = any(v["state"] == "insufficient_data" for v in evidence.values())
+            missing_pattern = any(v["state"] == "insufficient_data" for v in evidence.values())
             if selected:
-                checks["pattern"] = True if hits else None if unknown else False
+                checks["pattern"] = True if hits else None if missing_pattern else False
             pivots = [evidence[k]["pivot_price"] for k in hits if evidence[k].get("pivot_price")]
             pivot = min(pivots, key=lambda p: abs(change(bars[-1].close, p)), default=None)
             distance = change(bars[-1].close, pivot) if pivot else None
@@ -156,6 +183,38 @@ def screen(
                 except FinanceError as exc:
                     earnings = exc.to_dict()
                     checks["earnings"] = None
+            fundamentals: Row | None = None
+            if active:
+                ratios = []
+                try:
+                    ratios = client.get_ratios(
+                        name, period="annual", provider=provider, no_cache=no_cache
+                    )
+                except FinanceError as exc:
+                    fundamental_errors[name] = exc.to_dict()
+                if ratios:
+                    from datetime import date
+
+                    row = max(ratios, key=lambda r: r.fiscal_date or date.min)
+                    fundamentals = dict(
+                        source=row.source,
+                        period=row.period,
+                        fiscal_date=row.fiscal_date,
+                        fetched_at=row.fetched_at.isoformat(),
+                        values={k: getattr(row, k) for k in active},
+                        metadata=ratio_metadata([row]),
+                    )
+                for field, limit in active.items():
+                    value = fundamentals["values"][field] if fundamentals else None
+                    if value is None:
+                        checks[field] = None
+                        unknown.setdefault(name, []).append(field)
+                    elif field == "pe_ratio":
+                        checks[field] = 0 < value <= limit
+                    elif field == "debt_to_equity":
+                        checks[field] = 0 <= value <= limit
+                    else:
+                        checks[field] = value >= limit / 100
             matched = _all(list(checks.values()))
             if diff or replay or not matched_only or matched:
                 results[name] = dict(
@@ -172,6 +231,7 @@ def screen(
                     pivot_distance_pct=distance,
                     rvol=rvol,
                     earnings=earnings,
+                    **({"fundamentals": fundamentals} if active else {}),
                 )
         if sort == "symbol":
             results = dict(sorted(results.items()))
@@ -253,7 +313,12 @@ def screen(
         data=data,
         metadata=dict(
             requested=names,
-            partial=bool(errors),
+            partial=bool(errors or unknown),
+            **(
+                dict(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
+                if active
+                else {}
+            ),
             by_symbol={s: v.metadata for s, v in series.items()},
         ),
     )

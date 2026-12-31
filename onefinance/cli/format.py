@@ -146,7 +146,7 @@ def print_table(data: list[dict[str, Any]], command: str) -> None:
     table = Table(show_header=True, header_style="bold cyan")
     columns = list(data[0].keys())
     for col in columns:
-        table.add_column(col)
+        table.add_column(col, overflow="fold" if command == "patterns list" else "ellipsis")
     for row in data:
         table.add_row(*[str(row.get(col, "")) for col in columns])
     console.print(table)

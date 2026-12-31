@@ -1668,6 +1668,21 @@ gap_filled_on is the first touch of the prior close, including the opening
 session. Flat or unfilled gaps give null. anchored_vwap uses daily typical
 price weighted by volume starting on the reaction session.
 
+## Discover patterns offline
+
+```bash
+ofclient patterns list --format table
+ofclient patterns list --category base --timeframe weekly
+ofclient patterns describe vcp
+```
+
+Use lowercase `list` and `describe` for local discovery. Uppercase `LIST` and
+`DESCRIBE` remain tickers. No provider or API key is needed. The list returns
+`data.count` and `data.patterns` with names, categories, supported timeframes,
+required flags and `scan_supported`. Use `--timeframe both` for confluence.
+Describe adds a rule overview, example and JSON result path. VCP also shows
+the default thresholds and interpretation of each state.
+
 ## Choosing a command
 
 | Goal | Example | Where to look in JSON |

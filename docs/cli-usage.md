@@ -443,6 +443,21 @@ AsyncOneFinanceClient accepts the same calls with await. Read-only MCP tools
 use the same names and keyword arguments. Look up python_method and mcp_tool
 in the capabilities entries for structure, ftd, vcp, patterns and stage.
 
+## Discover patterns offline
+
+```bash
+ofclient patterns list --format table
+ofclient patterns list --category base --timeframe weekly
+ofclient patterns describe vcp
+```
+
+Use lowercase `list` and `describe` for local discovery. Uppercase `LIST` and
+`DESCRIBE` remain tickers. No provider or API key is needed. The list returns
+`data.count` and `data.patterns` with names, categories, supported timeframes,
+required flags and `scan_supported`. Use `--timeframe both` for confluence.
+Describe adds a rule overview, example and JSON result path. VCP also shows
+the default thresholds and interpretation of each state.
+
 ## Choosing a command
 
 | Goal | Example | Where to look in JSON |

@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Never
 
 import typer
-from typer._click.core import Context
+from typer._click.core import Context, ParameterSource
 from typer._click.exceptions import UsageError
 from typer.core import TyperGroup
 
@@ -176,6 +176,7 @@ app = typer.Typer(
       Use profile for estimated volume by price, POC, VAH and VAL.
       Use frames to compare trends, breakouts and VCP across days, weeks and months.
       Use rotation for sector ETF strength and changes in leadership.
+      Discover detectors offline with patterns list and patterns describe vcp.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
       Python and MCP expose get_structure, get_ftd, get_vcp, get_stage, get_patterns and get_scan.
       Use structure for price and volume metrics, ftd for index events,
@@ -2164,6 +2165,7 @@ def stage(
 
 @app.command()
 def patterns(
+    ctx: typer.Context,
     watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
     symbols: list[str] | None = typer.Argument(None, help="One or more US tickers, e.g. NVDA AMD."),
     lifecycle: bool = typer.Option(
@@ -2249,7 +2251,10 @@ def patterns(
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fmt: str = output_option(),
 ) -> None:
-    """Scan one or more symbols. Read data.patterns[NAME] for one ticker or
+    """Discover detectors offline with patterns list, patterns list --category base
+    or patterns describe vcp. Uppercase LIST and DESCRIBE are ticker symbols.
+
+    Scan one or more symbols. Read data.patterns[NAME] for one ticker or
     data.results[SYMBOL].patterns[NAME] and data.errors for a batch.
 
     Use --timeframe both or --category confluence for daily and completed
@@ -2284,6 +2289,34 @@ def patterns(
 
     Example: ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
     """
+    if symbols and symbols[0] in ("list", "describe"):
+        from onefinance.cli.catalog import catalog
+
+        provided = {
+            key
+            for key in ctx.params
+            if ctx.get_parameter_source(key) == ParameterSource.COMMANDLINE
+        }
+        if provided - {"symbols", "category", "timeframe", "fmt"}:
+            raise InvalidArgumentError(
+                "Catalog accepts only --format and list filters --category and --timeframe."
+            )
+        listing = catalog(symbols, category, timeframe if "timeframe" in provided else None)
+        if fmt != "json" and symbols[0] == "list":
+            table_rows = [
+                dict(
+                    name=row["name"],
+                    category=",".join(row["categories"]),
+                    frames=",".join(row["timeframes"]),
+                    requires=",".join(row["requires"]),
+                    scan=row["scan_supported"],
+                )
+                for row in listing["patterns"]
+            ]
+            _emit(make_envelope("patterns list", table_rows, dict(offline=True)), fmt)
+            return
+        _emit(make_envelope("patterns " + symbols[0], listing, dict(offline=True)), fmt)
+        return
     client = _make_client(config)
     shared: dict[str, Any] = {}
     results: dict[str, Any] = {}

@@ -119,6 +119,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "structure": ["ofclient structure AAPL --benchmark SPY --as-of 2026-09-11"],
     "ftd": ["ofclient ftd", "ofclient ftd SPY --first-day 4 --last-day 10"],
     "patterns": [
+        "ofclient patterns list --category base",
+        "ofclient patterns describe vcp",
         "ofclient patterns NVDA --patterns vcp",
         "ofclient patterns AAPL --include earnings-gap --earnings-session 2026-11-02 "
         "--as-of 2026-11-10",
@@ -405,6 +407,28 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             data_shape="dict",
             fields=["results", "errors"],
             metadata=["requested", "by_symbol", "partial"],
+        )
+        capability["catalog"] = dict(
+            offline=True,
+            commands={
+                "patterns list": dict(
+                    fields=["count", "patterns"], filters=["--category", "--timeframe"]
+                ),
+                "patterns describe": dict(
+                    fields=[
+                        "name",
+                        "description",
+                        "categories",
+                        "timeframes",
+                        "requires",
+                        "scan_supported",
+                        "example",
+                        "result_path",
+                        "defaults",
+                        "states",
+                    ]
+                ),
+            },
         )
         capability["patterns"] = {
             "earnings_context": dict(

@@ -27,3 +27,28 @@ def test_detector_alias(cmd: str, primary: str, alias: str) -> None:
         result = runner.invoke(app, [cmd, "SPY", primary, "nr7", alias, "vcp,flat-base"])
         assert json.loads(result.stdout)["status"] == "success"
         assert (scan if cmd == "scan" else analyze).call_args.kwargs[primary[2:]] == "vcp,flat-base"
+
+
+def test_offline_catalog() -> None:
+    from onefinance.cli.catalog import RULES, catalog
+    from onefinance.indicators.scanner import CATEGORIES, PATTERN_NAMES
+
+    assert set(RULES) == set().union(*CATEGORIES.values())
+    with patch("onefinance.cli.app._make_client") as factory:
+        listing = json.loads(runner.invoke(app, ["patterns", "list"]).stdout)["data"]
+        assert listing["count"] == len(RULES)
+        for row in listing["patterns"]:
+            name = row["name"]
+            assert row["scan_supported"] == (name in PATTERN_NAMES and name != "inside-week")
+            assert catalog(["describe", name], None, None)["description"]
+        base = json.loads(
+            runner.invoke(
+                app, ["patterns", "list", "--category", "base", "--timeframe", "weekly"]
+            ).stdout
+        )
+        assert base["data"]["count"] == len(CATEGORIES["base"])
+        vcp = json.loads(runner.invoke(app, ["patterns", "describe", "VCP"]).stdout)
+        assert vcp["data"]["defaults"]["min_contractions"] == 2
+        for args in [["describe"], ["describe", "bad"], ["list", "SPY"], ["list", "--within", "5"]]:
+            assert runner.invoke(app, ["patterns", *args]).exit_code == 1
+        factory.assert_not_called()

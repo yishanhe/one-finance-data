@@ -78,6 +78,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "options-walls": ["ofclient options-walls NVDA --expirations 6"],
     "stage": [
         "ofclient stage NVDA --history",
+        "ofclient stage NVDA AMD --maturity early",
         "ofclient stage NVDA AMD --stage 2",
         "ofclient stage AAPL --as-of 2026-04-02",
     ],
@@ -138,6 +139,7 @@ _EXAMPLES: dict[str, list[str]] = {
 }
 
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
+    ("stage", "--maturity"): {"type": "enum", "allowed": ["early", "middle", "late"]},
     ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly", "both"]},
     ("patterns", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
     ("vcp", "--pivot-basis"): {"type": "enum", "allowed": ["last", "range"]},
@@ -222,6 +224,11 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         for argument in capability["arguments"]:
             if argument["name"] == "--stage":
                 argument.update(allowed=list(PHASES))
+        capability["stage_2"] = {
+            "fields": ["base_count", "bases", "stage_2_maturity"],
+            "base_fields": ["number", "date", "close", "setups", "volume_to_prior_20"],
+            "maturity": {"early": "1–2", "middle": "3–4", "late": "5+"},
+        }
         capability["stages"] = {str(k): v for k, v in PHASES.items()}
         capability["with_history"] = {
             "field": "history",
@@ -236,12 +243,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             ],
         }
         capability["batch"] = {
-            "when": "multiple symbols or --stage",
+            "when": "multiple symbols, --stage or --maturity",
             "fields": ["results", "errors"],
-            "metadata": ["by_symbol", "requested", "partial", "stage_filter"],
+            "metadata": ["by_symbol", "requested", "partial", "stage_filter", "maturity_filter"],
         }
     if name == "patterns":
         from onefinance.indicators.events import EARNINGS
+        from onefinance.indicators.replay import EVENT_PATTERNS
         from onefinance.indicators.scanner import CATEGORIES, DAILY_ONLY, PATTERN_NAMES
 
         for argument in capability["arguments"]:
@@ -255,6 +263,12 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             metadata=["requested", "by_symbol", "partial"],
         )
         capability["patterns"] = {
+            "events": {
+                "requires": "--within >= 2",
+                "detectors": list(EVENT_PATTERNS),
+                "field": "event_dates",
+                "stats_fields": ["event_count", "event_horizons"],
+            },
             "both": {"default": list(CATEGORIES["confluence"]), "within_unit": "daily sessions"},
             "lifecycle": {"requires": "--within >= 2", "fields": ["date", "state"]},
             "stats": {
@@ -483,7 +497,8 @@ def _output_contract(name: str) -> dict[str, Any]:
     custom = {
         "stage": technical_fields
         + (
-            "weeks_used stage phase previous_stage stage_since weeks_in_stage "
+            "weeks_used stage base_count bases stage_2_maturity phase previous_stage "
+            "stage_since weeks_in_stage "
             "transition candidate_phase candidate_weeks weinstein minervini relative_strength"
         ),
         "patterns": technical_fields + "patterns",

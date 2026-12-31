@@ -33,7 +33,7 @@ These are computed locally from free data, so they work with no API key:
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
-| `stage` | Weekly four-stage estimates, transition history and daily trend checks. CLI only. |
+| `stage` | Weekly four-stage estimates, Stage 2 base counts, transition history and daily trend checks. CLI only. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
 
@@ -526,6 +526,7 @@ runs use the provider's current revision of the price history.
 ofclient stage NVDA --history
 ofclient stage AAPL --as-of 2026-04-02
 ofclient stage NVDA AMD AAPL SPY --stage 2
+ofclient stage NVDA AMD AAPL SPY --maturity middle
 ofclient stage AAPL MSFT --benchmark QQQ --stage 0
 ```
 
@@ -571,7 +572,31 @@ window and subsequent provider corrections can affect historical comparisons.
   Missing benchmark data leaves the stage intact with a warning.
   `minervini.rs_rating` is null because no market-wide ranking is computed.
 
-Multiple symbols or any `--stage` filter return `data.results` and
+#### Stage 2 base count
+
+During the current confirmed Stage 2, `base_count` counts independent daily
+consolidations that broke out on or after `stage_since`. Each entry in
+`bases` has a sequence number, breakout date, close, volume relative to
+the preceding 20 sessions and a list of `setups` with pattern, start date
+and pivot. A single breakout can satisfy several patterns.
+
+- The daily close must cross above the pivot of a flat base, bull flag,
+  high tight flag, double bottom, cup with handle or VCP. Swing width is
+  three. VCP uses at least two contractions, a final depth of at most 10%
+  and the final leg high as pivot.
+- Each scan uses up to 400 calendar days. The first setup can begin before
+  stage confirmation. The scanner checks up to 400 calendar days of earlier
+  breakouts to exclude follow-on highs. Each breakout resets the search
+  to the next session. Same-day matches count once. A later failure does
+  not remove a historically observed breakout.
+- `stage_2_maturity` is `early` for 1–2 bases, `middle` for 3–4 and `late`
+  for 5 or more. Zero observed bases leaves maturity null. Outside Stage 2
+  both fields are null and `bases` is empty. These labels describe observed
+  counts, which can be incomplete near the start of available history.
+- `--maturity early|middle|late` implies `--stage 2`. Combining it with a
+  different stage returns `INVALID_ARGUMENT`.
+
+Multiple symbols or any `--stage` or `--maturity` filter return `data.results` and
 `data.errors` by symbol. Filter on 1–4 or use 0 for transitional.
 Filtering uses the retained stage during a pending change. A successful
 scan with no matches returns empty results. `metadata.by_symbol` retains
@@ -700,6 +725,7 @@ identifies the last complete week. Replay counts daily sessions. States are
 ```bash
 ofclient patterns AMD NVDA AAPL --category growth --matched-only
 ofclient patterns NVDA --include breakout --within 60 --lifecycle
+ofclient patterns AAPL --include breakout,vcp --within 252 --stats
 ofclient patterns AAPL --include spring,upthrust --stats --within 756
 ```
 
@@ -727,6 +753,24 @@ Use `--within` of at least 2 with either option below.
   Incomplete paths are excluded and empty metrics are null. Paths can overlap.
   These descriptive statistics omit dividends, costs and trading rules.
   Source revisions can affect replays.
+
+#### Dated events versus consecutive matches
+
+For detectors listed in `patterns.events.detectors` in `ofclient capabilities`,
+a window of at least two bars adds `event_dates`. A date counts only if the
+detector reported the trigger on that very bar. A breakout already active
+at the start of a replay contributes no new event until a fresh trigger.
+A retest or failure does not repeat the original breakout. Dedicated
+`first-pullback`, `breakdown-retest` and `late-stage-failure` scans count
+their own retest or failure dates.
+
+With `--stats`, `event_count` and `event_horizons` under `stats` use these
+trigger closes. The existing `runs` and `horizons` still use consecutive
+matches. For example, a breakout, failure and fresh breakout on adjacent
+bars produce one run and two breakout events. Counts are per detector.
+A rolling range can generate multiple trigger dates. Use `stage` for
+non-overlapping Stage 2 bases across detectors. Detectors without a dated
+trigger omit the event fields.
 
 #### Python and MCP pattern scans
 

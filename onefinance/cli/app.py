@@ -138,7 +138,8 @@ app = typer.Typer(
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
-      Use stage NVDA --history for weekly stages and daily trend checks.
+      Use stage NVDA --history for weekly stages, Stage 2 bases and daily trend checks.
+      Use patterns NVDA --include breakout --within 60 --stats for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
       Try patterns NVDA AMD --include breakout --stats --lifecycle --within 252.
@@ -1662,6 +1663,9 @@ def vcp(
 @app.command()
 def stage(
     symbols: list[str] = typer.Argument(..., help="One or more US symbols, e.g. NVDA AMD."),
+    maturity: str | None = typer.Option(
+        None, help="Stage 2 filter by observed base count. early 1–2, middle 3–4, late 5+."
+    ),
     stage_filter: int | None = typer.Option(
         None,
         "--stage",
@@ -1690,7 +1694,10 @@ def stage(
     and transition for pending changes. The scan needs 35 complete weeks.
 
     Try ofclient stage NVDA --history or ofclient stage NVDA AMD --stage 2.
-    Multiple symbols or --stage return data.results and data.errors.
+    Inspect base_count, bases and stage_2_maturity for non-overlapping daily
+    base breakouts during the current Stage 2. With no observed base, maturity
+    is null. Multiple symbols, --stage or --maturity return batch results.
+    Example: ofclient stage NVDA AMD --maturity early
     """
     from onefinance.indicators.stage import scan_stages
 
@@ -1701,6 +1708,7 @@ def stage(
         benchmark=benchmark,
         history=history,
         stage=stage_filter,
+        maturity=maturity,
         provider=provider,
         no_cache=no_cache,
     )
@@ -1780,6 +1788,8 @@ def patterns(
     Use --timeframe both or --category confluence for daily and completed
     weekly evidence. Try patterns AAPL NVDA --category confluence --within 5.
     With --stats each consecutive run counts once at its first observed close.
+    Dated detectors also report event_dates for --within > 1. Inspect
+    stats.event_count and stats.event_horizons for returns from trigger closes.
 
     Swing confirmation uses --pivot-width bars on each side. VCP, relative
     strength and PEAD use --benchmark. Use --category earnings with

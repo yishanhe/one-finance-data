@@ -1225,3 +1225,85 @@ def test_stage_manifest_and_usage() -> None:
     assert "stage NVDA" in runner.invoke(app, ["--help"], terminal_width=200).stdout
     assert "candidate_phase" in runner.invoke(app, ["stage", "--help"], terminal_width=200).stdout
     assert {"stage", "transition", "minervini", "weinstein"} <= set(command["fields"])
+
+
+def test_breakout_replay_distinguishes_events_and_runs() -> None:
+    from onefinance.cache.manager import _is_trading_day
+
+    dates = [date(2024, 1, 2) + timedelta(days=i) for i in range(50)]
+    days = [d for d in dates if _is_trading_day(d)][:24]
+    rows = [
+        b.model_copy(update={"date": day})
+        for b, day in zip(bars([100] * 20 + [102, 99, 104, 106]), days, strict=True)
+    ]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series("SPY", rows, days[0], days[-1])
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        args = [
+            "patterns",
+            "SPY",
+            "--include",
+            "breakout",
+            "--as-of",
+            str(days[-1]),
+            "--stats",
+            "--lifecycle",
+        ]
+        result = CliRunner().invoke(app, [*args, "--within", "4"])
+        hit = json.loads(result.stdout)["data"]["patterns"]["breakout"]
+        assert hit["event_dates"] == [str(days[20]), str(days[22])]
+        assert [e["state"] for e in hit["lifecycle"]] == [
+            "broken_out",
+            "failed_breakout",
+            "broken_out",
+        ]
+        stats = hit["stats"]
+        assert stats["runs"] == 1 and stats["event_count"] == 2
+        assert stats["horizons"]["1"]["samples"] == 1
+        assert stats["event_horizons"]["1"]["samples"] == 2
+        assert stats["event_horizons"]["1"]["mean_return_pct"] == pytest.approx(
+            50 * (-3 / 102 + 2 / 104)
+        )
+        assert stats["event_horizons"]["5"]["samples"] == 0
+        partial = json.loads(CliRunner().invoke(app, [*args, "--within", "3"]).stdout)
+        assert partial["data"]["patterns"]["breakout"]["event_dates"] == [str(days[22])]
+
+
+def test_stage_base_count_resets_and_does_not_count_follow_on_highs() -> None:
+    from onefinance.indicators.stage_bases import stage_bases
+
+    prices: list[float] = []
+    for i in range(5):
+        price = 100 + 10 * i
+        prices.extend([price] * 25 + [price + 3, price + 4, price + 5])
+    rows = bars(prices)
+    assert stage_bases(rows, None)["base_count"] is None
+    for count, maturity in enumerate([None, "early", "early", "middle", "middle", "late"]):
+        result = stage_bases(rows[: 28 * count], rows[0].date)
+        assert result["base_count"] == count
+        assert result["stage_2_maturity"] == maturity
+        assert [b["date"] for b in result["bases"]] == [
+            rows[28 * i + 25].date for i in range(count)
+        ]
+    reset = stage_bases(rows, rows[-3].date)
+    assert reset["base_count"] == 1
+    assert reset["bases"][0]["setups"][0]["pattern"] == "flat-base"
+    assert stage_bases(rows, rows[-2].date)["base_count"] == 0
+
+
+def test_same_day_flag_and_flat_base_count_once() -> None:
+    from onefinance.indicators.stage_bases import stage_bases
+
+    rows = bars([70, 100] + [99] * 24 + [105])
+    result = stage_bases(rows, rows[-1].date)
+    assert result["base_count"] == 1
+    assert {s["pattern"] for s in result["bases"][0]["setups"]} == {"flat-base", "bull-flag"}
+
+
+def test_maturity_filter_validation() -> None:
+    client = Mock()
+    with patch("onefinance.cli.app._make_client", return_value=client):
+        for flags in [["--maturity", "invalid"], ["--stage", "3", "--maturity", "early"]]:
+            res = CliRunner().invoke(app, ["stage", "SPY", *flags])
+            assert json.loads(res.stdout)["error"]["code"] == "INVALID_ARGUMENT"
+        client.get_price_series.assert_not_called()

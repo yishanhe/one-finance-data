@@ -16,6 +16,7 @@ from onefinance.core.models import PriceBar
 from onefinance.core.series import PriceSeries
 from onefinance.indicators.patterns import trend_checks
 from onefinance.indicators.scanner import _validated
+from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, relative_strength, trend, volume_ratio
 from onefinance.indicators.swings import scan_swings
 from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
@@ -104,9 +105,14 @@ def scan_stages(
     benchmark: str,
     history: bool,
     stage: int | None,
+    maturity: str | None = None,
     provider: str | None,
     no_cache: bool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    if maturity is not None:
+        if maturity not in ("early", "middle", "late") or stage not in (None, 2):
+            raise InvalidArgumentError("Use --maturity early, middle or late with Stage 2.")
+        stage = 2
     if stage is not None and stage not in PHASES:
         raise InvalidArgumentError("Choose --stage 1 to 4, or 0 for transitional.")
     try:
@@ -146,6 +152,7 @@ def scan_stages(
             daily = series.bars
             weeks = weekly_bars(daily, WEEK_COUNT)
             data = weekly_stage(weeks, history)
+            data.update(stage_bases(daily, data["stage_since"] if data["stage"] == 2 else None))
         except FinanceError as exc:
             if not batch:
                 raise
@@ -204,10 +211,16 @@ def scan_stages(
         if not batch:
             return data, meta
         by_symbol[symbol] = meta
-        if stage is None or (data["stage"] or 0) == stage:
+        if (stage is None or (data["stage"] or 0) == stage) and (
+            maturity is None or data["stage_2_maturity"] == maturity
+        ):
             results[symbol] = data
     if not by_symbol and first_error:
         raise first_error
     return dict(results=results, errors=errors), dict(
-        requested=requested, by_symbol=by_symbol, partial=bool(errors), stage_filter=stage
+        requested=requested,
+        by_symbol=by_symbol,
+        partial=bool(errors),
+        stage_filter=stage,
+        maturity_filter=maturity,
     )

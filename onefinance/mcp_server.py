@@ -227,6 +227,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """Scan a ticker for price patterns. Use comma-separated include or category.
         Choose daily, weekly or both (confluence). Use ISO dates. Set within to
         2–60 for lifecycle or 2–1260 with stats. matched_only limits output.
+        With within > 1, dated detectors return event_dates. Stats includes
+        event_count and event_horizons separately from consecutive runs.
         Example categories include base, growth, reversal, levels and relative.
         """
         from pydantic_core import to_jsonable_python

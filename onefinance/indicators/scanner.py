@@ -42,7 +42,7 @@ from onefinance.indicators.growth import GROWTH, scan_growth
 from onefinance.indicators.levels import HORIZONTAL, LEVELS, scan_levels
 from onefinance.indicators.momentum import MOMENTUM, REVERSALS, scan_momentum
 from onefinance.indicators.patterns import ftd, vcp
-from onefinance.indicators.replay import outcomes
+from onefinance.indicators.replay import EVENT_PATTERNS, event_outcomes, outcomes, trigger_date
 from onefinance.indicators.structure import relative_strength, structure
 from onefinance.indicators.swings import CHANNELS, SWING_PATTERNS, TRIPLES, scan_swings
 from onefinance.indicators.weekly import WEEK_COUNT, week_end, weekly_bars
@@ -469,6 +469,9 @@ def analyze(
             meta["window_start"] = sessions[0]
             matches: dict[str, dict[str, Any]] = {}
             dates: dict[str, list[date]] = {name: [] for name in selected}
+            events: dict[str, list[date]] = {
+                name: [] for name in selected if name in EVENT_PATTERNS
+            }
             unavailable: dict[str, list[date]] = {}
             changes: dict[str, list[dict[str, Any]]] = {name: [] for name in selected}
             if lifecycle:
@@ -496,6 +499,8 @@ def analyze(
                     elif evidence["state"] not in _NON_MATCHES:
                         matches[name] = evidence
                         dates[name].append(day)
+                        if name in events and trigger_date(name, evidence) == day:
+                            events[name].append(day)
             for name in selected:
                 current = detections[name]["state"]
                 detections[name] = dict(
@@ -504,6 +509,8 @@ def analyze(
                     matched_on=dates[name][-1] if dates[name] else None,
                     match_dates=dates[name],
                 )
+                if name in events:
+                    detections[name]["event_dates"] = events[name]
                 if lifecycle:
                     detections[name]["lifecycle"] = changes[name]
                 if stats:
@@ -513,6 +520,8 @@ def analyze(
                         evaluated_bars=evaluated,
                         match_rate_pct=100 * len(dates[name]) / evaluated if evaluated else None,
                     )
+                    if name in events:
+                        detections[name]["stats"].update(event_outcomes(bars, events[name]))
             meta["unavailable_sessions"] = unavailable
         if command == "vcp":
             result = detections["vcp"]

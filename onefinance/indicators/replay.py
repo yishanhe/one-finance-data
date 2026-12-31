@@ -5,7 +5,53 @@ from statistics import fmean
 from typing import Any
 
 from onefinance.core.models import PriceBar
+from onefinance.indicators.bases import BASE_RULES
 from onefinance.indicators.structure import change
+
+# Detectors whose evidence persists after a dated trigger. Only take the
+# trigger when it is visible on its own bar, never retroactively.
+BREAKS = ("breakout", "vcp", "cup-with-handle", "double-bottom", "double-top")
+CROSSES = (
+    *BASE_RULES,
+    "trendline-breakout",
+    "triangle",
+    "rising-wedge",
+    "falling-wedge",
+    "head-and-shoulders",
+    "price-channel",
+    "channel-breakout",
+    "rectangle",
+    "triple-top",
+    "triple-bottom",
+)
+EVENT_PATTERNS = (
+    *BREAKS,
+    *CROSSES,
+    "breakdown",
+    "breakdown-retest",
+    "first-pullback",
+    "late-stage-failure",
+    "buyable-gap-up",
+    "weekly-base-daily-breakout",
+)
+
+
+def trigger_date(name: str, evidence: dict[str, Any]) -> date | None:
+    if name in BREAKS:
+        event = evidence.get("breakout") or {}
+    elif name in CROSSES:
+        event = evidence.get("event") or {}
+    elif name == "first-pullback":
+        event = evidence.get("retest") or {}
+    elif name == "late-stage-failure":
+        event = evidence.get("failure") or {}
+    elif name == "breakdown":
+        return evidence.get("breakdown_date")
+    elif name == "breakdown-retest":
+        return evidence.get("retest_date")
+    else:
+        event = evidence
+    return event.get("date")
 
 
 def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
@@ -13,6 +59,16 @@ def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
     indices = {b.date: i for i, b in enumerate(bars)}
     hits = {indices[d] for d in dates}
     starts = sorted(i for i in hits if i - 1 not in hits)
+    return dict(matching_bars=len(hits), runs=len(starts), horizons=_horizons(bars, starts))
+
+
+def event_outcomes(bars: list[PriceBar], events: list[date]) -> dict[str, Any]:
+    dates = set(events)
+    starts = [i for i, b in enumerate(bars) if b.date in dates]
+    return dict(event_count=len(starts), event_horizons=_horizons(bars, starts))
+
+
+def _horizons(bars: list[PriceBar], starts: list[int]) -> dict[str, Any]:
     horizons = {}
     for n in (1, 5, 10, 20):
         valid = [i for i in starts if i + n < len(bars)]
@@ -31,4 +87,4 @@ def outcomes(bars: list[PriceBar], dates: list[date]) -> dict[str, Any]:
             positive_rate_pct=100 * sum(r > 0 for r in returns) / len(valid) if valid else None,
             worst_drawdown_pct=min(drawdowns, default=None),
         )
-    return dict(matching_bars=len(hits), runs=len(starts), horizons=horizons)
+    return horizons

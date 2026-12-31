@@ -69,7 +69,7 @@ def _evaluate(
             and base["state"] == "consolidating"
             and daily[-2].close <= pivot < last.close
         )
-        evidence.update(base=base, close=last.close, previous_close=daily[-2].close)
+        evidence.update(date=last.date, base=base, close=last.close, previous_close=daily[-2].close)
     elif name == "multi-timeframe-compression":
         for key, rows in (("daily", daily), ("weekly", weeks)):
             ranges = [b.high - b.low for b in rows[-20:]]

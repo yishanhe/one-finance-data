@@ -276,6 +276,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         lifecycle: bool = False,
         stats: bool = False,
         by_stage: bool = False,
+        target_pct: float | None = None,
         stage: int | None = None,
         as_of: str | None = None,
         benchmark: str = "SPY",
@@ -296,6 +297,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         With within > 1, dated detectors return event_dates. Stats includes
         event_count and event_horizons separately from consecutive runs.
         Use require_all or min_matches for simultaneous hits on one bar.
+        target_pct sets an upside threshold for excursion statistics (default 5%).
         Stage filters the cutoff week. Stats includes paired benchmark returns.
         Set by_stage=true to group outcomes by the weekly stage at the signal close.
         Example categories include base, growth, reversal, levels and relative.
@@ -314,6 +316,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 lifecycle=lifecycle,
                 stats=stats,
                 by_stage=by_stage,
+                target_pct=target_pct,
                 stage=stage,
                 as_of=as_of,
                 benchmark=benchmark,

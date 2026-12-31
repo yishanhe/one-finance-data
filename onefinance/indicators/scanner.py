@@ -140,6 +140,7 @@ def analyze(
     lifecycle: bool = False,
     stats: bool = False,
     by_stage: bool = False,
+    target_pct: float | None = None,
     stage: int | None = None,
     series_cache: dict[str, PriceSeries] | None = None,
     timeframe: str = "daily",
@@ -164,9 +165,15 @@ def analyze(
         raise InvalidArgumentError("Use --timeframe both with the confluence category.")
     if stage is not None and stage not in PHASES:
         raise InvalidArgumentError("Use --stage 1 to 4, or 0 for transitional.")
-    stats = stats or by_stage
+    stats = stats or by_stage or target_pct is not None
+    if target_pct is None:
+        target_pct = 5
+    if not isfinite(target_pct) or target_pct <= 0:
+        raise InvalidArgumentError("Use a positive finite --target-pct.")
     if (stats or lifecycle) and within < 2:
-        raise InvalidArgumentError("Use --within 2 or more for --stats, --by-stage or --lifecycle.")
+        raise InvalidArgumentError(
+            "Use --within 2 or more for --stats, --by-stage, --target-pct or --lifecycle."
+        )
     if not 1 <= within <= (1260 if stats else 60):
         raise InvalidArgumentError(
             "--within must be between 1 and 60 bars, or 2–1260 with --stats."
@@ -544,7 +551,7 @@ def analyze(
                 params["lifecycle"] = True
             prices = {b.date: b.close for b in comparison} if stats else {}
             if stats:
-                params.update(stats=True, benchmark=benchmark)
+                params.update(stats=True, benchmark=benchmark, target_pct=target_pct)
                 if prices and any(day not in prices for day in sessions):
                     warnings.append("Benchmark history covers only part of the replay window.")
             timeline: dict[date, str] = {}
@@ -553,6 +560,7 @@ def analyze(
                 timeline = stage_timeline(series.bars, sessions)
                 if "unknown" in timeline.values():
                     warnings.append("Some dates lack 35 complete weeks of stage history.")
+            pivots: dict[date, float] = {}
             for day in sessions:
                 # Keep the same history as a standalone --as-of scan.
                 since = day - (
@@ -577,6 +585,8 @@ def analyze(
                         dates[name].append(day)
                         if name in events and trigger_date(name, evidence) == day:
                             events[name].append(day)
+                            if name == "breakout":
+                                pivots[day] = evidence["pivot_price"]
             for name in selected:
                 current = detections[name]["state"]
                 detections[name] = dict(
@@ -592,13 +602,21 @@ def analyze(
                 if stats:
                     evaluated = within - len(unavailable.get(name, []))
                     detections[name]["stats"] = dict(
-                        **outcomes(bars, dates[name], prices),
+                        **outcomes(bars, dates[name], prices, target_pct),
                         benchmark=benchmark,
                         evaluated_bars=evaluated,
                         match_rate_pct=100 * len(dates[name]) / evaluated if evaluated else None,
                     )
                     if name in events:
-                        detections[name]["stats"].update(event_outcomes(bars, events[name], prices))
+                        detections[name]["stats"].update(
+                            event_outcomes(
+                                bars,
+                                events[name],
+                                prices,
+                                target_pct,
+                                pivots if name == "breakout" else None,
+                            )
+                        )
                     if by_stage:
                         detections[name]["stats"]["by_stage"] = stage_outcomes(
                             bars,
@@ -607,6 +625,8 @@ def analyze(
                             unavailable.get(name, []),
                             events.get(name),
                             prices,
+                            target_pct,
+                            pivots if name == "breakout" else None,
                         )
                         if name in events:
                             detections[name]["event_stages"] = {
@@ -637,7 +657,7 @@ def analyze(
                     evidence=joint,
                 )
                 if stats:
-                    combo["stats"] = outcomes(bars, joint_dates, prices)
+                    combo["stats"] = outcomes(bars, joint_dates, prices, target_pct)
                 result["combination"] = combo
                 if not joint_dates:
                     result["patterns"] = {}

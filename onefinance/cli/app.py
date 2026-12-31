@@ -145,7 +145,7 @@ app = typer.Typer(
       Use stage NVDA --stats for returns after stage changes versus SPY.
       Try stage NVDA AMD --to-stage 2 --within 8 --vcp for recent transitions.
       Use patterns NVDA --include breakout for volume, extension and retest quality.
-      Use patterns NVDA --include breakout --within 60 --stats for dated events.
+      Try patterns NVDA --include breakout --within 60 --target-pct 5 for dated events.
       Try patterns NVDA --within 5 --matched-only for recent matches.
       Use --timeframe weekly for complete weeks or both for confluence.
       Try patterns NVDA AMD --stage 2 --include vcp --matched-only.
@@ -1846,6 +1846,9 @@ def patterns(
     stage_filter: int | None = typer.Option(
         None, "--stage", help="Filter the last complete week by stage (1–4, 0 transitional)."
     ),
+    target_pct: float | None = typer.Option(
+        None, help="Positive upside threshold in percent (default 5). Implies --stats."
+    ),
     by_stage: bool = typer.Option(
         False,
         "--by-stage",
@@ -1928,6 +1931,7 @@ def patterns(
     With --stats each consecutive run counts once at its first observed close.
     Dated detectors also report event_dates for --within > 1. Inspect
     stats.event_count and stats.event_horizons for returns from trigger closes.
+    --stats includes MFE, MAE, time to peak and upside hit rates.
     --stage filters symbols at the cutoff. --stats includes paired benchmark
     returns under each horizon's relative field. The default benchmark is SPY.
     Use --by-stage with --within 2–1260 for stats.by_stage. Stage 0 means
@@ -1984,6 +1988,7 @@ def patterns(
                 series_cache=shared,
                 stats=stats,
                 by_stage=by_stage,
+                target_pct=target_pct,
                 stage=stage_filter,
                 lifecycle=lifecycle,
                 within=within,

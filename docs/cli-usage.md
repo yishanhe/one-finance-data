@@ -377,3 +377,19 @@ retest, its depth and volume relative to the trigger. A close below the pivot
 ends measurement at failure. All elapsed times count bars after the trigger.
 An active run expires after 20 subsequent bars. Unobserved events, zero-range
 close positions and unavailable volume comparisons are null.
+
+## Pattern path statistics
+
+```bash
+ofclient patterns AAPL --include breakout --within 252 --target-pct 8 --by-stage
+```
+
+--target-pct implies --stats and requires 2–1260 bars. The default target
+with --stats is +5%. For complete paths, each horizon adds median_return_pct,
+mean_mfe_pct (best high), mean_mae_pct (worst low), median_bars_to_peak
+(first highest high) and target_hit_rate_pct. Measure from the signal close,
+including zero as the starting excursion and excluding the signal bar's
+earlier range. These are upside measurements even for bearish detectors.
+For breakout event_horizons only, failure_rate_pct counts paths with any
+subsequent close below the original pivot among failure_samples. A path
+can both fail and reach its target. No execution or stop order is simulated.

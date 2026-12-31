@@ -1661,3 +1661,21 @@ def test_joint_filter_requires_same_bar_and_preserves_evidence() -> None:
         scan(min_matches=3)
     with pytest.raises(InvalidArgumentError):
         scan(min_matches=1, require_all=True)
+
+
+def test_excursions_exclude_entry_range_and_censor_incomplete_paths() -> None:
+    from onefinance.indicators.replay import event_outcomes
+
+    rows = bars([100, 95, 108, 100, 102, 101])
+    rows[0] = rows[0].model_copy(update={"high": 200, "low": 20})
+    rows[1] = rows[1].model_copy(update={"low": 90})
+    rows[2] = rows[2].model_copy(update={"high": 110})
+    result = event_outcomes(
+        rows, [rows[0].date, rows[-1].date], target_pct=10, pivots={rows[0].date: 96}
+    )
+    h = result["event_horizons"]["5"]
+    assert (h["samples"], h["mean_mfe_pct"], h["mean_mae_pct"]) == (1, 10, -10)
+    assert h["median_bars_to_peak"] == 2
+    assert h["failure_rate_pct"] == h["target_hit_rate_pct"] == 100
+    assert h["median_return_pct"] == 1
+    assert result["event_horizons"]["10"]["mean_mfe_pct"] is None

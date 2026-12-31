@@ -714,3 +714,64 @@ def test_candlestick_detectors_explain() -> None:
         hit = scan_candles(base, [name])[name]
         hit_exp = explain_pattern(name, hit, {})
         assert hit_exp["matched"] is True and hit_exp["failed"] == [], (name, hit_exp)
+
+
+def test_earnings_and_mtf_detectors_explain() -> None:
+    from datetime import date
+
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.indicators.confluence import scan_confluence
+
+    assert explain_pattern("earnings-gap", dict(state="gap_up", gap_pct=4.0), {})["failed"] == []
+    assert explain_pattern("earnings-gap", dict(state="flat", gap_pct=0.0), {})["failed"] == [
+        "Nonzero opening gap"
+    ]
+    epg = dict(
+        state="matched",
+        eps_surprise=0.2,
+        gap_pct=6.0,
+        reaction=dict(volume_to_prior_20=2.5),
+    )
+    assert explain_pattern("earnings-power-gap", epg, {})["failed"] == []
+    epg_miss = {**epg, "state": "no_pattern", "gap_pct": 2.0}
+    assert explain_pattern("earnings-power-gap", epg_miss, {})["failed"] == ["Opening gap"]
+    pead = dict(
+        state="positive",
+        eps_surprise=0.2,
+        forward_returns_pct={"5": 3.0},
+        excess_returns_pp={"5": 1.5},
+    )
+    assert explain_pattern("pead", pead, {})["failed"] == []
+    pead_miss = {**pead, "state": "no_pattern", "excess_returns_pp": {"5": -1.0}}
+    assert explain_pattern("pead", pead_miss, {})["failed"] == [
+        "5-session excess return matches surprise"
+    ]
+
+    daily = [
+        b for b in _bars([100 + i * 0.2 for i in range(420)], spread=0.5) if _is_trading_day(b.date)
+    ]
+    names = [
+        "trend-alignment",
+        "trend-conflict",
+        "weekly-base-daily-breakout",
+        "weekly-uptrend-daily-pullback",
+        "multi-timeframe-compression",
+        "multi-timeframe-rs",
+        "support-confluence",
+        "resistance-confluence",
+    ]
+    res = scan_confluence(daily, daily, names, 2)
+    for name in names:
+        exp = explain_pattern(name, res[name], {})
+        assert exp["coverage"] == "rules" and exp["checks"], (name, exp)
+        if exp["matched"] is True:
+            assert exp["failed"] == [], (name, exp)
+        elif exp["matched"] is False:
+            assert exp["failed"] or exp["unknown"], (name, exp)
+    miss_conf = dict(
+        state="no_pattern",
+        diagnostics=dict(daily_pivot=dict(price=95.0, date=date(2026, 1, 2)), weekly_pivot=None),
+    )
+    mc_exp = explain_pattern("support-confluence", miss_conf, {})
+    assert mc_exp["failed"] == ["Weekly pivot exists"]
+    assert mc_exp["unknown"] == ["Daily and weekly levels agree"]

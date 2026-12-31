@@ -38,7 +38,7 @@ Start with detectors that already return the facts a check needs. Add
   `bull-trap`, `bear-trap`, `failed-breakdown`, `exhaustion-hammer`,
   `rsi-divergence`, `macd-divergence`, `obv-divergence`, `swing-structure`,
   `anchored-vwap`.
-- [ ] Earnings and multi-timeframe detectors: `earnings-gap`,
+- [x] Earnings and multi-timeframe detectors: `earnings-gap`,
   `earnings-power-gap`, `pead`, `trend-alignment`, `trend-conflict`,
   `weekly-base-daily-breakout`, `weekly-uptrend-daily-pullback`,
   `multi-timeframe-compression`, `multi-timeframe-rs`, `support-confluence`,

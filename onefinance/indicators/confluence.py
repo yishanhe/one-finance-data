@@ -55,7 +55,9 @@ def _evaluate(
         if name == "weekly-uptrend-daily-pullback":
             ma = fmean(b.close for b in daily[-20:])
             match = w == "up" and last.low <= ma < last.close and last.close < daily[-2].close
-            evidence.update(sma20=ma, low=last.low, close=last.close)
+            evidence.update(
+                sma20=ma, low=last.low, close=last.close, previous_close=daily[-2].close
+            )
         else:
             match = "mixed" not in (d, w) and ((d == w) == (name == "trend-alignment"))
     elif name == "weekly-base-daily-breakout":
@@ -88,6 +90,7 @@ def _evaluate(
         match = min(evidence.values()) > 0 or max(evidence.values()) < 0
     else:
         support = name == "support-confluence"
+        found: dict[str, dict[str, Any] | None] = {}
         for key, rows in (("daily", daily), ("weekly", weeks)):
             points = [
                 p
@@ -96,14 +99,22 @@ def _evaluate(
                 and (p.price < last.close if support else p.price > last.close)
             ]
             if not points:
-                return dict(state="no_pattern")
+                found[key] = None
+                continue
             point = min(points, key=lambda p: abs(p.price - last.close))
-            evidence[key] = dict(
-                date=point.date, price=point.price, confirmed_on=point.confirmed_on
+            found[key] = dict(date=point.date, price=point.price, confirmed_on=point.confirmed_on)
+        daily_pivot, weekly_pivot = found["daily"], found["weekly"]
+        if daily_pivot is None or weekly_pivot is None:
+            return dict(
+                state="no_pattern",
+                diagnostics=dict(
+                    daily_pivot=daily_pivot,
+                    weekly_pivot=weekly_pivot,
+                    close=last.close,
+                ),
             )
-        evidence["distance_pct"] = abs(
-            change(evidence["daily"]["price"], evidence["weekly"]["price"])
-        )
+        evidence.update(daily=daily_pivot, weekly=weekly_pivot)
+        evidence["distance_pct"] = abs(change(daily_pivot["price"], weekly_pivot["price"]))
         match = evidence["distance_pct"] <= 1
     return dict(state="matched" if match else "no_pattern", **evidence)
 

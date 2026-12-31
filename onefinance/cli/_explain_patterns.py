@@ -862,6 +862,206 @@ def _island_reversal(result: Row, params: Row) -> tuple[list[Row], Row]:
     return checks, {}
 
 
+def _earnings_gap(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    gap = result["gap_pct"]
+    checks = [_check("Nonzero opening gap", gap != 0, _pct(gap), "gap != 0%")]
+    return checks, dict(sessions_since=result.get("sessions_since"))
+
+
+def _earnings_power_gap(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    ratio = (result.get("reaction") or {}).get("volume_to_prior_20")
+    surprise = result["eps_surprise"]
+    checks = [
+        _check("Positive EPS surprise", surprise > 0, f"{surprise:+.2f}", "> 0"),
+        _check("Opening gap", result["gap_pct"] >= 5, _pct(result["gap_pct"]), ">= 5%"),
+        _check(
+            "Volume expansion",
+            None if ratio is None else ratio >= 2,
+            f"{ratio:.2f}x" if ratio is not None else "missing volume",
+            ">= 2.0x prior 20-bar mean",
+        ),
+    ]
+    return checks, dict(report_date=result.get("report_date"))
+
+
+def _pead(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    surprise = result["eps_surprise"]
+    fwd5 = (result.get("forward_returns_pct") or {}).get("5")
+    exc5 = (result.get("excess_returns_pp") or {}).get("5")
+    checks = [
+        _check("Nonzero EPS surprise", surprise != 0, f"{surprise:+.2f}", "surprise != 0"),
+        _check(
+            "5-session drift matches surprise",
+            None if fwd5 is None or surprise == 0 else surprise * fwd5 > 0,
+            _pct(fwd5) if fwd5 is not None else None,
+            "same sign as EPS surprise",
+        ),
+        _check(
+            "5-session excess return matches surprise",
+            None if exc5 is None or surprise == 0 else surprise * exc5 > 0,
+            f"{exc5:+.1f}pp" if exc5 is not None else None,
+            "same sign as EPS surprise",
+        ),
+    ]
+    return checks, dict(report_date=result.get("report_date"))
+
+
+def _trend_pair(result: Row, params: Row, align: bool) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d_tr, w_tr = result["daily"], result["weekly"]
+    both = "mixed" not in (d_tr, w_tr)
+    checks = [
+        _check("Daily trend directional", d_tr != "mixed", d_tr, "up or down"),
+        _check("Weekly trend directional", w_tr != "mixed", w_tr, "up or down"),
+        _check(
+            "Daily and weekly agree" if align else "Daily and weekly oppose",
+            None if not both else (d_tr == w_tr if align else d_tr != w_tr),
+            f"daily {d_tr}, weekly {w_tr}" if both else "not reached",
+            "same trend" if align else "opposite trends",
+        ),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
+def _weekly_base_daily_breakout(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    base = result.get("base") or {}
+    pivot = base.get("pivot_price")
+    cons = base.get("state") == "consolidating"
+    prev, close = result["previous_close"], result["close"]
+    checks = [
+        _check(
+            "Weekly flat base consolidating",
+            cons,
+            base.get("state"),
+            "consolidating",
+        ),
+        _check(
+            "Daily close crosses base pivot",
+            None if not cons or pivot is None else prev <= pivot < close,
+            f"prior {prev:.2f}, close {close:.2f} vs pivot {pivot:.2f}"
+            if cons and pivot is not None
+            else "not reached",
+            "prior close <= pivot < close",
+        ),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
+def _weekly_uptrend_daily_pullback(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    prev, close, low, sma20 = (
+        result["previous_close"],
+        result["close"],
+        result["low"],
+        result["sma20"],
+    )
+    checks = [
+        _check("Weekly trend up", result["weekly"] == "up", result["weekly"], "up"),
+        _check(
+            "Daily close lower than prior",
+            close < prev,
+            f"{close:.2f} vs prior {prev:.2f}",
+            "close < prior close",
+        ),
+        _check(
+            "Low tests SMA20, close above",
+            low <= sma20 < close,
+            f"low {low:.2f}, SMA20 {sma20:.2f}, close {close:.2f}",
+            "low <= SMA20 < close",
+        ),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
+def _mtf_compression(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    checks = [
+        _check(
+            "Daily range compression",
+            result["daily"] <= 0.75,
+            f"{result['daily']:.2f}x",
+            "<= 0.75x prior 15-bar mean",
+        ),
+        _check(
+            "Weekly range compression",
+            result["weekly"] <= 0.75,
+            f"{result['weekly']:.2f}x",
+            "<= 0.75x prior 15-week mean",
+        ),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
+def _mtf_rs(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    daily_rs, weekly_rs = result["daily"], result["weekly"]
+    nonzero = daily_rs != 0 and weekly_rs != 0
+    same = (daily_rs > 0 and weekly_rs > 0) or (daily_rs < 0 and weekly_rs < 0)
+    checks = [
+        _check(
+            "Both RS changes nonzero",
+            nonzero,
+            f"daily {daily_rs:+.2f}%, weekly {weekly_rs:+.2f}%",
+            "both != 0%",
+        ),
+        _check(
+            "Daily and weekly RS same sign",
+            None if not nonzero else same,
+            f"daily {daily_rs:+.2f}%, weekly {weekly_rs:+.2f}%" if nonzero else "not reached",
+            "both positive or both negative",
+        ),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
+def _confluence_level(result: Row, params: Row) -> tuple[list[Row], Row]:
+    if result.get("state") == "insufficient_data":
+        return _insufficient(result)
+    d = result.get("diagnostics")
+    if d is not None:
+        dp, wp = d.get("daily_pivot"), d.get("weekly_pivot")
+        checks = [
+            _check(
+                "Daily pivot exists",
+                dp is not None,
+                f"{dp['price']:.2f} ({dp['date']})" if dp else "none",
+                "pivot beyond close",
+            ),
+            _check(
+                "Weekly pivot exists",
+                wp is not None,
+                f"{wp['price']:.2f} ({wp['date']})" if wp else "none",
+                "pivot beyond close",
+            ),
+            _check("Daily and weekly levels agree", None, "not reached", "<= 1%"),
+        ]
+        return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+    dp, wp = result["daily"], result["weekly"]
+    dist = result["distance_pct"]
+    checks = [
+        _check(
+            "Daily pivot exists", True, f"{dp['price']:.2f} ({dp['date']})", "pivot beyond close"
+        ),
+        _check(
+            "Weekly pivot exists", True, f"{wp['price']:.2f} ({wp['date']})", "pivot beyond close"
+        ),
+        _check("Daily and weekly levels agree", dist <= 1, _pct(dist), "<= 1%"),
+    ]
+    return checks, dict(weekly_as_of=result.get("weekly_as_of"))
+
+
 EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "first-pullback": _first_pullback,
     "power-trend": _power_trend,
@@ -898,4 +1098,15 @@ EXTRA_EXPLAINERS: dict[str, Explainer] = {
     "outside-reversal": _outside_reversal,
     "key-reversal": _key_reversal,
     "island-reversal": _island_reversal,
+    "earnings-gap": _earnings_gap,
+    "earnings-power-gap": _earnings_power_gap,
+    "pead": _pead,
+    "trend-alignment": lambda r, p: _trend_pair(r, p, True),
+    "trend-conflict": lambda r, p: _trend_pair(r, p, False),
+    "weekly-base-daily-breakout": _weekly_base_daily_breakout,
+    "weekly-uptrend-daily-pullback": _weekly_uptrend_daily_pullback,
+    "multi-timeframe-compression": _mtf_compression,
+    "multi-timeframe-rs": _mtf_rs,
+    "support-confluence": _confluence_level,
+    "resistance-confluence": _confluence_level,
 }

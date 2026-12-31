@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, pstdev
 from threading import Lock
 from time import monotonic, sleep
 from typing import Any
@@ -264,6 +264,23 @@ def breadth(rows: History) -> Row:
     return dict(current=now, previous=prior, changes_pp=changes)
 
 
+def _ratio_stats(history: list[PriceBar], ref: list[PriceBar]) -> Row:
+    """Close/benchmark ratio with ROC and a 20-session ROC z-score (matrix-style)."""
+    prices = {b.date: b.close for b in ref}
+    ratios = [b.close / prices[b.date] for b in history if b.date in prices][-273:]
+    roc = {
+        str(n): change(ratios[-1], ratios[-1 - n]) if len(ratios) > n else None for n in (21, 63)
+    }
+    past = [change(ratios[i], ratios[i - 20]) for i in range(20, len(ratios) - 1)]
+    sigma = pstdev(past) if len(past) == 252 else None
+    value = change(ratios[-1], ratios[-21]) if len(ratios) > 20 else None
+    return dict(
+        ratio=ratios[-1] if ratios else None,
+        ratio_roc_pct=roc,
+        ratio_z20=(value - fmean(past)) / sigma if sigma and value is not None else None,
+    )
+
+
 def rotation(rows: History, ref: list[PriceBar]) -> Row:
     """Compare 63-session excess strength with its change over 21 sessions."""
     snapshots = {lag: _rank(rows, ref, lag) for lag in (0, 5, 21)}
@@ -291,6 +308,7 @@ def rotation(rows: History, ref: list[PriceBar]) -> Row:
                 phase = "improving" if delta > 0 else "lagging"
         result[ticker] = dict(
             phase=phase,
+            **_ratio_stats(rows[ticker], ref),
             excess_return_pp=row["excess_return_pp"],
             momentum_pp=delta,
             rank=ranks[0].get(ticker),

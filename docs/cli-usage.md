@@ -410,7 +410,10 @@ tickers at each cutoff. momentum_pp is the change in 63-session excess over
 21 sessions. Positive excess with rising/falling momentum is leading/weakening.
 Negative excess with rising/falling momentum is improving/lagging. Zero on
 either axis is neutral. Missing history gives unknown. These are ETF price
-comparisons without dividend reinvestment.
+comparisons without dividend reinvestment. Each row also carries the
+close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
+`ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
+(null when history or variance is insufficient).
 
 ## Earnings reaction context
 

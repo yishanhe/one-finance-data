@@ -21,8 +21,7 @@ the same explanations via `explain=True` on the matching `get_*` methods.
   `--diff` and `--replay`.
 - [ ] Historical universes for `scan --replay`, to remove survivorship bias from the
   fixed watchlist.
-- [ ] Remaining roadmap ideas: sector-rotation ratio, ROC and Z-score; market-top evidence
-  (index divergence, distribution, leader deterioration).
+- [ ] Market-top evidence (index divergence, distribution, leader deterioration).
 
 ## Release
 

@@ -81,6 +81,8 @@ def test_breadth_eligibility_and_changes() -> None:
 
 
 def test_rotation_uses_prior_ranks_and_excludes_missing_history() -> None:
+    import pytest
+
     from onefinance.indicators.universe import rotation
 
     ref = series()
@@ -92,6 +94,16 @@ def test_rotation_uses_prior_ranks_and_excludes_missing_history() -> None:
     assert rows["B"]["phase"] == "weakening"
     assert rows["C"]["phase"] == "neutral"
     assert rows["D"]["phase"] == "unknown"
+    assert rows["A"]["ratio"] == pytest.approx(a[-1].close / ref[-1].close)
+    assert rows["A"]["ratio_roc_pct"]["63"] == pytest.approx(
+        100 * (rows["A"]["ratio"] / (a[-64].close / ref[-64].close) - 1)
+    )
+    assert rows["A"]["ratio_z20"] is None  # past ROCs have zero variance
+    assert rows["B"]["ratio_z20"] is not None
+    assert rows["C"]["ratio"] == pytest.approx(1.0)
+    assert rows["C"]["ratio_roc_pct"] == {"21": 0.0, "63": 0.0}
+    assert rows["C"]["ratio_z20"] is None  # zero variance
+    assert rows["D"]["ratio_roc_pct"]["63"] is None
 
 
 def test_scan_ranks_before_filters_and_shares_history() -> None:

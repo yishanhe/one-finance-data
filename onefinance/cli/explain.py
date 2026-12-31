@@ -960,6 +960,9 @@ def explain_rotation_row(row: Row, data: Row) -> Row:
             excess_63d_pp=excess,
             momentum_pp=momentum,
             rank_change=row.get("rank_change"),
+            ratio=row.get("ratio"),
+            ratio_roc_63d_pct=(row.get("ratio_roc_pct") or {}).get("63"),
+            ratio_z20=row.get("ratio_z20"),
         ),
     )
 

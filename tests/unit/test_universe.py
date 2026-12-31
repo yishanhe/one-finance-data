@@ -74,3 +74,17 @@ def test_breadth_eligibility_and_changes() -> None:
     assert now["unknown_stage"] == 1
     assert result["changes_pp"]["20"]["above_ma200"] == 0
     assert breadth({"A": series(1, 3)})["current"]["advance_decline_ratio"] is None
+
+
+def test_rotation_uses_prior_ranks_and_excludes_missing_history() -> None:
+    from onefinance.indicators.universe import rotation
+
+    ref = series()
+    a = ref[:-1] + [series(1)[-1]]
+    result = rotation({"A": a, "B": series(0.1), "C": ref, "D": ref[-10:]}, ref)
+    assert result["counts"] == {"0": 3, "5": 3, "21": 3}
+    rows = result["results"]
+    assert rows["A"]["phase"] == "leading" and rows["A"]["rank_change"]["21"] == 1
+    assert rows["B"]["phase"] == "weakening"
+    assert rows["C"]["phase"] == "neutral"
+    assert rows["D"]["phase"] == "unknown"

@@ -138,6 +138,7 @@ app = typer.Typer(
       Use options-walls NVDA for open interest by strike around the last close.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
+      Use rotation for sector ETF strength and changes in leadership.
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -1626,6 +1627,40 @@ def breadth(
         None,
     )
     _emit(make_envelope("breadth", data, meta), fmt)
+
+
+@app.command()
+def rotation(
+    symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    symbols_file: str | None = typer.Option(
+        None, help="UTF-8 tickers separated by commas or whitespace."
+    ),
+    benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
+    as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = typer.Option(
+        False, "--no-cache", envvar="OFCLIENT_NO_CACHE", help=_HELP_NO_CACHE
+    ),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fmt: str = typer.Option("json", "--format", envvar="OFCLIENT_OUTPUT", help=_HELP_FORMAT),
+) -> None:
+    """Use rotation for sector ETF strength and changes in leadership.
+
+    Example: ofclient rotation XLK XLF XLE --benchmark SPY
+    """
+    from onefinance.indicators.universe import scan_universe
+
+    data, meta = scan_universe(
+        _make_client(config),
+        "rotation",
+        symbols or [],
+        symbols_file,
+        as_of,
+        provider,
+        no_cache,
+        benchmark,
+    )
+    _emit(make_envelope("rotation", data, meta), fmt)
 
 
 @app.command()

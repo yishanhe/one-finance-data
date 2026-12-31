@@ -1622,3 +1622,19 @@ earlier range. These are upside measurements even for bearish detectors.
 For breakout event_horizons only, failure_rate_pct counts paths with any
 subsequent close below the original pivot among failure_samples. A path
 can both fail and reach its target. No execution or stop order is simulated.
+
+## Sector rotation
+
+```bash
+ofclient rotation --benchmark SPY
+ofclient rotation XLK XLF XLE --as-of 2026-12-29
+```
+
+Defaults to XLB XLC XLE XLF XLI XLK XLP XLRE XLU XLV XLY. Tickers or
+--symbols-file replace the pool. Rank by 63-session excess return. Positive
+rank_change means a rise since 5 or 21 sessions ago. counts gives comparable
+tickers at each cutoff. momentum_pp is the change in 63-session excess over
+21 sessions. Positive excess with rising/falling momentum is leading/weakening.
+Negative excess with rising/falling momentum is improving/lagging. Zero on
+either axis is neutral. Missing history gives unknown. These are ETF price
+comparisons without dividend reinvestment.

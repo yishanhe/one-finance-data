@@ -14,6 +14,7 @@ from onefinance.core.models import PriceBar
 from onefinance.core.series import daily_prices
 from onefinance.indicators.structure import change
 
+SECTORS = "XLB XLC XLE XLF XLI XLK XLP XLRE XLU XLV XLY".split()
 History = dict[str, list[PriceBar]]
 Row = dict[str, Any]
 
@@ -86,6 +87,8 @@ def scan_universe(
     no_cache: bool,
     benchmark: str | None,
 ) -> tuple[Row, Row]:
+    if command == "rotation" and not symbols and filename is None:
+        symbols = SECTORS
     if filename:
         try:
             symbols = [
@@ -131,7 +134,12 @@ def scan_universe(
             ref = series.bars
     if not rows and first_error:
         raise first_error
-    data = breadth(rows) if command == "breadth" else ranking(rows, ref)
+    if command == "rotation":
+        data = rotation(rows, ref)
+    elif command == "breadth":
+        data = breadth(rows)
+    else:
+        data = ranking(rows, ref)
     data.update(as_of=end, errors=errors)
     if benchmark:
         data["benchmark"] = benchmark
@@ -200,3 +208,46 @@ def breadth(rows: History) -> Row:
             old = snapshot["participation"][k]["pct"]
             changes[lag][k] = v["pct"] - old if v["pct"] is not None and old is not None else None
     return dict(current=now, previous=prior, changes_pp=changes)
+
+
+def rotation(rows: History, ref: list[PriceBar]) -> Row:
+    """Compare 63-session excess strength with its change over 21 sessions."""
+    snapshots = {lag: _rank(rows, ref, lag) for lag in (0, 5, 21)}
+    ranks = {}
+    for lag, snapshot in snapshots.items():
+        scores = {
+            s: r["excess_return_pp"]["63"]
+            for s, r in snapshot.items()
+            if r["excess_return_pp"]["63"] is not None
+        }
+        ranks[lag] = {s: 1 + sum(v > score for v in scores.values()) for s, score in scores.items()}
+    result = {}
+    for ticker, row in snapshots[0].items():
+        current = row["excess_return_pp"]["63"]
+        old = snapshots[21].get(ticker, {}).get("excess_return_pp", {}).get("63")
+        delta = None
+        phase = "unknown"
+        if current is not None and old is not None:
+            delta = current - old
+            if not current or not delta:
+                phase = "neutral"
+            elif current > 0:
+                phase = "leading" if delta > 0 else "weakening"
+            else:
+                phase = "improving" if delta > 0 else "lagging"
+        result[ticker] = dict(
+            phase=phase,
+            excess_return_pp=row["excess_return_pp"],
+            momentum_pp=delta,
+            rank=ranks[0].get(ticker),
+            rank_change={
+                str(n): ranks[n][ticker] - ranks[0][ticker]
+                if ticker in ranks[n] and ticker in ranks[0]
+                else None
+                for n in (5, 21)
+            },
+        )
+    return dict(
+        results=dict(sorted(result.items(), key=lambda x: x[1]["rank"] or len(rows) + 1)),
+        counts={str(n): len(r) for n, r in ranks.items()},
+    )

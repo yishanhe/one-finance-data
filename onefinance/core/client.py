@@ -1303,24 +1303,9 @@ class OneFinanceClient:
             matched_only=matched_only,
             provider=provider,
             no_cache=no_cache,
+            explain=explain,
         )
         if explain:
-            from onefinance.cli.explain import add_scan_explanations
-
-            add_scan_explanations(
-                result["data"],
-                dict(
-                    stage=stage,
-                    rs_min=rs_min,
-                    min_rvol=min_rvol,
-                    max_pivot_distance=max_pivot_distance,
-                    exclude_earnings_days=exclude_earnings_days,
-                    max_pe=max_pe,
-                    min_roe_pct=min_roe_pct,
-                    min_net_margin_pct=min_net_margin_pct,
-                    max_debt_equity=max_debt_equity,
-                ),
-            )
             result["metadata"]["explain"] = True
         return result
 

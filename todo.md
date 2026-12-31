@@ -48,7 +48,7 @@ Start with detectors that already return the facts a check needs. Add
 
 - [x] `--explain` on the standalone `vcp` command, and `explain=True` on
   `get_vcp`. `patterns --include vcp --explain` already has the checks.
-- [ ] `scan --explain` on `--diff` and `--replay`. Explanations currently
+- [x] `scan --explain` on `--diff` and `--replay`. Explanations currently
   attach only to the latest `data.results` snapshot.
 - [ ] Align `patterns --within N --explain` when a historical match
   (`matched_on`) has ended (`current_state != state`) so matched status and

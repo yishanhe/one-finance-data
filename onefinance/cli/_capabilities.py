@@ -320,6 +320,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             flag="--explain",
             path="data.results[SYMBOL].explanation"
             + ("" if name == "scan" else " (or data.explanation)"),
+            **(
+                dict(
+                    diff_path="data.diff.changed[SYMBOL].before|after.explanation",
+                    replay_path="data.replay.cohorts[].explanations[SYMBOL]",
+                )
+                if name == "scan"
+                else {}
+            ),
             check_fields=["name", "passed", "actual", "threshold"],
             fields=["matched", "checks", "failed", "unknown", "evidence"]
             if name == "scan"

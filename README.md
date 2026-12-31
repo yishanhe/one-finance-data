@@ -1772,7 +1772,9 @@ ofclient patterns NVDA AMD --include vcp --explain --fields 'results.*.patterns.
 `--explain` also works on `scan` and `stage`. On `scan`, each ticker gets
 `explanation.checks` with one entry per active filter (`passed`, `actual`,
 `threshold`) and `failed` / `unknown` lists; omit `--matched-only` to see why a
-ticker was filtered out. On `stage`, `explanation.checks` evaluates the stage 2,
+ticker was filtered out. With `--diff` it also attaches `before.explanation` and
+`after.explanation` under `diff.changed[SYMBOL]`, and with `--replay` it
+attaches `explanations[SYMBOL]` to each cohort under `replay.cohorts[]`. On `stage`, `explanation.checks` evaluates the stage 2,
 stage 4 and stage 1/3 candidate rules for the latest week and whether the
 candidate has held for the confirmation weeks, so a pending change is visible.
 

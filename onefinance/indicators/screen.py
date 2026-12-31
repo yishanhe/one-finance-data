@@ -53,8 +53,26 @@ def screen(
     matched_only: bool,
     provider: str | None,
     no_cache: bool,
+    explain: bool = False,
 ) -> Row:
     from onefinance.core.quality import ratio_metadata
+
+    explain_filters = dict(
+        stage=stage,
+        rs_min=rs_min,
+        min_rvol=min_rvol,
+        max_pivot_distance=max_pivot_distance,
+        exclude_earnings_days=exclude_earnings_days,
+        max_pe=max_pe,
+        min_roe_pct=min_roe_pct,
+        min_net_margin_pct=min_net_margin_pct,
+        max_debt_equity=max_debt_equity,
+    )
+    explain_fn = None
+    if explain:
+        from onefinance.cli.explain import explain_scan_row
+
+        explain_fn = explain_scan_row
 
     limits = {
         "pe_ratio": max_pe,
@@ -321,6 +339,12 @@ def screen(
                     cost_pct=cost_fraction * 100,
                     net_return_pct=(net_factor - 1) * 100,
                 )
+            if explain_fn is not None:
+                cohort["explanations"] = {
+                    s: explain_fn(r, explain_filters)
+                    for s, r in snapshot.items()
+                    if not matched_only or r["matched"]
+                }
             cohorts.append(cohort)
         complete = sum(c["end"] is not None for c in cohorts)
         data["replay"] = dict(
@@ -342,8 +366,15 @@ def screen(
         old, count = evaluate(diff)
         data["diff"] = compare(old, results, names)
         data["diff"].update(as_of=ref.bars[-1 - diff].date, sessions=diff, ranked=count)
+        if explain_fn is not None:
+            for name, change_row in data["diff"]["changed"].items():
+                change_row["before"]["explanation"] = explain_fn(old[name], explain_filters)
+                change_row["after"]["explanation"] = explain_fn(results[name], explain_filters)
         if matched_only:
             data["results"] = {s: r for s, r in results.items() if r["matched"]}
+    if explain_fn is not None:
+        for row in data["results"].values():
+            row["explanation"] = explain_fn(row, explain_filters)
     metadata = universe_metadata(names, series, bool(errors or unknown))
     if active:
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)

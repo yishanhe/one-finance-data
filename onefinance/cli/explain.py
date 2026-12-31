@@ -691,9 +691,8 @@ _FILTER_LABELS = dict(
 )
 
 
-def _scan_actual(name: str, row: Row) -> tuple[Any, Any]:
+def _scan_actual(name: str, row: Row, filters: Row) -> tuple[Any, Any]:
     values = (row.get("fundamentals") or {}).get("values") or {}
-    filters = row.get("_filters") or {}
     if name == "stage":
         return row.get("stage"), f"== {filters.get('stage')}"
     if name == "rs":
@@ -723,26 +722,29 @@ def _scan_actual(name: str, row: Row) -> tuple[Any, Any]:
     return values.get(name), limits.get(name)
 
 
+def explain_scan_row(row: Row, filters: Row) -> Row:
+    checks = [
+        _check(_FILTER_LABELS.get(name, name), passed, *_scan_actual(name, row, filters))
+        for name, passed in row["checks"].items()
+    ]
+    return dict(
+        matched=row["matched"],
+        checks=checks,
+        failed=[c["name"] for c in checks if c["passed"] is False],
+        unknown=[c["name"] for c in checks if c["passed"] is None],
+        evidence=dict(
+            pattern_states={k: v.get("state") for k, v in (row.get("evidence") or {}).items()},
+            trend_checks=row.get("trend_checks"),
+            pivot=row.get("pivot"),
+        ),
+    )
+
+
 def add_scan_explanations(data: Row, filters: Row) -> Row:
     """Attach ``explanation`` to each scan row, listing every filter that applied."""
     for row in data["results"].values():
-        row["_filters"] = filters
-        checks = [
-            _check(_FILTER_LABELS.get(name, name), passed, *_scan_actual(name, row))
-            for name, passed in row["checks"].items()
-        ]
-        row.pop("_filters")
-        row["explanation"] = dict(
-            matched=row["matched"],
-            checks=checks,
-            failed=[c["name"] for c in checks if c["passed"] is False],
-            unknown=[c["name"] for c in checks if c["passed"] is None],
-            evidence=dict(
-                pattern_states={k: v.get("state") for k, v in (row.get("evidence") or {}).items()},
-                trend_checks=row.get("trend_checks"),
-                pivot=row.get("pivot"),
-            ),
-        )
+        if "explanation" not in row:
+            row["explanation"] = explain_scan_row(row, filters)
     return data
 
 
@@ -1254,9 +1256,59 @@ def render_other(command: str, data: Row) -> str:
                 lines.append(f"  {exp['summary']}")
         _render_checks(lines, exp)
         lines.append("")
+    if command == "scan":
+        _render_scan_history(lines, data)
     for symbol, error in (data.get("errors") or {}).items():
         lines.append(f"{symbol}: {error.get('code')} {error.get('message')}")
     return "\n".join(lines).rstrip() or "No results."
+
+
+def _scan_status(matched: bool | None) -> str:
+    return "Matched" if matched else "Not matched" if matched is False else "Unknown"
+
+
+def _render_scan_history(lines: list[str], data: Row) -> None:
+    diff = data.get("diff") or {}
+    changed = diff.get("changed") or {}
+    if any(
+        isinstance(item, dict)
+        and (
+            "explanation" in (item.get("before") or {})
+            or "explanation" in (item.get("after") or {})
+        )
+        for item in changed.values()
+    ):
+        lines.append(f"Diff vs {diff.get('as_of')} ({diff.get('sessions')} sessions)")
+        for label in ("entered", "exited"):
+            if diff.get(label):
+                lines.append(f"  {label.title()}: {', '.join(diff[label])}")
+        for symbol, item in changed.items():
+            before = item.get("before") or {}
+            after = item.get("after") or {}
+            if "explanation" in before:
+                exp = before["explanation"]
+                lines.append(f"  {symbol} Before — {_scan_status(exp['matched'])}")
+                _render_checks(lines, exp)
+            if "explanation" in after:
+                exp = after["explanation"]
+                lines.append(f"  {symbol} After — {_scan_status(exp['matched'])}")
+                _render_checks(lines, exp)
+        lines.append("")
+    replay = data.get("replay") or {}
+    cohorts = replay.get("cohorts") or []
+    if any("explanations" in c for c in cohorts):
+        lines.append(
+            f"Replay ({replay.get('sessions')} sessions, {replay.get('holding_days')}d hold)"
+        )
+        for cohort in cohorts:
+            selected = ", ".join(cohort.get("selected") or []) or "none"
+            ret = cohort.get("return_pct")
+            ret_text = f", return {ret:+.2f}%" if ret is not None else " (open)"
+            lines.append(f"  {cohort.get('as_of')} — selected: {selected}{ret_text}")
+            for symbol, exp in (cohort.get("explanations") or {}).items():
+                lines.append(f"    {symbol} — {_scan_status(exp['matched'])}")
+                _render_checks(lines, exp)
+        lines.append("")
 
 
 def _mark(passed: bool | None) -> str:

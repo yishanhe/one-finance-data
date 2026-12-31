@@ -164,7 +164,28 @@ def test_diff_replays_history_and_keeps_exits() -> None:
     assert data["results"] == {}
     assert data["diff"]["exited"] == ["SPY"]
     assert data["diff"]["as_of"] == rows[-6].date
+    assert "explanation" not in data["diff"]["changed"]["SPY"]["before"]
     assert client.get_price_series.call_count == 1
+
+    from onefinance.cli.explain import render_other
+
+    explained = OneFinanceClient.get_scan(
+        client,
+        ["SPY"],
+        as_of="2024-01-05",
+        diff=5,
+        min_rvol=2,
+        matched_only=True,
+        explain=True,
+    )
+    assert explained["metadata"]["explain"] is True
+    changed = explained["data"]["diff"]["changed"]["SPY"]
+    assert changed["before"]["explanation"]["matched"] is True
+    assert changed["after"]["explanation"]["failed"] == ["Relative volume"]
+    text = render_other("scan", explained["data"])
+    assert (
+        "Diff vs" in text and "SPY Before — Matched" in text and "SPY After — Not matched" in text
+    )
 
 
 def test_parallel_history_batch_deduplicates_and_preserves_context() -> None:
@@ -300,6 +321,22 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
     assert netted["net_compounded_return_pct"] == pytest.approx(
         100 * ((1 + gross / 100) * 0.999 * 0.999 - 1)
     )
+    assert all("explanations" not in c for c in data["cohorts"])
+    from onefinance.cli.explain import render_other
+
+    rep = OneFinanceClient.get_scan(
+        client,
+        ["SPY"],
+        as_of="2024-01-05",
+        replay=12,
+        holding_days=5,
+        matched_only=True,
+        explain=True,
+    )
+    assert rep["metadata"]["explain"] is True
+    assert all("SPY" in c["explanations"] for c in rep["data"]["replay"]["cohorts"])
+    text = render_other("scan", rep["data"])
+    assert "Replay (12 sessions, 5d hold)" in text and "SPY — Matched" in text
     with pytest.raises(InvalidArgumentError):
         OneFinanceClient.get_scan(client, ["SPY"], as_of="2024-01-05", cost_bps=10)
 

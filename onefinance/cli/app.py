@@ -295,7 +295,8 @@ def _emit(
 
         command = envelope["command"]
         if command == "scan":
-            ex.add_scan_explanations(envelope["data"], explain_filters or {})
+            if not envelope["metadata"].get("explain"):
+                ex.add_scan_explanations(envelope["data"], explain_filters or {})
         elif command == "stage":
             ex.add_stage_explanations(envelope["data"])
         elif command == "vcp":
@@ -1760,6 +1761,7 @@ def scan(
         matched_only=matched_only,
         provider=provider,
         no_cache=no_cache,
+        explain=explain,
     )
     _emit(
         make_envelope("scan", result["data"], result["metadata"]),

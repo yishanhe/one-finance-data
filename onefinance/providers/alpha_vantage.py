@@ -439,6 +439,9 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             sga_expenses=_av_float(item.get("sellingGeneralAndAdministrative")),
             source=_SOURCE,
             fetched_at=now,
+            # AV maps netIncome to us-gaap NetIncomeLoss (attributable to parent).
+            # The income statement has no weighted-average share fields.
+            net_income_attributable=_av_float(item.get("netIncome")),
         )
 
     def _normalise_balance(

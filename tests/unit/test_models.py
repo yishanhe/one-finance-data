@@ -196,6 +196,9 @@ class TestIncomeStatement:
         )
         assert stmt.revenue is not None and stmt.revenue > 0
         assert stmt.currency == "USD"
+        assert stmt.net_income_attributable is None
+        assert stmt.weighted_avg_shares_basic is None
+        assert stmt.weighted_avg_shares_diluted is None
 
     def test_negative_revenue_allowed(self) -> None:
         """Companies can legitimately report negative revenue (design doc §8)."""

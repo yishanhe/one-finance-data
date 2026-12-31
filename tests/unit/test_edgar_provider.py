@@ -31,6 +31,10 @@ def _eps(facts: list[dict[str, Any]]) -> dict[str, Any]:
     return {"units": {"USD/shares": facts}}
 
 
+def _shares(facts: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"units": {"shares": facts}}
+
+
 # companyfacts fixture: annual (10-K) + quarterly (10-Q), with a year-to-date
 # Q3 fact that MUST be filtered out in favour of the discrete ~90-day one.
 _FACTS = {
@@ -108,6 +112,32 @@ _FACTS = {
                         "fp": "FY",
                         "fy": 2022,
                         "filed": "2023-01-01",
+                    },
+                ]
+            ),
+            "WeightedAverageNumberOfSharesOutstandingBasic": _shares(
+                [
+                    {
+                        "start": "2023-10-01",
+                        "end": "2024-09-28",
+                        "val": 15_000_000_000,
+                        "form": "10-K",
+                        "fp": "FY",
+                        "fy": 2024,
+                        "filed": "2024-11-01",
+                    },
+                ]
+            ),
+            "WeightedAverageNumberOfDilutedSharesOutstanding": _shares(
+                [
+                    {
+                        "start": "2023-10-01",
+                        "end": "2024-09-28",
+                        "val": 15_100_000_000,
+                        "form": "10-K",
+                        "fp": "FY",
+                        "fy": 2024,
+                        "filed": "2024-11-01",
                     },
                 ]
             ),
@@ -266,6 +296,9 @@ class TestIncomeStatement:
         assert isinstance(latest, IncomeStatement)
         assert latest.revenue == 391e9
         assert latest.net_income == 93e9
+        assert latest.net_income_attributable == 93e9
+        assert latest.weighted_avg_shares_basic == 15_000_000_000
+        assert latest.weighted_avg_shares_diluted == 15_100_000_000
         assert latest.eps_diluted == 6.08
         assert latest.eps_basic is None
         assert latest.fiscal_date == date(2024, 9, 28)

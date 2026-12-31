@@ -1428,6 +1428,13 @@ class YFinanceProvider(BaseProvider):
             period_str = _yf_period_label(col_date, is_quarterly)
             try:
                 if statement == "income":
+                    attributable = _df_get(df, "Net Income", col)
+                    if attributable is None:
+                        attributable = _df_get(
+                            df,
+                            "Net Income From Continuing Operation Net Minority Interest",
+                            col,
+                        )
                     results.append(
                         IncomeStatement(
                             symbol=sym,
@@ -1452,6 +1459,9 @@ class YFinanceProvider(BaseProvider):
                                 else "Selling General Administrative",
                                 col,
                             ),
+                            net_income_attributable=attributable,
+                            weighted_avg_shares_basic=_df_get(df, "Basic Average Shares", col),
+                            weighted_avg_shares_diluted=_df_get(df, "Diluted Average Shares", col),
                         )
                     )
                 elif statement == "balance":

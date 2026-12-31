@@ -318,6 +318,13 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 # Fundamentals
 ofclient financials AAPL --statement income --period annual
 ofclient info AAPL
+
+Income rows include `net_income_attributable` (parent) and
+`weighted_avg_shares_basic` / `weighted_avg_shares_diluted` when the provider
+reports them. `eps_basic` and `eps_diluted` stay the reported values. Preferred
+dividends can make EPS use income available to common, so attributable income
+divided by weighted shares need not equal reported EPS. Alpha Vantage income
+statements have no weighted-share fields.
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
 ofclient ratios AAPL --period annual --fresh

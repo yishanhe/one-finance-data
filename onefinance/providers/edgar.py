@@ -75,6 +75,9 @@ _INCOME_TAGS: dict[str, list[str]] = {
     "net_income": ["NetIncomeLoss", "ProfitLoss"],
     "eps_basic": ["EarningsPerShareBasic"],
     "eps_diluted": ["EarningsPerShareDiluted"],
+    "net_income_attributable": ["NetIncomeLoss"],
+    "weighted_avg_shares_basic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
+    "weighted_avg_shares_diluted": ["WeightedAverageNumberOfDilutedSharesOutstanding"],
 }
 _BALANCE_TAGS: dict[str, list[str]] = {
     "total_assets": ["Assets"],
@@ -331,6 +334,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         currency="USD",
                         source=_SOURCE,
                         fetched_at=now,
+                        net_income_attributable=val("net_income_attributable"),
+                        weighted_avg_shares_basic=val("weighted_avg_shares_basic"),
+                        weighted_avg_shares_diluted=val("weighted_avg_shares_diluted"),
                     )
                 )
             elif statement == "balance":
@@ -406,7 +412,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             if not tag_data:
                 continue
             units = tag_data.get("units") or {}
-            unit_facts = units.get("USD") or units.get("USD/shares") or []
+            unit_facts = units.get("USD") or units.get("USD/shares") or units.get("shares") or []
             for fact in unit_facts:
                 if not self._period_match(fact, annual=annual, is_duration=is_duration):
                     continue

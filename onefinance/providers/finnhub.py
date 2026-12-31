@@ -64,10 +64,14 @@ _NEXT_EARNINGS_WINDOW_DAYS = 180  # two quarters: past any late or delayed repor
 
 
 def _xbrl_float(vals: dict[str, Any], concepts: list[str]) -> float | None:
-    """Return the first finite fact, preserving explicit zeros."""
+    """Return the first finite fact, preserving explicit zeros.
+
+    Finnhub reports concepts as ``us-gaap:Tag`` or ``us-gaap_Tag``.
+    """
     for concept in concepts:
-        if (value := _safe_float(vals.get(concept))) is not None:
-            return value
+        for key in (concept, concept.replace(":", "_", 1)):
+            if (value := _safe_float(vals.get(key))) is not None:
+                return value
     return None
 
 
@@ -401,6 +405,13 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                                 [
                                     "us-gaap:SellingGeneralAndAdministrativeExpense",
                                 ],
+                            ),
+                            net_income_attributable=_xbrl_float(vals, ["us-gaap:NetIncomeLoss"]),
+                            weighted_avg_shares_basic=_xbrl_float(
+                                vals, ["us-gaap:WeightedAverageNumberOfSharesOutstandingBasic"]
+                            ),
+                            weighted_avg_shares_diluted=_xbrl_float(
+                                vals, ["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding"]
                             ),
                         )
                     )

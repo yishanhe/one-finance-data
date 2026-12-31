@@ -223,6 +223,8 @@ class TestGetFinancials:
                 "netIncome": 112010000000,
                 "eps": 7.36,
                 "epsDiluted": 7.34,
+                "weightedAverageShsOut": 15000000000,
+                "weightedAverageShsOutDil": 15100000000,
             }
         ]
         resp = _mock_response(mock_data)
@@ -235,6 +237,9 @@ class TestGetFinancials:
         assert stmts[0].revenue == 416161000000
         assert stmts[0].period == "2025-FY"
         assert stmts[0].currency == "USD"
+        assert stmts[0].net_income_attributable == 112010000000
+        assert stmts[0].weighted_avg_shares_basic == 15000000000
+        assert stmts[0].weighted_avg_shares_diluted == 15100000000
 
     def test_balance_sheet(self, provider: FMPProvider) -> None:
         mock_data = [

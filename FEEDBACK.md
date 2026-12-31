@@ -14,15 +14,6 @@ failure breakdown lists 13. Reconcile the remaining request before drawing
 conclusions from the failure counts. Count process launches, per-symbol provider
 attempts and user requests separately.
 
-### P0 · Statement reconciliation
-
-- [ ] **Expose attributable earnings and period-weighted share denominators.**
-  Derived gross profit and cost of revenue are now separate candidates in
-  `metadata.derived_candidates`, and conflicting totals are flagged. EPS is
-  always the reported value. `IncomeStatement` has no attributable net income
-  or weighted basic/diluted share fields. Adding them needs a model change and
-  a mapping in each of the six statement providers.
-
 ### P1 · Derivatives and overnight data
 
 - [ ] **Modeled Greeks and multi-leg pricing.** Contracts now carry

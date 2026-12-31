@@ -310,6 +310,8 @@ class TestGetFinancialsIncome:
         assert isinstance(s, IncomeStatement)
         assert s.revenue == 383_285_000_000.0
         assert s.net_income == 96_995_000_000.0
+        assert s.net_income_attributable == 96_995_000_000.0
+        assert s.weighted_avg_shares_basic is None
         assert s.ebitda == 130_000_000_000.0
         assert s.source == "alpha_vantage"
 

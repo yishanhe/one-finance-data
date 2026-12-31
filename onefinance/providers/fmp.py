@@ -419,6 +419,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
             ebitda=_safe_float(item.get("ebitda")),
             research_and_development=_safe_float(item.get("researchAndDevelopmentExpenses")),
             sga_expenses=_safe_float(item.get("sellingGeneralAndAdministrativeExpenses")),
+            net_income_attributable=_safe_float(item.get("netIncome")),
+            weighted_avg_shares_basic=_safe_float(item.get("weightedAverageShsOut")),
+            weighted_avg_shares_diluted=_safe_float(item.get("weightedAverageShsOutDil")),
         )
 
     def _normalise_balance(self, item: dict[str, Any], symbol: str, now: datetime) -> BalanceSheet:

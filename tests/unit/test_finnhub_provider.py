@@ -332,8 +332,49 @@ class TestGetFinancials:
         assert isinstance(stmt, IncomeStatement)
         assert stmt.revenue == 383285000000
         assert stmt.net_income == 96995000000
+        assert stmt.net_income_attributable == 96995000000
         assert stmt.period == "2023-FY"
         assert stmt.source == "finnhub"
+
+    def test_income_statement_accepts_underscore_concepts(self, provider: FinnhubProvider) -> None:
+        payload = {
+            "data": [
+                {
+                    "endDate": "2023-09-30",
+                    "year": 2023,
+                    "quarter": 0,
+                    "report": {
+                        "ic": [
+                            {
+                                "concept": "us-gaap_Revenues",
+                                "value": 383285000000,
+                            },
+                            {
+                                "concept": "us-gaap_NetIncomeLoss",
+                                "value": 96995000000,
+                            },
+                            {
+                                "concept": "us-gaap_WeightedAverageNumberOfSharesOutstandingBasic",
+                                "value": 15000000000,
+                            },
+                            {
+                                "concept": (
+                                    "us-gaap_WeightedAverageNumberOfDilutedSharesOutstanding"
+                                ),
+                                "value": 15100000000,
+                            },
+                        ]
+                    },
+                }
+            ]
+        }
+        with patch.object(provider._client, "get", return_value=_mock_response(payload)):
+            stmt = provider.get_financials("AAPL", "income", "annual")[0]
+        assert isinstance(stmt, IncomeStatement)
+        assert stmt.revenue == 383285000000
+        assert stmt.net_income_attributable == 96995000000
+        assert stmt.weighted_avg_shares_basic == 15000000000
+        assert stmt.weighted_avg_shares_diluted == 15100000000
 
     def test_invalid_statement_raises(self, provider: FinnhubProvider) -> None:
         with pytest.raises(ProviderError) as exc_info:

@@ -1033,6 +1033,176 @@ class OneFinanceClient:
     # Derived — technical indicators computed from price_history
     # -------------------------------------------------------------------
 
+    def get_rank(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Rank tickers by weighted relative strength and show 21-session rank changes."""
+        from onefinance.indicators.universe import scan_universe
+
+        return scan_universe(
+            self,
+            "rank",
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    def get_breadth(
+        self,
+        symbols: list[str],
+        *,
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Measure participation, advances, declines and weekly stages in a ticker list."""
+        from onefinance.indicators.universe import scan_universe
+
+        return scan_universe(
+            self,
+            "breadth",
+            symbols,
+            benchmark=None,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    def get_rotation(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare leadership across sector ETFs (default) or a supplied list."""
+        from onefinance.indicators.universe import scan_universe
+
+        return scan_universe(
+            self,
+            "rotation",
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    def get_regime(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
+        from onefinance.indicators.universe import scan_universe
+
+        return scan_universe(
+            self,
+            "regime",
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    def get_matrix(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        from onefinance.indicators.universe import scan_universe
+
+        return scan_universe(
+            self,
+            "matrix",
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    def get_profile(
+        self,
+        symbol: str,
+        *,
+        window: int = 60,
+        bins: int = 24,
+        value_area: float = 70,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Estimate volume by price from daily ranges. Value area is in percent."""
+        from onefinance.core.series import daily_prices
+        from onefinance.indicators.price_views import profile
+
+        if not 1 <= window <= 1260 or not 2 <= bins <= 200 or not 0 < value_area <= 100:
+            raise InvalidArgumentError(
+                "Use 1–1260 sessions, 2–200 bins and value area above 0 through 100."
+            )
+        series = daily_prices(self, symbol, as_of, provider, no_cache, window * 2 + 14)
+        if len(series.bars) < window:
+            raise InsufficientDataError("Not enough sessions for the requested window.")
+        data = profile(series.bars[-window:], bins, value_area)
+        return dict(data=data, metadata=series.metadata)
+
+    def get_frames(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare trends, breakouts and VCP on completed days, weeks and months."""
+        from onefinance.core.series import daily_prices
+        from onefinance.indicators.price_views import frames
+
+        series = daily_prices(self, symbol, as_of, provider, no_cache, 1900)
+        data = frames(series.bars)
+        return dict(data=data, metadata=series.metadata)
+
     def get_scan(
         self,
         symbols: list[str],

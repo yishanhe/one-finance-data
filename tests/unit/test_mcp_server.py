@@ -292,3 +292,41 @@ async def test_technical_tool_defaults_match_client_and_cli(server: MCPServer) -
             option = "vcp" if key == "with_vcp" else key
             assert cli[option].get("default") == param.default, (command["name"], key)
             assert properties[key].get("default") == param.default, (command["name"], key)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "command", ["rank", "breadth", "rotation", "regime", "matrix", "profile", "frames"]
+)
+async def test_technical_views_share_data(
+    command: str, tmp_path: Path, provider: StubProvider
+) -> None:
+    from unittest.mock import patch
+
+    from pydantic_core import to_jsonable_python
+    from typer.testing import CliRunner
+
+    from onefinance import AsyncOneFinanceClient
+    from onefinance.cli.app import app
+
+    cutoff = "2025-12-31"
+    args: dict[str, object] = {"as_of": cutoff}
+    if command in ("profile", "frames"):
+        args["symbol"] = "QQQ"
+    else:
+        args["symbols"] = ["QQQ"]
+    name = "get_" + command
+    with OneFinanceClient(
+        providers=[provider], fallback_order=["yfinance"], cache_dir=tmp_path / "cache", audit=False
+    ) as client:
+        expected = to_jsonable_python(getattr(client, name)(**args)["data"])
+        async_client = AsyncOneFinanceClient(sync_client=client)
+        result = await getattr(async_client, name)(**args)
+        assert to_jsonable_python(result["data"]) == expected
+        tool_result = await build_server(client).call_tool(name, args)
+        assert isinstance(tool_result, CallToolResult)
+        envelope = tool_result.structured_content
+        assert envelope and envelope["data"] == expected
+        with patch("onefinance.cli.app._make_client", return_value=client):
+            response = CliRunner().invoke(app, [command, "QQQ", "--as-of", cutoff])
+            assert json.loads(response.stdout)["data"] == expected

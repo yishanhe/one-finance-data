@@ -329,7 +329,21 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             filters=["--max-pe", "--min-roe-pct", "--min-net-margin-pct", "--max-debt-equity"],
             metadata=["fundamental_errors", "unknown_fundamentals"],
         )
-    if name in {"scan", "ftd", "structure", "vcp", "stage", "patterns"}:
+    if name in {
+        "scan",
+        "ftd",
+        "structure",
+        "vcp",
+        "stage",
+        "patterns",
+        "regime",
+        "rank",
+        "rotation",
+        "breadth",
+        "matrix",
+        "frames",
+        "profile",
+    }:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
     if name == "stage":
         from onefinance.indicators.stage import (

@@ -80,6 +80,8 @@ def ranking(rows: History, ref: list[PriceBar]) -> Row:
 
 
 def read_symbols(symbols: list[str], filename: str | None) -> list[str]:
+    if isinstance(symbols, str):
+        raise InvalidArgumentError("Pass a list of symbols, e.g. ['AAPL', 'MSFT'].")
     if filename:
         try:
             symbols = [
@@ -143,18 +145,18 @@ def load_histories(
 def scan_universe(
     client: OneFinanceClient,
     command: str,
-    symbols: list[str],
-    filename: str | None,
+    symbols: list[str] | None,
+    *,
     as_of: str | None,
     provider: str | None,
     no_cache: bool,
     benchmark: str | None,
     max_workers: int = 2,
     min_interval_ms: int = 0,
-) -> tuple[Row, Row]:
-    if command in ("rotation", "regime") and not symbols and filename is None:
+) -> Row:
+    if symbols is None and command in ("rotation", "regime"):
         symbols = SECTORS
-    names = read_symbols(symbols, filename)
+    names = read_symbols(symbols if symbols is not None else [], None)
     if benchmark is not None:
         benchmark = normalize_symbol(benchmark)
     histories, errors = load_histories(
@@ -184,7 +186,7 @@ def scan_universe(
     data.update(as_of=end, errors=errors)
     if benchmark:
         data["benchmark"] = benchmark
-    return data, universe_metadata(names, histories, bool(errors))
+    return dict(data=data, metadata=universe_metadata(names, histories, bool(errors)))
 
 
 def universe_metadata(names: list[str], histories: dict[str, PriceSeries], partial: bool) -> Row:

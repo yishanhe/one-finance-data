@@ -217,6 +217,166 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("estimates", lambda: c().get_forward_estimates(symbol))
 
     @tool
+    def get_rank(
+        symbols: list[str],
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Rank tickers by weighted relative strength and show 21-session rank changes."""
+        return _technical(
+            "rank",
+            lambda: c().get_rank(
+                symbols,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_breadth(
+        symbols: list[str],
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Measure participation, advances, declines and weekly stages in a ticker list."""
+        return _technical(
+            "breadth",
+            lambda: c().get_breadth(
+                symbols,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_rotation(
+        symbols: list[str] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare leadership across sector ETFs (default) or a supplied list."""
+        return _technical(
+            "rotation",
+            lambda: c().get_rotation(
+                symbols,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_regime(
+        symbols: list[str] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
+        return _technical(
+            "regime",
+            lambda: c().get_regime(
+                symbols,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_matrix(
+        symbols: list[str],
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        return _technical(
+            "matrix",
+            lambda: c().get_matrix(
+                symbols,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_profile(
+        symbol: str,
+        window: int = 60,
+        bins: int = 24,
+        value_area: float = 70,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Estimate volume by price from daily ranges. Value area is in percent."""
+        return _technical(
+            "profile",
+            lambda: c().get_profile(
+                symbol,
+                window=window,
+                bins=bins,
+                value_area=value_area,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
+    def get_frames(
+        symbol: str,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare trends, breakouts and VCP on completed days, weeks and months."""
+        return _technical(
+            "frames",
+            lambda: c().get_frames(
+                symbol,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
     def get_scan(
         symbols: list[str],
         as_of: str | None = None,

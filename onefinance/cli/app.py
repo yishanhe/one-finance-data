@@ -181,7 +181,7 @@ app = typer.Typer(
       Use rotation for sector ETF strength and changes in leadership.
       Discover detectors offline with patterns list and patterns describe vcp.
       Try patterns AAPL --include earnings-gap --earnings-session YYYY-MM-DD.
-      Python and MCP expose get_structure, get_ftd, get_vcp, get_stage, get_patterns and get_scan.
+      Python and MCP expose get_<command> for all 13 technical scans (e.g. get_regime).
       Use structure for price and volume metrics, ftd for index events,
       vcp for contractions, or patterns for one or more symbols.
       Use --as-of YYYY-MM-DD for a completed NYSE session.
@@ -1752,21 +1752,24 @@ def rank(
 
     Example: ofclient rank NVDA AMD MU --benchmark SPY
     """
-    from onefinance.indicators.universe import scan_universe
+    from onefinance.indicators.universe import read_symbols
 
-    data, meta = scan_universe(
-        _make_client(config),
-        "rank",
-        members(symbols, watchlist, optional=True),
-        symbols_file,
-        as_of,
-        provider,
-        no_cache,
-        benchmark,
-        max_workers,
-        min_interval_ms,
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_rank(
+        read_symbols(tickers, symbols_file),
+        benchmark=benchmark,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
     )
-    _emit(make_envelope("rank", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("rank", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1792,21 +1795,23 @@ def breadth(
 
     Example: ofclient breadth NVDA AMD MU
     """
-    from onefinance.indicators.universe import scan_universe
+    from onefinance.indicators.universe import read_symbols
 
-    data, meta = scan_universe(
-        _make_client(config),
-        "breadth",
-        members(symbols, watchlist, optional=True),
-        symbols_file,
-        as_of,
-        provider,
-        no_cache,
-        None,
-        max_workers,
-        min_interval_ms,
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_breadth(
+        read_symbols(tickers, symbols_file),
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
     )
-    _emit(make_envelope("breadth", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("breadth", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1835,21 +1840,24 @@ def regime(
 
     Example: ofclient regime XLK XLF XLE --benchmark SPY
     """
-    from onefinance.indicators.universe import scan_universe
+    from onefinance.indicators.universe import read_symbols
 
-    data, meta = scan_universe(
-        _make_client(config),
-        "regime",
-        members(symbols, watchlist, optional=True),
-        symbols_file,
-        as_of,
-        provider,
-        no_cache,
-        benchmark,
-        max_workers,
-        min_interval_ms,
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_regime(
+        read_symbols(tickers, symbols_file) if tickers or symbols_file is not None else None,
+        benchmark=benchmark,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
     )
-    _emit(make_envelope("regime", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("regime", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1878,21 +1886,24 @@ def matrix(
 
     Example: ofclient matrix QQQ SMH XLF --benchmark SPY
     """
-    from onefinance.indicators.universe import scan_universe
+    from onefinance.indicators.universe import read_symbols
 
-    data, meta = scan_universe(
-        _make_client(config),
-        "matrix",
-        members(symbols, watchlist, optional=True),
-        symbols_file,
-        as_of,
-        provider,
-        no_cache,
-        benchmark,
-        max_workers,
-        min_interval_ms,
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_matrix(
+        read_symbols(tickers, symbols_file),
+        benchmark=benchmark,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
     )
-    _emit(make_envelope("matrix", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("matrix", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1921,21 +1932,24 @@ def rotation(
 
     Example: ofclient rotation XLK XLF XLE --benchmark SPY
     """
-    from onefinance.indicators.universe import scan_universe
+    from onefinance.indicators.universe import read_symbols
 
-    data, meta = scan_universe(
-        _make_client(config),
-        "rotation",
-        members(symbols, watchlist, optional=True),
-        symbols_file,
-        as_of,
-        provider,
-        no_cache,
-        benchmark,
-        max_workers,
-        min_interval_ms,
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_rotation(
+        read_symbols(tickers, symbols_file) if tickers or symbols_file is not None else None,
+        benchmark=benchmark,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
     )
-    _emit(make_envelope("rotation", data, meta), fmt, summary=summary, fields=fields)
+    _emit(
+        make_envelope("rotation", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1956,18 +1970,21 @@ def profile(
 
     Example: ofclient profile AAPL --window 60 --bins 24 --value-area 70
     """
-    from onefinance.core.series import daily_prices
-    from onefinance.indicators.price_views import profile
-
-    if not 1 <= window <= 1260 or not 2 <= bins <= 200 or not 0 < value_area <= 100:
-        raise InvalidArgumentError(
-            "Use 1–1260 sessions, 2–200 bins and value area above 0 through 100."
-        )
-    series = daily_prices(_make_client(config), symbol, as_of, provider, no_cache, window * 2 + 14)
-    if len(series.bars) < window:
-        raise InsufficientDataError("Not enough sessions for --window.")
-    data = profile(series.bars[-window:], bins, value_area)
-    _emit(make_envelope("profile", data, series.metadata), fmt, summary=summary, fields=fields)
+    result = _make_client(config).get_profile(
+        symbol,
+        window=window,
+        bins=bins,
+        value_area=value_area,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(
+        make_envelope("profile", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()
@@ -1985,12 +2002,18 @@ def frames(
 
     Example: ofclient frames AAPL --as-of 2026-06-30
     """
-    from onefinance.core.series import daily_prices
-    from onefinance.indicators.price_views import frames
-
-    series = daily_prices(_make_client(config), symbol, as_of, provider, no_cache, 1900)
-    data = frames(series.bars)
-    _emit(make_envelope("frames", data, series.metadata), fmt, summary=summary, fields=fields)
+    result = _make_client(config).get_frames(
+        symbol,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(
+        make_envelope("frames", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
 
 
 @app.command()

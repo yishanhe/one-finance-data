@@ -1171,6 +1171,11 @@ def test_dry_run_rejects_what_the_real_call_rejects() -> None:
 )
 def test_usage_errors_are_json(args: list[str], command: str, hint: str) -> None:
     with patch("onefinance.cli.app._make_client") as factory:
+        if command == "matrix":
+            from onefinance.core.client import OneFinanceClient
+
+            client = factory.return_value
+            client.get_matrix.side_effect = OneFinanceClient.get_matrix.__get__(client)
         result = runner.invoke(app, args)
         assert result.exit_code == 1, result.stdout
         payload = json.loads(result.stdout)

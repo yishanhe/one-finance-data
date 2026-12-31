@@ -46,9 +46,12 @@ def test_rank_ties_short_history_and_alignment() -> None:
 
 
 def test_rank_cli_file(tmp_path: Path) -> None:
+    from onefinance.core.client import OneFinanceClient
+
     path = tmp_path / "list.txt"
     path.write_text("spy, AMD\nSPY")
     client = Mock()
+    client.get_rank.side_effect = OneFinanceClient.get_rank.__get__(client)
     bars = series()
     client.get_price_series.return_value = build_price_series(
         "SPY", bars, bars[0].date, bars[-1].date

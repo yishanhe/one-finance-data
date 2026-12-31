@@ -861,6 +861,159 @@ class AsyncOneFinanceClient:
             ttl=ttl,
         )
 
+    async def get_rank(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Rank tickers by weighted relative strength and show 21-session rank changes."""
+        return await asyncio.to_thread(
+            self._client.get_rank,
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_breadth(
+        self,
+        symbols: list[str],
+        *,
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Measure participation, advances, declines and weekly stages in a ticker list."""
+        return await asyncio.to_thread(
+            self._client.get_breadth,
+            symbols,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_rotation(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare leadership across sector ETFs (default) or a supplied list."""
+        return await asyncio.to_thread(
+            self._client.get_rotation,
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_regime(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Combine benchmark FTD, breadth and rotation. Omit symbols for 11 sector ETFs."""
+        return await asyncio.to_thread(
+            self._client.get_regime,
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_matrix(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        return await asyncio.to_thread(
+            self._client.get_matrix,
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_profile(
+        self,
+        symbol: str,
+        *,
+        window: int = 60,
+        bins: int = 24,
+        value_area: float = 70,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Estimate volume by price from daily ranges. Value area is in percent."""
+        return await asyncio.to_thread(
+            self._client.get_profile,
+            symbol,
+            window=window,
+            bins=bins,
+            value_area=value_area,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_frames(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare trends, breakouts and VCP on completed days, weeks and months."""
+        return await asyncio.to_thread(
+            self._client.get_frames,
+            symbol,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
     async def get_scan(
         self,
         symbols: list[str],

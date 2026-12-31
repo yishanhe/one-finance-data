@@ -475,6 +475,34 @@ errors return a JSON error with `INVALID_ARGUMENT` and exit code 1 before
 the command runs. Commands offering `--no-cache` also accept `OFCLIENT_NO_CACHE=1`.
 Use `ofclient capabilities` for option names, defaults and constraints.
 
+## Python, async and MCP technical queries
+
+Use the same method name on `OneFinanceClient`, `AsyncOneFinanceClient` (with
+`await`) and the read-only MCP server. Python returns `data` and `metadata`.
+CLI and MCP wrap those in a JSON envelope. Pass `as_of` as YYYY-MM-DD.
+
+| Methods | Input |
+|---|---|
+| `get_regime`, `get_rotation` | Omit `symbols` for 11 sector ETFs or supply a nonempty list |
+| `get_rank`, `get_matrix`, `get_breadth`, `get_scan` | Nonempty `symbols` list |
+| `get_profile`, `get_frames`, `get_stage`, `get_patterns`, `get_structure`, `get_vcp` | One `symbol` |
+| `get_ftd` | One `symbol`, default `^GSPC` |
+
+```python
+from onefinance import OneFinanceClient
+
+with OneFinanceClient() as client:
+    market = client.get_regime(["XLK", "XLF"], benchmark="SPY")
+    print(market["data"]["ftd"]["state"])
+    print(client.get_matrix(["QQQ"])["data"]["pairs"]["QQQ"]["SPY"])
+    print(client.get_profile("NVDA", window=60, bins=24, value_area=70)["data"]["poc"])
+    print(client.get_frames("NVDA")["data"]["trend_alignment"])
+```
+
+`get_profile` estimates volume by price. Use Python `get_info` or MCP `get_company_info` for a company
+profile. Watchlist files, offline catalog commands, `--summary`, `--fields`
+and `--batch` are CLI conveniences. API clients receive full results.
+
 ## Stable batch output
 
 ```bash

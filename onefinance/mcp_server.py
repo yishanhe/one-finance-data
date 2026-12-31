@@ -229,6 +229,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         min_rvol: float | None = None,
         exclude_earnings_days: int | None = None,
         sort: str = "rs-percentile",
+        diff: int | None = None,
         matched_only: bool = False,
         provider: str | None = None,
         no_cache: bool = False,
@@ -236,6 +237,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
+        Compare with the close 1–252 sessions earlier.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
         """
         return _technical(
@@ -252,6 +254,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 min_rvol=min_rvol,
                 exclude_earnings_days=exclude_earnings_days,
                 sort=sort,
+                diff=diff,
                 matched_only=matched_only,
                 provider=provider,
                 no_cache=no_cache,

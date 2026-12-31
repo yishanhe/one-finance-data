@@ -1696,3 +1696,16 @@ Import merges available ETF holdings and skips unsupported symbols.
 Sources can report only top positions. Historical scans use today's saved
 members, which can bias comparisons. Pass --watchlist to rank, breadth,
 rotation, stage, patterns or scan to include the saved tickers.
+
+## Compare two screening dates
+
+```bash
+ofclient scan NVDA AMD --stage 2 --patterns vcp --diff 5 --matched-only --as-of 2026-12-29
+```
+
+--diff 1–252 reruns the same filters and ranks that many completed sessions
+earlier. Both snapshots use the supplied universe. The comparison reports
+entered, exited and changed (before/after checks, stage, percentile and
+pattern states). Missing histories and indeterminate matches are unavailable.
+--matched-only limits today's results while preserving exits. Current earnings
+exclusions cannot be replayed. Python, async and MCP use diff.

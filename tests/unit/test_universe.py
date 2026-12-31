@@ -128,3 +128,22 @@ def test_local_lists(tmp_path: Path) -> None:
         assert run("add", "chips", "A", "bad!")["status"] == "error"
         assert run("remove", "chips", "amd")["data"]["symbols"] == ["MU"]
         assert run("list")["data"]["names"] == ["chips"]
+
+
+def test_diff_replays_history_and_keeps_exits() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+
+    rows = [b for b in series(0, 500) if _is_trading_day(b.date)]
+    rows[-6] = rows[-6].model_copy(update={"volume": 500})
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "SPY", rows, rows[0].date, rows[-1].date
+    )
+    data = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of="2024-01-05", diff=5, min_rvol=2, matched_only=True
+    )["data"]
+    assert data["results"] == {}
+    assert data["diff"]["exited"] == ["SPY"]
+    assert data["diff"]["as_of"] == rows[-6].date
+    assert client.get_price_series.call_count == 1

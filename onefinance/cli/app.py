@@ -138,6 +138,7 @@ app = typer.Typer(
       Add --intraday for a provisional candle and projected volume.
       Use options-walls NVDA for open interest by strike around the last close.
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
+      Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Use rank for weighted relative strength and 21-session rank changes.
       Use breadth for moving averages, weekly stages and breakout participation.
@@ -1623,6 +1624,7 @@ def scan(
     min_rvol: float | None = None,
     exclude_earnings_days: int | None = None,
     sort: str = "rs-percentile",
+    diff: int | None = typer.Option(None, help="Compare with the close 1–252 sessions earlier."),
     matched_only: bool = False,
     provider: str | None = None,
     no_cache: bool = typer.Option(False, "--no-cache", envvar="OFCLIENT_NO_CACHE"),
@@ -1630,7 +1632,8 @@ def scan(
     """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
     Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
-    Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
+    Compare with the close 1–252 sessions earlier.
+        Sort by rs-percentile, symbol or rvol. Earnings exclusion requires a live scan.
     """
     from onefinance.indicators.screen import screen
     from onefinance.indicators.universe import read_symbols
@@ -1648,6 +1651,7 @@ def scan(
         min_rvol=min_rvol,
         exclude_earnings_days=exclude_earnings_days,
         sort=sort,
+        diff=diff,
         matched_only=matched_only,
         provider=provider,
         no_cache=no_cache,

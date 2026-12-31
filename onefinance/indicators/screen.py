@@ -34,6 +34,7 @@ def screen(
     min_rvol: float | None,
     exclude_earnings_days: int | None,
     sort: str,
+    diff: int | None,
     matched_only: bool,
     provider: str | None,
     no_cache: bool,
@@ -59,7 +60,10 @@ def screen(
         raise InvalidArgumentError("Pivot distance requires --patterns.")
     if exclude_earnings_days is not None and (as_of or exclude_earnings_days < 0):
         raise InvalidArgumentError("Earnings exclusion needs live dates and nonnegative days.")
-    ref = daily_prices(client, benchmark, as_of, provider, no_cache, 1900)
+    if diff is not None and (not 1 <= diff <= 252 or exclude_earnings_days is not None):
+        raise InvalidArgumentError("Use --diff 1–252 without earnings exclusion.")
+    days = 1900 + 2 * (diff or 0)
+    ref = daily_prices(client, benchmark, as_of, provider, no_cache, days)
     end = ref.end
     series = {benchmark: ref}
     errors = {}
@@ -67,106 +71,152 @@ def screen(
         if name == benchmark:
             continue
         try:
-            series[name] = daily_prices(client, name, str(end), provider, no_cache, 1900)
+            series[name] = daily_prices(client, name, str(end), provider, no_cache, days)
         except FinanceError as exc:
             errors[name] = exc.to_dict()
-    rows = {s: series[s].bars for s in names if s in series}
-    if not rows:
-        raise InsufficientDataError("No tickers have usable history.")
-    ranks = ranking(rows, ref.bars)
-    start = end - timedelta(days=400)
-    cache = {
-        s: build_price_series(s, [b for b in item.bars if b.date >= start], start, end)
-        for s, item in series.items()
-    }
-    results: dict[str, Row] = {}
-    for name, history in rows.items():
-        bars = cache[name].bars
-        checks: dict[str, bool | None] = {}
-        try:
-            weeks = weekly_bars(history, WEEK_COUNT)
-            result = weekly_stage(weeks)
-            phase = result["stage"] or 0
-            since = result["stage_since"] if phase == 2 else None
-        except InsufficientDataError:
-            phase = since = None
-        if stage is not None:
-            checks["stage"] = phase == stage if phase is not None else None
-        rs = ranks["results"][name]["percentile"]
-        if rs_min is not None:
-            checks["rs"] = rs >= rs_min if rs is not None else None
-        template = trend_checks(trend(bars))
-        if trend_template:
-            checks["trend_template"] = _all(list(template.values()))
-        rvol = volume_ratio(bars[-1:], bars[-21:-1]) if len(bars) >= 21 else None
-        if min_rvol is not None:
-            checks["rvol"] = rvol >= min_rvol if rvol is not None else None
-        evidence = {}
-        if selected:
-            detected, _ = analyze(
-                client,
-                "patterns",
-                name,
-                str(end),
-                provider,
-                no_cache,
-                include=",".join(selected),
-                series_cache=cache,
-            )
-            evidence = detected["patterns"]
-        hits = [k for k, v in evidence.items() if v["state"] not in _NON_MATCHES]
-        unknown = any(v["state"] == "insufficient_data" for v in evidence.values())
-        if selected:
-            checks["pattern"] = True if hits else None if unknown else False
-        pivots = [evidence[k]["pivot_price"] for k in hits if evidence[k].get("pivot_price")]
-        pivot = min(pivots, key=lambda p: abs(change(bars[-1].close, p)), default=None)
-        distance = change(bars[-1].close, pivot) if pivot else None
-        if max_pivot_distance is not None:
-            checks["pivot"] = abs(distance) <= max_pivot_distance if distance is not None else None
-        earnings = None
-        if exclude_earnings_days is not None:
+
+    def evaluate(lag: int) -> tuple[dict[str, Row], int]:
+        end = ref.bars[-1 - lag].date
+        histories = {
+            s: [b for b in item.bars if end - timedelta(days=1900) <= b.date <= end]
+            for s, item in series.items()
+        }
+        rows = {s: histories[s] for s in names if histories.get(s)}
+        if not rows and not lag:
+            raise InsufficientDataError("No tickers have usable history.")
+        ranks = ranking(rows, histories[benchmark])
+        start = end - timedelta(days=400)
+        cache = {
+            s: build_price_series(s, [b for b in history if b.date >= start], start, end)
+            for s, history in histories.items()
+            if history
+        }
+        results: dict[str, Row] = {}
+        for name, history in rows.items():
+            bars = cache[name].bars
+            checks: dict[str, bool | None] = {}
             try:
-                event = client.get_next_earnings(name, provider=provider, no_cache=no_cache)
-                earnings = event.model_dump(mode="json")
-                checks["earnings"] = (event.report_date - end).days > exclude_earnings_days
-            except FinanceError as exc:
-                earnings = exc.to_dict()
-                checks["earnings"] = None
-        matched = _all(list(checks.values()))
-        if not matched_only or matched:
-            results[name] = dict(
-                symbol=name,
-                matched=matched,
-                checks=checks,
-                stage=phase,
-                base_count=stage_bases(history, since)["base_count"],
-                rs_percentile=rs,
-                trend_checks=template,
-                patterns=hits,
-                evidence=evidence,
-                pivot=pivot,
-                pivot_distance_pct=distance,
-                rvol=rvol,
-                earnings=earnings,
+                weeks = weekly_bars(history, WEEK_COUNT)
+                result = weekly_stage(weeks)
+                phase = result["stage"] or 0
+                since = result["stage_since"] if phase == 2 else None
+            except InsufficientDataError:
+                phase = since = None
+            if stage is not None:
+                checks["stage"] = phase == stage if phase is not None else None
+            rs = ranks["results"][name]["percentile"]
+            if rs_min is not None:
+                checks["rs"] = rs >= rs_min if rs is not None else None
+            template = trend_checks(trend(bars))
+            if trend_template:
+                checks["trend_template"] = _all(list(template.values()))
+            rvol = volume_ratio(bars[-1:], bars[-21:-1]) if len(bars) >= 21 else None
+            if min_rvol is not None:
+                checks["rvol"] = rvol >= min_rvol if rvol is not None else None
+            evidence = {}
+            if selected:
+                detected, _ = analyze(
+                    client,
+                    "patterns",
+                    name,
+                    str(end),
+                    provider,
+                    no_cache,
+                    include=",".join(selected),
+                    series_cache=cache,
+                )
+                evidence = detected["patterns"]
+            hits = [k for k, v in evidence.items() if v["state"] not in _NON_MATCHES]
+            unknown = any(v["state"] == "insufficient_data" for v in evidence.values())
+            if selected:
+                checks["pattern"] = True if hits else None if unknown else False
+            pivots = [evidence[k]["pivot_price"] for k in hits if evidence[k].get("pivot_price")]
+            pivot = min(pivots, key=lambda p: abs(change(bars[-1].close, p)), default=None)
+            distance = change(bars[-1].close, pivot) if pivot else None
+            if max_pivot_distance is not None:
+                checks["pivot"] = (
+                    abs(distance) <= max_pivot_distance if distance is not None else None
+                )
+            earnings = None
+            if exclude_earnings_days is not None:
+                try:
+                    event = client.get_next_earnings(name, provider=provider, no_cache=no_cache)
+                    earnings = event.model_dump(mode="json")
+                    checks["earnings"] = (event.report_date - end).days > exclude_earnings_days
+                except FinanceError as exc:
+                    earnings = exc.to_dict()
+                    checks["earnings"] = None
+            matched = _all(list(checks.values()))
+            if diff or not matched_only or matched:
+                results[name] = dict(
+                    symbol=name,
+                    matched=matched,
+                    checks=checks,
+                    stage=phase,
+                    base_count=stage_bases(history, since)["base_count"],
+                    rs_percentile=rs,
+                    trend_checks=template,
+                    patterns=hits,
+                    evidence=evidence,
+                    pivot=pivot,
+                    pivot_distance_pct=distance,
+                    rvol=rvol,
+                    earnings=earnings,
+                )
+        if sort == "symbol":
+            results = dict(sorted(results.items()))
+        else:
+            key = "rs_percentile" if sort == "rs-percentile" else "rvol"
+            results = dict(
+                sorted(
+                    results.items(),
+                    key=lambda pair: pair[1][key] if pair[1][key] is not None else -1,
+                    reverse=True,
+                )
             )
-    if sort == "symbol":
-        results = dict(sorted(results.items()))
-    else:
-        key = "rs_percentile" if sort == "rs-percentile" else "rvol"
-        results = dict(
-            sorted(
-                results.items(),
-                key=lambda pair: pair[1][key] if pair[1][key] is not None else -1,
-                reverse=True,
-            )
-        )
+        return results, ranks["ranked"]
+
+    results, ranked = evaluate(0)
+    data: Row = dict(as_of=end, benchmark=benchmark, ranked=ranked, results=results, errors=errors)
+    if diff:
+        if len(ref.bars) <= diff:
+            raise InsufficientDataError("Benchmark history shorter than --diff.")
+        old, count = evaluate(diff)
+        data["diff"] = compare(old, results, names)
+        data["diff"].update(as_of=ref.bars[-1 - diff].date, sessions=diff, ranked=count)
+        if matched_only:
+            data["results"] = {s: r for s, r in results.items() if r["matched"]}
     return dict(
-        data=dict(
-            as_of=end, benchmark=benchmark, ranked=ranks["ranked"], results=results, errors=errors
-        ),
+        data=data,
         metadata=dict(
             requested=names,
             partial=bool(errors),
             by_symbol={s: v.metadata for s, v in series.items()},
         ),
     )
+
+
+def compare(previous: dict[str, Row], current: dict[str, Row], names: list[str]) -> Row:
+    changes: Row = dict(entered=[], exited=[], unavailable=[], changed={})
+
+    def summary(row: Row) -> Row:
+        return dict(
+            matched=row["matched"],
+            stage=row["stage"],
+            rs_percentile=row["rs_percentile"],
+            checks=row["checks"],
+            states={k: e["state"] for k, e in row["evidence"].items()},
+        )
+
+    for name in names:
+        before = previous.get(name)
+        after = current.get(name)
+        if not before or not after or before["matched"] is None or after["matched"] is None:
+            changes["unavailable"].append(name)
+            continue
+        if before["matched"] != after["matched"]:
+            changes["entered" if after["matched"] else "exited"].append(name)
+        old, new = summary(before), summary(after)
+        if old != new:
+            changes["changed"][name] = dict(before=old, after=new)
+    return changes

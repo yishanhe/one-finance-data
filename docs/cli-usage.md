@@ -535,7 +535,10 @@ ofclient regime --summary
 `matched` flag, the rule text, `checks` (each with `passed` true/false/null,
 `actual` and `threshold`), `failed` and `unknown` check names,
 `supporting_checks` (the trend template, which does not decide the state) and
-`evidence`. All 91 built-in patterns report rule checks (`coverage: rules`);
+`evidence`. The explanation uses the same snapshot as `state` and evidence.
+With `--within` greater than 1, that snapshot is the latest match. When the
+match has ended, `explanation.current` holds the cutoff checks. All 91
+built-in patterns report rule checks (`coverage: rules`);
 `--format table` prints a checklist:
 
 ```bash

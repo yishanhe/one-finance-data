@@ -604,7 +604,15 @@ _EXPLAINERS = {
     "volume-dry-up": _volume_dry_up,
     **EXTRA_EXPLAINERS,
 }
-_SKIP = {"state", "current_state", "trend", "trend_checks", "contractions", "explanation"}
+_SKIP = {
+    "state",
+    "current_state",
+    "current",
+    "trend",
+    "trend_checks",
+    "contractions",
+    "explanation",
+}
 
 
 def _scalar_evidence(result: Row) -> Row:
@@ -616,7 +624,9 @@ def _scalar_evidence(result: Row) -> Row:
 
 
 def explain_pattern(name: str, result: Row, params: Row) -> Row:
-    state = result.get("current_state") or result.get("state")
+    # ``state`` and evidence describe one snapshot: the latest --within match,
+    # or the cutoff session. ``current_state`` is the cutoff and can differ.
+    state = result.get("state")
     explainer = _EXPLAINERS.get(name)
     if name in ("flat-base", "bull-flag", "bear-flag", "high-tight-flag"):
         checks, evidence = _base(result, params, name)
@@ -664,7 +674,14 @@ def add_explanations(data: Row) -> Row:
         params = row.get("params") or {}
         for name, result in (row.get("patterns") or {}).items():
             if isinstance(result, dict):
-                result["explanation"] = explain_pattern(name, result, params)
+                explanation = explain_pattern(name, result, params)
+                if "matched_on" in result:
+                    explanation["matched_on"] = result["matched_on"]
+                    explanation["current_state"] = result.get("current_state")
+                cutoff = result.get("current")
+                if isinstance(cutoff, dict):
+                    explanation["current"] = explain_pattern(name, cutoff, params)
+                result["explanation"] = explanation
     return data
 
 
@@ -1317,6 +1334,28 @@ def _mark(passed: bool | None) -> str:
     return "✓" if passed is True else "✗" if passed is False else "?"
 
 
+def _render_pattern_checks(lines: list[str], exp: Row, *, indent: str) -> None:
+    if indent == "  " and exp.get("rule"):
+        lines.append(f"{indent}{exp['rule']}")
+    for c in exp["checks"]:
+        actual = _show(c["actual"])
+        text = (
+            f"{actual}" if c["threshold"] is None else f"{actual}  (need {_show(c['threshold'])})"
+        )
+        lines.append(f"{indent}{_mark(c['passed'])} {c['name']:<22} {text}")
+    if exp["coverage"] == "evidence_only":
+        lines.append(f"{indent}(detector reports evidence only; no per-rule checks)")
+    if exp["supporting_checks"]:
+        lines.append(f"{indent}Trend template (not required)")
+        for c in exp["supporting_checks"]:
+            lines.append(f"{indent}  {_mark(c['passed'])} {c['name']}")
+    if exp["evidence"]:
+        lines.append(f"{indent}Evidence")
+        pad = indent + "  "
+        for k, v in exp["evidence"].items():
+            lines.append(f"{pad}{k:<22} {_show(v)}")
+
+
 def render_text(data: Row) -> str:
     """Human checklist for --explain --format table."""
     rows = data["results"].items() if "results" in data else [(data.get("symbol"), data)]
@@ -1327,26 +1366,18 @@ def render_text(data: Row) -> str:
             if not exp:
                 continue
             lines.append(f"{symbol} {name.upper()} — {str(exp['state']).replace('_', ' ').title()}")
-            if exp["rule"]:
-                lines.append(f"  {exp['rule']}")
-            for c in exp["checks"]:
-                actual = _show(c["actual"])
-                text = (
-                    f"{actual}"
-                    if c["threshold"] is None
-                    else f"{actual}  (need {_show(c['threshold'])})"
-                )
-                lines.append(f"  {_mark(c['passed'])} {c['name']:<22} {text}")
-            if exp["coverage"] == "evidence_only":
-                lines.append("  (detector reports evidence only; no per-rule checks)")
-            if exp["supporting_checks"]:
-                lines.append("  Trend template (not required)")
-                for c in exp["supporting_checks"]:
-                    lines.append(f"    {_mark(c['passed'])} {c['name']}")
-            if exp["evidence"]:
-                lines.append("  Evidence")
-                for k, v in exp["evidence"].items():
-                    lines.append(f"    {k:<22} {_show(v)}")
+            if exp.get("matched_on"):
+                note = f"  Matched on {exp['matched_on']}"
+                current_state = exp.get("current_state")
+                if current_state and current_state != exp["state"]:
+                    note += f"; cutoff {str(current_state).replace('_', ' ')}"
+                lines.append(note)
+            _render_pattern_checks(lines, exp, indent="  ")
+            cutoff = exp.get("current")
+            if cutoff:
+                title = str(cutoff["state"]).replace("_", " ").title()
+                lines.append(f"  Cutoff — {title}")
+                _render_pattern_checks(lines, cutoff, indent="    ")
             lines.append("")
     for symbol, error in (data.get("errors") or {}).items():
         lines.append(f"{symbol}: {error.get('code')} {error.get('message')}")

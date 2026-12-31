@@ -888,6 +888,15 @@ def test_recent_matches_preserve_latest_evidence_and_current_state() -> None:
         assert evidence["match_dates"] == ["2024-01-04"]
         assert evidence["current_state"] == "no_pattern"
         assert evidence["close"] == 103
+        assert evidence["current"]["state"] == "no_pattern"
+        assert evidence["current"]["close"] == 100
+        explained = json.loads(runner.invoke(app, [*args, "--within", "3", "--explain"]).stdout)
+        explanation = explained["data"]["patterns"]["level-hold"]["explanation"]
+        assert explanation["state"] == "above" and explanation["matched"] is True
+        assert explanation["failed"] == []
+        assert explanation["current_state"] == "no_pattern"
+        assert explanation["current"]["matched"] is False
+        assert "Close away from level" in explanation["current"]["failed"]
         assert json.loads(runner.invoke(app, args).stdout)["data"]["patterns"] == {}
         short = runner.invoke(app, [*args, "--within", "5"])
         assert json.loads(short.stdout)["error"]["code"] == "INSUFFICIENT_DATA"
@@ -919,6 +928,7 @@ def test_pattern_documentation_matches_cli_manifest() -> None:
     assert f"Weekly mode runs {len(weekly['default'])} detectors" in readme
     assert "weekly" in help_text and "weekly" in runner.invoke(app, ["--help"]).stdout
     assert "matched_on" in help_text and "current_state" in help_text
+    assert "explanation.current" in help_text
     for key in patterns["within"]["fields"]:
         assert key in readme and key in help_text
 
@@ -976,6 +986,7 @@ def test_weekly_cli_replay_matches_standalone_and_skips_open_week() -> None:
         for name, match in replay["data"]["patterns"].items():
             assert match["matched_on"] == "2024-01-19"
             assert match["current_state"] == "no_pattern"
+            assert match["current"]["state"] == "no_pattern"
             assert single["data"]["patterns"][name].items() <= match.items()
 
 

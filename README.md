@@ -996,6 +996,7 @@ least once. Each detector reports the following fields.
 | `matched_on` | Latest matching session, or null. |
 | `match_dates` | All matching sessions, oldest first. An ongoing setup can appear on multiple dates. |
 | `current_state` | State on the cutoff session, even if the previous match has since failed. |
+| `current` | Cutoff evidence when `current_state` differs from `state`. |
 
 A match date records when a scan qualified. Check the detector's event
 dates for when a breakout or other underlying event began. Each cutoff
@@ -1760,7 +1761,10 @@ ofclient regime --summary
 `matched` flag, the rule text, `checks` (each with `passed` true/false/null,
 `actual` and `threshold`), `failed` and `unknown` check names,
 `supporting_checks` (the trend template, which does not decide the state) and
-`evidence`. All 91 built-in patterns report rule checks (`coverage: rules`);
+`evidence`. The explanation uses the same snapshot as `state` and evidence.
+With `--within` greater than 1, that snapshot is the latest match. When the
+match has ended, `explanation.current` holds the cutoff checks. All 91
+built-in patterns report rule checks (`coverage: rules`);
 `--format table` prints a checklist:
 
 ```bash

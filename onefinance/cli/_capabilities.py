@@ -365,6 +365,10 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 rules="checks list the detector rules for all 91 built-in patterns",
                 evidence_only="only unregistered or custom detectors omit rule checks",
             ),
+            within=(
+                "explanation describes the same snapshot as state and evidence; "
+                "when current_state differs, explanation.current holds the cutoff checks"
+            ),
             table="--format table prints a checklist",
         )
     if name == "vcp":
@@ -653,7 +657,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 "default": 1,
                 "selection": "For N > 1, latest match or cutoff result when unmatched.",
                 "metadata": ["window_start", "unavailable_sessions"],
-                "fields": ["matched_on", "match_dates", "current_state"],
+                "fields": ["matched_on", "match_dates", "current_state", "current"],
             },
         }
     if name == "indicators":

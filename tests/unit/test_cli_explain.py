@@ -41,6 +41,45 @@ def test_insufficient_data_has_null_matched() -> None:
     assert explain_pattern("nr7", dict(state="insufficient_data"), {})["matched"] is None
 
 
+def test_explain_uses_match_snapshot_when_cutoff_state_differs() -> None:
+    result = dict(
+        state="matched",
+        current_state="no_pattern",
+        daily_range=2.56,
+        previous_min=4.46,
+    )
+    exp = explain_pattern("nr7", result, {})
+    assert exp["state"] == "matched" and exp["matched"] is True
+    assert exp["failed"] == []
+
+
+def test_within_explain_keeps_cutoff_checks_on_ended_match() -> None:
+    data: dict[str, Any] = dict(
+        params={},
+        patterns={
+            "nr7": dict(
+                state="matched",
+                current_state="no_pattern",
+                matched_on="2024-01-04",
+                daily_range=2.56,
+                previous_min=4.46,
+                current=dict(state="no_pattern", daily_range=5.24, previous_min=3.69),
+            )
+        },
+    )
+    add_explanations(data)
+    exp = data["patterns"]["nr7"]["explanation"]
+    assert exp["matched"] is True and exp["failed"] == []
+    assert exp["matched_on"] == "2024-01-04" and exp["current_state"] == "no_pattern"
+    assert exp["current"]["matched"] is False
+    assert exp["current"]["failed"] == ["Narrowest range of 7"]
+    text = render_text(data)
+    assert "NR7 — Matched" in text
+    assert "Matched on 2024-01-04; cutoff no pattern" in text
+    assert "Cutoff — No Pattern" in text
+    assert "✗ Narrowest range of 7" in text
+
+
 def test_other_detectors_report_evidence_only() -> None:
     exp = explain_pattern(
         "custom-detector", dict(state="matched", pivot_price=10.0, events=[1]), {}

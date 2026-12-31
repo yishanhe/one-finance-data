@@ -594,13 +594,17 @@ def analyze(
                             if name == "breakout":
                                 pivots[day] = evidence["pivot_price"]
             for name in selected:
-                current = detections[name]["state"]
+                cutoff_evidence = dict(detections[name])
+                current_state = cutoff_evidence["state"]
+                latest = matches.get(name, cutoff_evidence)
                 detections[name] = dict(
-                    matches.get(name, detections[name]),
-                    current_state=current,
+                    latest,
+                    current_state=current_state,
                     matched_on=dates[name][-1] if dates[name] else None,
                     match_dates=dates[name],
                 )
+                if current_state != latest["state"]:
+                    detections[name]["current"] = cutoff_evidence
                 if name in events:
                     detections[name]["event_dates"] = events[name]
                 if lifecycle:

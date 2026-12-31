@@ -2483,8 +2483,11 @@ def patterns(
 
     With --within greater than 1, state and evidence describe the latest
     match, or the cutoff if none matched. Check matched_on, match_dates and
-    current_state. Ongoing setups can match on multiple dates. Check
-    metadata.unavailable_sessions for gaps in detector coverage.
+    current_state. When the match has ended, current holds the cutoff
+    evidence. --explain uses the same snapshot as state, and adds
+    explanation.current for the cutoff. Ongoing setups can match on
+    multiple dates. Check metadata.unavailable_sessions for gaps in
+    detector coverage.
 
     Example: ofclient patterns NVDA --include spring,upthrust --within 5 --matched-only
     """

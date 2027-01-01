@@ -1598,6 +1598,29 @@ both available citations. Differences use original units, including
 fractions for margins entered as fractions. Percentage changes divide by
 the absolute baseline. Incompatible definitions suppress arithmetic.
 
+**Management guidance.** `ofclient guidance ABC --input guidance.json`
+and `get_guidance("ABC", inputs=packet)` read cited release excerpts
+supplied by the caller. The caller identifies the period, metric, basis,
+units and issue time. A fictional example follows.
+
+```json
+{"symbol":"ABC","releases":[
+  {"metric":"revenue","frequency":"annual","fiscal_start":"2026-01-01","fiscal_date":"2026-12-31","basis":"gaap","unit":"USD","as_of":"2026-10-21T16:15:00-04:00","citation":"Q3 release p2","excerpt":"We expect revenue of $110 to $120 million."}
+]}
+```
+
+Use one range per excerpt or set `range_text` to the exact range within
+it. Use explicit amounts in whole units, thousand, million or billion,
+or percentages with unit `fraction`. Optional arrays `consensus` and
+`actuals` use the same keys with numeric `value` in normalized units
+in place of `excerpt`. Revisions compare consecutive like-for-like
+ranges. The latest matching consensus strictly before the release is
+used. Implied Q4 subtracts three contiguous disclosed quarters from each
+annual bound. Supported USD flows are revenue, operating income, net
+income, EBIT, EBITDA, capex (`capital_expenditure`), operating cash flow
+and free cash flow. EPS, ratios and percentages are excluded. Verify
+source definitions, timestamps and unit scales before use.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

@@ -522,6 +522,15 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_guidance(symbol: str, inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+        return _call(
+            "guidance",
+            lambda: c().get_guidance(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

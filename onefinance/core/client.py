@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
@@ -969,6 +970,14 @@ class OneFinanceClient:
         from onefinance.core.model_diff import build_model_diff
 
         return build_model_diff(self, symbol, baseline=baseline, current=current, no_cache=no_cache)
+
+    def get_guidance(
+        self, symbol: str, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> GuidanceHistory:
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+        from onefinance.core.guidance import build_guidance
+
+        return build_guidance(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""

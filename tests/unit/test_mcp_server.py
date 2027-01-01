@@ -812,3 +812,20 @@ async def test_revisions_cli_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert result["data"]["revisions"][0]["changes"]["7d"]["change_pct"] == 100
+
+
+@pytest.mark.asyncio
+async def test_guidance_cli_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_guidance import packet
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        path = tmp_path / "guidance.json"
+        path.write_text(json.dumps(packet()))
+        result = invoke(client, ["guidance", "ABC", "--input", str(path)])
+        response = await build_server(client).call_tool(
+            "get_guidance", dict(symbol="ABC", inputs=packet())
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]

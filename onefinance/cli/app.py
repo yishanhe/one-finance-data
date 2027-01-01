@@ -1326,6 +1326,47 @@ def model_diff(
 
 
 @app.command()
+def guidance(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    path: str = typer.Option(..., "--input", help="JSON file of dated, cited inputs."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Extract cited guidance ranges, revisions, consensus gaps and residual quarters.
+
+    EXAMPLES
+      ofclient guidance ABC --input guidance.json
+    """
+    try:
+        from pathlib import Path
+
+        try:
+            inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read input JSON.") from exc
+        if path is not None and not isinstance(inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_guidance(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "guidance",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("guidance", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

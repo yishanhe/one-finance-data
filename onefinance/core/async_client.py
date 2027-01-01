@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
@@ -454,6 +455,14 @@ class AsyncOneFinanceClient:
             baseline=baseline,
             current=current,
             no_cache=no_cache,
+        )
+
+    async def get_guidance(
+        self, symbol: str, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> GuidanceHistory:
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+        return await asyncio.to_thread(
+            self._client.get_guidance, symbol, inputs=inputs, no_cache=no_cache
         )
 
     async def get_drivers(

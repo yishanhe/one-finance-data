@@ -183,7 +183,7 @@ within a priority. Check each item in its implementation commit.
   Show which estimates became actuals and changes to the forecast, margins and
   valuation since a supplied or saved baseline. Link every changed cell to
   evidence.
-- [ ] R043 **Guidance history** (Adapter)
+- [x] R043 **Guidance history** (Adapter)
   Capture management ranges, period, definition, issue date and revisions from
   releases. Compare midpoint with aligned consensus. Derive residual quarters
   only for additive items.
@@ -194,6 +194,9 @@ within a priority. Check each item in its implementation commit.
 - [ ] R106 **Extract issuer reconciliations from release exhibits** (Adapter)
   Populate R021 disclosure inputs from R047 exhibits with table coordinates.
   Keep ambiguous definitions and units unverified.
+- [ ] R109 **Locate guidance in release exhibits** (Adapter)
+  Use R047 exhibit links to populate R043 excerpts, fiscal intervals and
+  citations. Keep ambiguous ranges and adjusted definitions for review.
 - [ ] R048 **Filing comparisons** (Reuse)
   Diff comparable MD&A, risks, litigation and market-risk sections across
   accessions. Return added, changed and removed passages with offsets on both

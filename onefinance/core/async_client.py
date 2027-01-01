@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
+    from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
@@ -436,6 +437,23 @@ class AsyncOneFinanceClient:
         """Measure earnings gaps and 1, 5 and 20-session returns against a benchmark."""
         return await asyncio.to_thread(
             self._client.get_reactions, symbol, benchmark=benchmark, limit=limit, no_cache=no_cache
+        )
+
+    async def get_model_diff(
+        self,
+        symbol: str,
+        *,
+        baseline: dict[str, Any],
+        current: dict[str, Any],
+        no_cache: bool = False,
+    ) -> ModelDiff:
+        """Trace model revisions, new actuals, margins and valuation to cited cells."""
+        return await asyncio.to_thread(
+            self._client.get_model_diff,
+            symbol,
+            baseline=baseline,
+            current=current,
+            no_cache=no_cache,
         )
 
     async def get_drivers(

@@ -952,6 +952,27 @@ reaction close. Both use split-adjusted price returns without dividends.
 bars or unfinished windows stay null. Sample counts and median excess
 returns summarize the valid `returns` observations for each horizon.
 
+**Model changes.** `ofclient model-diff ABC --baseline before.json --current after.json`
+or `get_model_diff("ABC", baseline=before, current=after)` compares two
+dated versions. Either input can also be a saved model-diff result
+(reuses its current version) or a dated estimate snapshot from revisions.
+An example version for one quarterly estimate follows.
+
+```json
+{"symbol":"ABC","as_of":"2026-09-29T11:00:00Z","cells":[
+  {"metric":"eps","frequency":"quarterly","fiscal_date":"2026-09-30","kind":"estimate","value":1.5,"unit":"USD/share","basis":"gaap","scenario":"base","as_of":"2026-09-28T11:00:00Z","citation":"model v3, EPS!C7"}
+]}
+```
+
+Use `actual` for releases and `valuation` for price targets or multiples.
+Use `frequency: snapshot` without fiscal_date for point values. Match by
+metric, annual or quarterly fiscal end (or snapshot), and scenario.
+A new horizon produces added and removed cells. A forecast becoming an
+actual is reported even if its value is unchanged. Each change carries
+both available citations. Differences use original units, including
+fractions for margins entered as fractions. Percentage changes divide by
+the absolute baseline. Incompatible definitions suppress arithmetic.
+
 ## Combined technical and fundamental screens
 
 ```bash

@@ -179,7 +179,7 @@ within a priority. Check each item in its implementation commit.
   Align before-open and after-close reports to the correct trading session.
   Extend existing gap and drift logic across events with 1, 5 and 20-session
   benchmark-adjusted returns.
-- [ ] R042 **Model update diff** (History)
+- [x] R042 **Model update diff** (History)
   Show which estimates became actuals and changes to the forecast, margins and
   valuation since a supplied or saved baseline. Link every changed cell to
   evidence.

@@ -509,6 +509,19 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_model_diff(
+        symbol: str, baseline: dict[str, Any], current: dict[str, Any], no_cache: bool = False
+    ) -> dict[str, Any]:
+        """Trace model revisions, new actuals, margins and valuation to cited cells."""
+        return _call(
+            "model-diff",
+            lambda: c().get_model_diff(
+                symbol, baseline=baseline, current=current, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

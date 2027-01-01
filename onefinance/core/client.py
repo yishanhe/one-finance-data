@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
+    from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
@@ -955,6 +956,19 @@ class OneFinanceClient:
         from onefinance.core.reactions import build_reactions
 
         return build_reactions(self, symbol, benchmark=benchmark, limit=limit, no_cache=no_cache)
+
+    def get_model_diff(
+        self,
+        symbol: str,
+        *,
+        baseline: dict[str, Any],
+        current: dict[str, Any],
+        no_cache: bool = False,
+    ) -> ModelDiff:
+        """Trace model revisions, new actuals, margins and valuation to cited cells."""
+        from onefinance.core.model_diff import build_model_diff
+
+        return build_model_diff(self, symbol, baseline=baseline, current=current, no_cache=no_cache)
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""

@@ -1280,6 +1280,52 @@ def reactions(
 
 
 @app.command()
+def model_diff(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    old: str = typer.Option(
+        ..., "--baseline", help="Prior model, saved model-diff or dated estimates snapshot."
+    ),
+    new: str = typer.Option(..., "--current", help="Current model or dated estimates snapshot."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Trace model revisions, new actuals, margins and valuation to cited cells.
+
+    EXAMPLES
+      ofclient model-diff ABC --baseline before.json --current after.json
+    """
+    try:
+        from pathlib import Path
+
+        try:
+            baseline, current = [
+                json.loads(Path(p).read_text(encoding="utf-8")) for p in (old, new)
+            ]
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read model versions.") from exc
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_model_diff(
+                symbol, baseline=baseline, current=current, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "model-diff",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("model-diff", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

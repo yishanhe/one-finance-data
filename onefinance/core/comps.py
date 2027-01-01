@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
+from onefinance.core.manifest import ComparisonInputs, RunManifest, capture, restore
 from onefinance.core.models import FinanceModel
 from onefinance.core.quality import ratio_metadata, statement_quality
 from onefinance.core.research import Budget, ResearchRow, research_symbols, run_research
@@ -120,6 +121,7 @@ def _percentile(values: list[float], p: float) -> float | None:
 
 
 class PeerComparison(FinanceModel):
+    manifest: RunManifest | None = None
     target: str
     selection: str
     selection_source: str | None
@@ -312,6 +314,7 @@ def build_comps(
     max_workers: int,
     request_budget: int,
     no_cache: bool,
+    manifest: bool = False,
 ) -> PeerComparison:
     target = research_symbols([symbol], max_workers)[0]
     benchmark = normalize_symbol(benchmark)
@@ -331,21 +334,40 @@ def build_comps(
         if not names:
             raise InvalidArgumentError("Supply a peer distinct from the target.")
     pack = run_research(client, [target, *names], benchmark, max_workers, budget, no_cache)
-    perf = pack.benchmark_return
-    rows = [compare_row(row) for row in pack.rows]
-    return PeerComparison(
-        target=target,
+    inputs = ComparisonInputs(
+        pack=pack,
         selection="suggested" if peers is None else "supplied",
         selection_source=source,
         selection_fetched_at=stamp,
         omitted_peers=omitted,
-        benchmark=benchmark,
+    )
+    return _calculate(inputs, capture(inputs) if manifest else None)
+
+
+def replay_comps(manifest: RunManifest | dict[str, Any]) -> PeerComparison:
+    """Validate and recompute a captured comparison without any providers."""
+    return _calculate(*restore(manifest))
+
+
+def _calculate(inputs: ComparisonInputs, manifest: RunManifest | None) -> PeerComparison:
+    pack = inputs.pack
+    source, stamp = inputs.selection_source, inputs.selection_fetched_at
+    perf = pack.benchmark_return
+    rows = [compare_row(row) for row in pack.rows]
+    return PeerComparison(
+        target=rows[0].symbol,
+        manifest=manifest,
+        selection=inputs.selection,
+        selection_source=source,
+        selection_fetched_at=stamp,
+        omitted_peers=inputs.omitted_peers,
+        benchmark=pack.benchmark,
         return_start=perf.start if perf else None,
         return_end=perf.end if perf else None,
         rows=rows,
         statistics=peer_stats(rows[0], rows[1:]),
-        requests_used=budget.used,
-        request_budget=budget.limit,
+        requests_used=pack.requests_used,
+        request_budget=pack.request_budget,
         sources=sorted(set(pack.sources) | ({source} if source else set())),
         fetched_at=min((t for t in (stamp, pack.fetched_at) if t), default=None),
         benchmark_error=pack.benchmark_error,

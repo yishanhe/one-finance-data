@@ -202,7 +202,9 @@ _EXAMPLES: dict[str, list[str]] = {
     "short-interest": ["ofclient short-interest AAPL"],
     "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
     "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
+    "comps-replay": ["ofclient comps-replay comparison.json"],
     "comps": [
+        "ofclient comps AAPL --peers MSFT --manifest",
         "ofclient comps AAPL --peers MSFT,GOOGL",
         "ofclient comps AAPL --peers MSFT,GOOGL --fields statistics.pe_ratio",
     ],
@@ -840,6 +842,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "industry": m.SectorInfo,
         "identity": IdentityCheck,
         "statement-check": StatementCheck,
+        "comps-replay": PeerComparison,
         "comps": PeerComparison,
         "research": ResearchBatch,
         "ev": EnterpriseValue,
@@ -871,7 +874,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["row_fields"] = describe(Listing)["fields"]
         if name == "statement-check":
             base["period_fields"] = describe(PeriodCheck)["fields"]
-        if name == "comps":
+        if name in {"comps", "comps-replay"}:
             base["row_fields"] = describe(PeerRow)["fields"]
             base["statistics_fields"] = describe(PeerStats)["fields"]
         if name == "research":

@@ -826,15 +826,28 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool
+    def replay_comps(manifest: dict[str, Any]) -> dict[str, Any]:
+        """Recompute peer comparison from get_comps data.manifest offline without provider calls."""
+        from onefinance.core.comps import replay_comps as replay
+
+        return _call(
+            "comps-replay",
+            lambda: replay(manifest),
+            quality=lambda r: {**r.metadata(), "offline": True},
+        )
+
+    @tool
     def get_comps(
         symbol: str,
         peers: list[str] | None = None,
         benchmark: str = "SPY",
         max_workers: int = 4,
         request_budget: int = 64,
+        manifest: bool = False,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Compare FY growth, margins, returns, leverage and valuations.
+        Set manifest=True to support offline replay_comps.
         Statistics exclude the target. Premium uses a positive peer median.
         Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
         Budget counts client endpoint calls, including cache hits, not HTTP requests.
@@ -848,6 +861,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 benchmark=benchmark,
                 max_workers=max_workers,
                 request_budget=request_budget,
+                manifest=manifest,
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),

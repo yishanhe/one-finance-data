@@ -482,6 +482,7 @@ class AsyncOneFinanceClient:
         benchmark: str = "SPY",
         max_workers: int = 4,
         request_budget: int = 64,
+        manifest: bool = False,
         no_cache: bool = False,
     ) -> PeerComparison:
         return await asyncio.to_thread(
@@ -491,6 +492,7 @@ class AsyncOneFinanceClient:
             benchmark=benchmark,
             max_workers=max_workers,
             request_budget=request_budget,
+            manifest=manifest,
             no_cache=no_cache,
         )
 

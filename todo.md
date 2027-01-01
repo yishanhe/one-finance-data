@@ -92,9 +92,10 @@ within a priority. Check each item in its implementation commit.
 - [x] R007 **Issuer and security identity** (Adapter)
   Connect issuer, CIK, listing, currency, share class, ADR ratio and symbol
   aliases. Flag subsidiaries and ambiguous matches before batching.
-- [ ] R008 **Reproducible research runs** (Reuse)
+- [x] R008 **Reproducible research runs** (Reuse)
   Return an immutable input manifest, calculation version, timestamps, source
   ages and warnings. Let another agent replay the same calculation offline.
+  - [x] Capture normalized research inputs and replay comps rows and statistics.
 - [ ] R009 **Compact MCP results** (Reuse)
   Support selected metrics, period limits, pagination and evidence IDs for
   drill-down. Preserve exclusions and partial failures in compact responses.
@@ -281,6 +282,9 @@ within a priority. Check each item in its implementation commit.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R105 **Replay upstream calculations** (History)
+  Include raw balance components, price bars and adjustment history to rebuild
+  EV and returns before applying the comparison calculation.
 - [ ] R104 **Calendar month-end reconciliation** (Adapter)
   Yahoo dated AAPL FY2026 at September 30, while EDGAR reported September 26.
   Link calendar labels to issuer fiscal periods only with independent evidence.

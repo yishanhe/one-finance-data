@@ -1864,12 +1864,15 @@ class OneFinanceClient:
         benchmark: str = "SPY",
         max_workers: int = 4,
         request_budget: int = 64,
+        manifest: bool = False,
         no_cache: bool = False,
     ) -> PeerComparison:
         """Compare a target with supplied peers or up to eight suggested peers."""
         from onefinance.core.comps import build_comps
 
-        return build_comps(self, symbol, peers, benchmark, max_workers, request_budget, no_cache)
+        return build_comps(
+            self, symbol, peers, benchmark, max_workers, request_budget, no_cache, manifest
+        )
 
     def get_research(
         self,

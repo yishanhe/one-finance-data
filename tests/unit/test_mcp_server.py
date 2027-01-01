@@ -571,3 +571,20 @@ async def test_identity_cli_and_mcp(tmp_path: Path) -> None:
         response = await build_server(client).call_tool("get_identity", {"symbols": ["ABC"]})
         assert isinstance(response, CallToolResult) and response.structured_content
         assert response.structured_content["data"] == cli["data"]
+
+
+@pytest.mark.asyncio
+async def test_replay_comps_offline(tmp_path: Path) -> None:
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        server = build_server(client)
+        run = await server.call_tool(
+            "get_comps", {"symbol": "ABC", "peers": ["XYZ"], "manifest": True}
+        )
+        assert isinstance(run, CallToolResult) and run.structured_content
+        data = run.structured_content["data"]
+        replay = await server.call_tool("replay_comps", {"manifest": data["manifest"]})
+        assert isinstance(replay, CallToolResult) and replay.structured_content
+        assert replay.structured_content["data"] == data
+        assert replay.structured_content["metadata"]["offline"]

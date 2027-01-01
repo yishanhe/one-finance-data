@@ -159,3 +159,33 @@ def test_single_peer_and_nonpositive_median() -> None:
     assert pe.target_premium_pct == 0
     assert stats["net_margin"].target_premium_pct is None
     assert stats["net_margin"].premium_exclusion == "nonpositive_median"
+
+
+def test_replay_integrity_and_version(tmp_path: Path) -> None:
+    import json
+
+    from onefinance.core.comps import replay_comps
+
+    with research_client(tmp_path) as client:
+        run = client.get_comps("ABC", ["BAD"], manifest=True)
+        assert run.manifest and run.manifest.source_ages and run.manifest.warnings
+        assert replay_comps(run.manifest) == run
+        manifest = run.manifest.model_dump(mode="json")
+        assert replay_comps(manifest) == run
+        for key, value in (
+            ("inputs_json", "{}"),
+            ("calculation_version", "comps/2"),
+            ("warnings", []),
+        ):
+            with pytest.raises(InvalidArgumentError):
+                replay_comps({**manifest, key: value})
+        out = invoke(client, ["comps", "ABC", "--peers", "BAD", "--manifest"])
+        out["data"]["statistics"] = {}
+        path = tmp_path / "comparison.json"
+        path.write_text(json.dumps(out))
+        assert isinstance(client.get_price_history, Mock)
+        client.get_price_history.reset_mock()
+        result = invoke(client, ["comps-replay", str(path)])
+        client.get_price_history.assert_not_called()
+        assert result["metadata"]["offline"] and result["data"]["statistics"]
+        assert result["data"]["rows"] == out["data"]["rows"]

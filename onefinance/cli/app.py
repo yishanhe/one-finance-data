@@ -2748,6 +2748,47 @@ def patterns(
 
 
 @app.command()
+def comps_replay(
+    path: str = typer.Argument(..., help="Saved JSON from comps --manifest, or - to read stdin."),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+) -> None:
+    """Validate a comparison manifest and recompute rows and peer statistics offline.
+    Accepts the original CLI JSON, the data object, or its manifest alone.
+
+    EXAMPLES
+      ofclient comps-replay comparison.json --fields statistics.pe_ratio
+    """
+    from pathlib import Path
+
+    from onefinance.core.comps import replay_comps
+
+    try:
+        payload = json.loads(
+            sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        )
+        if not isinstance(payload, dict):
+            raise InvalidArgumentError("Expected a JSON object.")
+        data = payload.get("data", payload)
+        if not isinstance(data, dict):
+            raise InvalidArgumentError("Missing comparison data.")
+        result = replay_comps(data.get("manifest", data))
+        _emit(
+            make_envelope(
+                "comps-replay",
+                result.model_dump(mode="json"),
+                {**result.metadata(), "offline": True},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("comps-replay", exc)
+    except (OSError, ValueError):
+        _error_exit("comps-replay", InvalidArgumentError("Cannot read comparison JSON."))
+
+
+@app.command()
 def comps(
     symbol: str = typer.Argument(..., help="Target ticker."),
     peers: str | None = typer.Option(
@@ -2757,6 +2798,9 @@ def comps(
     max_workers: int = typer.Option(4, min=1, max=16, help="Maximum concurrent symbols."),
     request_budget: int = typer.Option(
         64, min=1, help="Client calls, including batches, cache hits and explicit retries."
+    ),
+    manifest: bool = typer.Option(
+        False, "--manifest", help="Embed versioned inputs for offline comps-replay."
     ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
@@ -2772,6 +2816,7 @@ def comps(
     EXAMPLES
       ofclient comps AAPL --peers MSFT,GOOGL
       ofclient comps AAPL --fields statistics.pe_ratio
+      ofclient comps AAPL --peers MSFT --manifest
     """
     try:
         client = _make_client(config)
@@ -2782,6 +2827,7 @@ def comps(
                 benchmark=benchmark,
                 max_workers=max_workers,
                 request_budget=request_budget,
+                manifest=manifest,
                 no_cache=no_cache,
             )
         _emit(

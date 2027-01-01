@@ -1487,6 +1487,25 @@ gives the same value throughout. Empty samples return null quantiles.
 `target_premium_pct` is 100 × (target / median − 1) for a positive median
 and an available target. Otherwise see `premium_exclusion`.
 
+**Reproduce a comparison offline.** Opt in with `manifest=True` on
+`get_comps` in Python, Async or MCP, or save the CLI JSON.
+
+```bash
+ofclient comps AAPL --peers MSFT,GOOGL --manifest > comparison.json
+ofclient comps-replay comparison.json --fields statistics.pe_ratio
+```
+
+Pass the returned manifest to the MCP tool `replay_comps` or the Python
+function `onefinance.core.comps.replay_comps`. CLI replay also accepts
+`-` for stdin. Replay uses the captured normalized research inputs, including
+the EV bridge and performance, to recalculate peer rows and statistics.
+It ignores saved outputs, makes no provider calls and preserves original
+request counts. Inspect `metadata.offline`, `calculation_version`,
+`captured_at`, per-source oldest fetch times and ages in seconds, and warnings.
+The frozen manifest stores a JSON string and SHA-256 checksum. Keep it
+unchanged. Unsupported versions and altered inputs are rejected. The
+checksum detects corruption and does not authenticate the sender.
+
 **Batch research.** `ofclient research AAPL MSFT --benchmark QQQ` and
 `get_research(["AAPL", "MSFT"], benchmark="QQQ")` keep first-seen order and
 deduplicate symbols. Each row includes a quote, profile, ratios, EV bridge,

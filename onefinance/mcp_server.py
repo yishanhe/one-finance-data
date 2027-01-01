@@ -793,6 +793,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Compare FY growth, margins, returns, leverage and valuations.
+        Statistics exclude the target. Premium uses a positive peer median.
         Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
         Budget counts client endpoint calls, including cache hits, not HTTP requests.
         Check rows[].errors for missing data and BUDGET_EXHAUSTED.

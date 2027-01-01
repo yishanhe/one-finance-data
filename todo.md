@@ -79,7 +79,7 @@ within a priority. Check each item in its implementation commit.
   Take a target plus supplied or suggested peers. Return dated growth, margins,
   returns, leverage, P/E, P/B, EV/sales, EV/EBITDA and FCF yield with basis and
   exclusions.
-- [ ] R025 **Peer statistics** (Reuse)
+- [x] R025 **Peer statistics** (Reuse)
   For each comparable metric show count, min, quartiles, median, max and target
   premium. Exclude the target from peer stats and mark nonmeaningful
   denominators.

@@ -107,3 +107,55 @@ def test_selection_limits_and_budget(tmp_path: Path) -> None:
         client.get_peers.return_value = []
         with pytest.raises(InsufficientDataError):
             client.get_comps("abc")
+
+
+def test_peer_quartiles_exclude_target_and_incompatible_basis() -> None:
+    from onefinance.core.comps import PeerRow, peer_stats
+
+    target = compare_row(row_fixture())
+
+    def peer(symbol: str, value: float, basis: str = "TTM") -> PeerRow:
+        pe = target.metrics["pe_ratio"].model_copy(update={"value": value, "basis": basis})
+        return target.model_copy(update={"symbol": symbol, "metrics": {"pe_ratio": pe}})
+
+    peers = [
+        target,
+        peer("A", 10),
+        peer("B", 40),
+        peer("C", 20),
+        peer("D", 50),
+        peer("E", 70, "annual"),
+    ]
+    stats = peer_stats(target, peers)["pe_ratio"]
+    assert stats.count == 4 and stats.included == list("ABCD")
+    assert stats.excluded == {"E": "incompatible_basis_or_unit"}
+    assert (stats.min, stats.p25, stats.median, stats.p75, stats.max) == (10, 17.5, 30, 42.5, 50)
+    assert stats.target_premium_pct == pytest.approx(-100 / 6)
+    empty = peer_stats(target, [peers[-1]])["pe_ratio"]
+    assert (
+        empty.count == 0
+        and empty.median is None
+        and empty.premium_exclusion == "no_comparable_peers"
+    )
+    missing = target.model_copy(update={"metrics": {}, "exclusions": {"pe_ratio": "missing_ratio"}})
+    inferred = peer_stats(missing, peers[1:])["pe_ratio"]
+    assert (
+        inferred.basis == "TTM"
+        and inferred.count == 4
+        and inferred.premium_exclusion == "missing_target"
+    )
+
+
+def test_single_peer_and_nonpositive_median() -> None:
+    from onefinance.core.comps import peer_stats
+
+    target = compare_row(row_fixture())
+    metrics = target.metrics.copy()
+    metrics["net_margin"] = metrics["net_margin"].model_copy(update={"value": -0.2})
+    other = target.model_copy(update={"symbol": "OTHER", "metrics": metrics})
+    stats = peer_stats(target, [other])
+    pe = stats["pe_ratio"]
+    assert pe.min == pe.p25 == pe.median == pe.p75 == pe.max == 25
+    assert pe.target_premium_pct == 0
+    assert stats["net_margin"].target_premium_pct is None
+    assert stats["net_margin"].premium_exclusion == "nonpositive_median"

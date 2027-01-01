@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +42,83 @@ class PeerRow(FinanceModel):
     errors: dict[str, str]
 
 
+class PeerStats(FinanceModel):
+    basis: str | None
+    unit: str | None
+    count: int
+    included: list[str]
+    excluded: dict[str, str]
+    min: float | None
+    p25: float | None
+    median: float | None
+    p75: float | None
+    max: float | None
+    target_premium_pct: float | None
+    premium_exclusion: str | None
+
+
+def peer_stats(target: PeerRow, peers: list[PeerRow]) -> dict[str, PeerStats]:
+    """Match the target basis, or the most common peer basis if the target is absent."""
+    result = {}
+    for name in sorted(target.metrics.keys() | target.exclusions.keys()):
+        current = target.metrics.get(name)
+        sample = {
+            p.symbol: p.metrics[name]
+            for p in peers
+            if p.symbol != target.symbol and name in p.metrics
+        }
+        counts = Counter((m.basis, m.unit) for m in sample.values())
+        basis: str | None
+        unit: str | None
+        if current:
+            basis, unit = current.basis, current.unit
+        else:
+            basis, unit = counts.most_common(1)[0][0] if counts else (None, None)
+        included = {s: m.value for s, m in sample.items() if (m.basis, m.unit) == (basis, unit)}
+        excluded = {
+            p.symbol: p.exclusions.get(name, "incompatible_basis_or_unit")
+            for p in peers
+            if p.symbol != target.symbol and p.symbol not in included
+        }
+        values = sorted(included.values())
+        low, q1, median, q3, high = (_percentile(values, p) for p in (0, 0.25, 0.5, 0.75, 1))
+        premium = reason = None
+        if not current:
+            reason = "missing_target"
+        elif median is None:
+            reason = "no_comparable_peers"
+        elif median <= 0:
+            reason = "nonpositive_median"
+        else:
+            premium = (current.value / median - 1) * 100
+        result[name] = PeerStats(
+            basis=basis,
+            unit=unit,
+            count=len(values),
+            included=list(included),
+            excluded=excluded,
+            min=low,
+            p25=q1,
+            median=median,
+            p75=q3,
+            max=high,
+            target_premium_pct=premium,
+            premium_exclusion=reason,
+        )
+    return result
+
+
+def _percentile(values: list[float], p: float) -> float | None:
+    """Inclusive linear interpolation over sorted values (PERCENTILE.INC)."""
+    if not values:
+        return None
+    index = (len(values) - 1) * p
+    i = int(index)
+    if index == i:
+        return values[i]
+    return values[i] + (values[i + 1] - values[i]) * (index - i)
+
+
 class PeerComparison(FinanceModel):
     target: str
     selection: str
@@ -51,6 +129,7 @@ class PeerComparison(FinanceModel):
     return_start: date | None
     return_end: date | None
     rows: list[PeerRow]
+    statistics: dict[str, PeerStats]
     requests_used: int
     request_budget: int
     sources: list[str]
@@ -58,7 +137,9 @@ class PeerComparison(FinanceModel):
     benchmark_error: str | None
 
     def metadata(self) -> dict[str, Any]:
-        partial = any(row.errors or row.exclusions for row in self.rows)
+        partial = any(row.errors or row.exclusions for row in self.rows) or any(
+            stat.excluded for stat in self.statistics.values()
+        )
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
 
@@ -251,6 +332,7 @@ def build_comps(
             raise InvalidArgumentError("Supply a peer distinct from the target.")
     pack = run_research(client, [target, *names], benchmark, max_workers, budget, no_cache)
     perf = pack.benchmark_return
+    rows = [compare_row(row) for row in pack.rows]
     return PeerComparison(
         target=target,
         selection="suggested" if peers is None else "supplied",
@@ -260,7 +342,8 @@ def build_comps(
         benchmark=benchmark,
         return_start=perf.start if perf else None,
         return_end=perf.end if perf else None,
-        rows=[compare_row(row) for row in pack.rows],
+        rows=rows,
+        statistics=peer_stats(rows[0], rows[1:]),
         requests_used=budget.used,
         request_budget=budget.limit,
         sources=sorted(set(pack.sources) | ({source} if source else set())),

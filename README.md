@@ -1439,6 +1439,15 @@ and its period basis. Read `unit` before formatting. For example, a margin
 of 0.25 is 25%, while excess return is already in percentage points.
 Compare fiscal end dates across issuers before interpreting differences.
 
+**Peer statistics.** `ofclient comps AAPL --peers MSFT,GOOGL --fields statistics.pe_ratio`
+returns the included symbols, exclusions, count, min, p25, median, p75 and max.
+Each metric uses the target's basis and unit, excluding the target. If the
+target has no value, the most frequent peer basis and unit win (first seen
+breaks ties). Quartiles interpolate at `(count - 1) × p`. One observation
+gives the same value throughout. Empty samples return null quantiles.
+`target_premium_pct` is 100 × (target / median − 1) for a positive median
+and an available target. Otherwise see `premium_exclusion`.
+
 **Batch research.** `ofclient research AAPL MSFT --benchmark QQQ` and
 `get_research(["AAPL", "MSFT"], benchmark="QQQ")` keep first-seen order and
 deduplicate symbols. Each row includes a quote, profile, ratios, EV bridge,

@@ -2678,10 +2678,11 @@ def comps(
 ) -> None:
     """Compare FY growth, margins, returns, leverage and valuation by peer.
     Inspect rows[].metrics for basis and units, and exclusions for missing values.
+    Statistics exclude the target. Premium compares target to positive peer median.
 
     EXAMPLES
       ofclient comps AAPL --peers MSFT,GOOGL
-      ofclient comps AAPL
+      ofclient comps AAPL --fields statistics.pe_ratio
     """
     try:
         client = _make_client(config)

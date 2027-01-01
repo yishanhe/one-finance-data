@@ -198,7 +198,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "search": ["ofclient search apple"],
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
-    "comps": ["ofclient comps AAPL --peers MSFT,GOOGL"],
+    "comps": [
+        "ofclient comps AAPL --peers MSFT,GOOGL",
+        "ofclient comps AAPL --peers MSFT,GOOGL --fields statistics.pe_ratio",
+    ],
     "research": ["ofclient research AAPL MSFT --benchmark QQQ"],
     "ev": ["ofclient ev AAPL"],
     "snapshot": ["ofclient snapshot AAPL"],
@@ -782,7 +785,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.audit.models import AuditEntry, AuditStats
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
-    from onefinance.core.comps import PeerComparison, PeerRow
+    from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.valuation import EnterpriseValue
@@ -858,6 +861,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "comps":
             base["row_fields"] = describe(PeerRow)["fields"]
+            base["statistics_fields"] = describe(PeerStats)["fields"]
         if name == "research":
             base["row_fields"] = describe(ResearchRow)["fields"]
         if name == "financials":

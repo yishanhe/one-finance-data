@@ -80,6 +80,7 @@ _FRESHNESS: dict[str, str] = {
     "exhibits": "A",
     "reconciliations": "A",
     "release-guidance": "A",
+    "filing-diff": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -239,6 +240,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
     "release-guidance": ["ofclient release-guidance PLTR"],
+    "filing-diff": ["ofclient filing-diff AAPL --section mda"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -841,6 +843,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.exhibits import Attachment, ExhibitPage
+    from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
@@ -919,6 +922,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "exhibits": ExhibitPage,
         "reconciliations": IssuerBridge,
         "release-guidance": ReleaseGuidance,
+        "filing-diff": FilingDiff,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -987,6 +991,10 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["attachment_fields"] = describe(Attachment)["fields"]
         if name == "release-guidance":
             base["candidate_fields"] = describe(Candidate)["fields"]
+        if name == "filing-diff":
+            base["change_fields"] = describe(PassageChange)["fields"]
+            base["passage_fields"] = describe(Passage)["fields"]
+            base["source_fields"] = describe(SectionSource)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

@@ -1037,6 +1037,16 @@ can miss guidance in complex tables or calls. When a packet exists, run
 `ofclient guidance PLTR --input release.json` or pass its packet as `inputs`
 to `get_guidance`. Add comparable actuals or consensus to the packet as needed.
 
+**Filing comparisons.** `ofclient filing-diff AAPL --section mda --limit 5`
+and `get_filing_diff` compare the latest two 10-K reports. Use `--form 10-Q`
+for successive quarterly reports or pin `--before` and `--after` accessions
+to compare specific filings of the same form. Sections are `mda`,
+`risk_factors` (default), `legal_proceedings` and `market_risk`.
+Each changed, added or removed block has half-open character offsets in
+each accession's `filing-section` text, including line breaks. Empty spans
+mark insertions or deletions. The comparison is line-based, so reformatting
+can create changes. Use `next_offset` as `--offset` to page by change.
+
 ## Combined technical and fundamental screens
 
 ```bash

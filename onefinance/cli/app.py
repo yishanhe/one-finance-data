@@ -1513,6 +1513,57 @@ def release_guidance(
 
 
 @app.command()
+def filing_diff(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    form: str = typer.Option("10-K", "--form", help="Compare two 10-K or two 10-Q reports."),
+    section: str = typer.Option(
+        "risk_factors", "--section", help="risk_factors, mda, legal_proceedings or market_risk."
+    ),
+    before: str | None = typer.Option(
+        None, "--before", help="Earlier accession (defaults to preceding filing)."
+    ),
+    after: str | None = typer.Option(None, "--after", help="Later accession (defaults to latest)."),
+    offset: int = typer.Option(0, "--offset", help="Zero-based first change."),
+    limit: int = typer.Option(20, "--limit", help="Maximum changes per page (1 to 100)."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare passages in two 10-K or 10-Q filing sections.
+
+    EXAMPLES
+      ofclient filing-diff AAPL --section mda
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_filing_diff(
+                symbol,
+                form=form,
+                section=section,
+                before=before,
+                after=after,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "filing-diff",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("filing-diff", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

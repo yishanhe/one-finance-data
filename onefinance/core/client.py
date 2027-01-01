@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.exhibits import ExhibitPage
+    from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
@@ -1038,6 +1039,33 @@ class OneFinanceClient:
 
         return build_release_guidance(
             self, symbol, accession=accession, exhibit=exhibit, interval=interval, no_cache=no_cache
+        )
+
+    def get_filing_diff(
+        self,
+        symbol: str,
+        *,
+        form: str = "10-K",
+        section: str = "risk_factors",
+        before: str | None = None,
+        after: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        no_cache: bool = False,
+    ) -> FilingDiff:
+        """Compare passages in two 10-K or 10-Q filing sections."""
+        from onefinance.core.filing_diff import build_filing_diff
+
+        return build_filing_diff(
+            self,
+            symbol,
+            form=form,
+            section=section,
+            before=before,
+            after=after,
+            offset=offset,
+            limit=limit,
+            no_cache=no_cache,
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

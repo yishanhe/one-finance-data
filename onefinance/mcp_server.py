@@ -591,6 +591,33 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_filing_diff(
+        symbol: str,
+        form: str = "10-K",
+        section: str = "risk_factors",
+        before: str | None = None,
+        after: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare passages in two 10-K or 10-Q filing sections."""
+        return _call(
+            "filing-diff",
+            lambda: c().get_filing_diff(
+                symbol,
+                form=form,
+                section=section,
+                before=before,
+                after=after,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

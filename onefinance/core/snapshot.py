@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from onefinance.core.errors import FinanceError, InsufficientDataError
+from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.evidence import SnapshotEvidence, build_evidence
 from onefinance.core.models import (
     AnalystData,
     CompanyInfo,
@@ -61,26 +62,51 @@ class TickerSnapshot(BaseModel):
     next_earnings: EarningsCalendarEntry | None = None
     options: OptionsSummary | None = None
     errors: dict[str, PartError] = {}
+    evidence: SnapshotEvidence | None = None
+
+    def wire(self) -> dict[str, Any]:
+        if self.evidence is not None:
+            return self.model_dump(mode="json", include={"symbol", "evidence", "errors"})
+        return self.model_dump(mode="json", exclude={"evidence"})
+
+    def metadata(self) -> dict[str, Any]:
+        return self.evidence.metadata() if self.evidence else {}
 
 
 def build_snapshot(
-    client: OneFinanceClient, symbol: str, *, include_options: bool = True
+    client: OneFinanceClient,
+    symbol: str,
+    *,
+    include_options: bool = True,
+    as_of: str | None = None,
+    claims: list[dict[str, Any]] | None = None,
+    no_cache: bool = False,
 ) -> TickerSnapshot:
     """Fetch every part concurrently; record a part's ``FinanceError`` in ``errors``."""
+    if as_of is not None:
+        return TickerSnapshot(
+            symbol=symbol, evidence=build_evidence(client, symbol, as_of, claims, no_cache)
+        )
+    if claims is not None:
+        raise InvalidArgumentError("Claims require an as_of date.")
+    refresh: dict[str, Any] = {"no_cache": True} if no_cache else {}
     parts: dict[str, Callable[[], Any]] = {
-        "quote": lambda: client.get_quote(symbol),
-        "company": lambda: client.get_info(symbol).model_copy(update={"description": None}),
-        "indicators": lambda: client.get_indicators(symbol),
-        "ratios": lambda: _first(client.get_ratios(symbol)),
-        "analyst": lambda: client.get_analyst_data(symbol),
-        "short_interest": lambda: client.get_short_interest(symbol),
-        "next_earnings": lambda: client.get_next_earnings(symbol),
+        "quote": lambda: client.get_quote(symbol, **refresh),
+        "company": lambda: client.get_info(symbol, **refresh).model_copy(
+            update={"description": None}
+        ),
+        "indicators": lambda: client.get_indicators(symbol, **refresh),
+        "ratios": lambda: _first(client.get_ratios(symbol, **refresh)),
+        "analyst": lambda: client.get_analyst_data(symbol, **refresh),
+        "short_interest": lambda: client.get_short_interest(symbol, **refresh),
+        "next_earnings": lambda: client.get_next_earnings(symbol, **refresh),
     }
     if include_options:
-        parts["options"] = lambda: _options_summary(client, symbol)
+        parts["options"] = lambda: _options_summary(client, symbol, **refresh)
 
     values: dict[str, Any] = {}
     errors: dict[str, PartError] = {}
+
     with ThreadPoolExecutor(max_workers=len(parts)) as executor:
         # Each part runs in a copy of this context, so request-scoped observers
         # (cache-activity capture for envelope metadata) still see its calls.
@@ -99,14 +125,14 @@ def _first(rows: list[Any]) -> Any | None:
     return rows[0] if rows else None
 
 
-def _options_summary(client: OneFinanceClient, symbol: str) -> OptionsSummary:
-    gex = client.get_gex(symbol)
-    expirations = client.get_options_expirations(symbol)
+def _options_summary(client: OneFinanceClient, symbol: str, **refresh: Any) -> OptionsSummary:
+    gex = client.get_gex(symbol, **refresh)
+    expirations = client.get_options_expirations(symbol, **refresh)
     nearest = min(expirations) if expirations else None
     max_pain = None
     if nearest is not None:
         try:
-            max_pain = client.get_max_pain(symbol, nearest)
+            max_pain = client.get_max_pain(symbol, nearest, **refresh)
         except InsufficientDataError:
             pass  # e.g. no open interest yet; max_pain_strike stays None
     return OptionsSummary(

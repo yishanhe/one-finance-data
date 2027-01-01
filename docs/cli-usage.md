@@ -1069,6 +1069,39 @@ session cutoff, use an offset such as `--until 2026-12-30T16:00:00-05:00`.
 Only verified publication times qualify. Inspect `feed_rows` and
 `excluded_undated`. An empty page cannot establish a news-free period.
 
+## Dated research evidence
+
+Run `ofclient snapshot AAPL --as-of 2026-12-30` to obtain evidence IDs,
+then `ofclient snapshot AAPL --as-of 2026-12-30 --claims checks.json`.
+The file contains an array. Python and MCP take the same array as `claims`.
+
+```json
+[
+  {"symbol":"AAPL","evidence_id":"AAPL.close.2026-12-30","value":339.98,"currency":"USD"},
+  {"symbol":"AAPL","evidence_id":"AAPL.revenue.quarterly.2026-09-26","prior_id":"AAPL.revenue.quarterly.2026-06-27","value":10}
+]
+```
+
+These are example claims. Use base currency units for amounts. Adding
+`prior_id` requests percent change on a positive base across adjacent
+quarters (75–105 days each) or fiscal years (350–380 days each).
+Optional `issuer` (exact name ignoring case), `cik`, `exchange`, `currency`,
+`effective_date` and timezone-aware `available_at` constrain the check.
+An amount or percentage within 0.005 of the reference matches.
+`data.evidence.checks[].matched` is false on a numerical discrepancy and
+null for unresolved identity, missing evidence or incompatible inputs.
+Inspect `reason`, observation issues and `data.evidence.issues`. Partial
+results keep other observations.
+
+Dated mode omits live snapshot sections, including options. The cutoff is
+16:00 US Eastern on the last completed session through the supplied date.
+For the close this is a session convention, not a measured publication
+time. `split_adjusted` describes the returned close when known. Historical
+prices and current listing checks can reflect later changes. EDGAR values
+use filing vintages available at the cutoff. Unknown acceptance times
+prevent verification. For derived flows the latest component acceptance
+controls availability. Use `--no-cache` to refresh the underlying requests.
+
 ## Combined technical and fundamental screens
 
 ```bash

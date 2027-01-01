@@ -1,0 +1,339 @@
+"""Reference observations for a single issuer and completed US session."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, time, timedelta
+from math import isclose
+from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import AwareDatetime, Field, FiniteFloat, TypeAdapter, ValidationError
+
+from onefinance.cache.manager import price_bar_is_settled
+from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.identity import Listing
+from onefinance.core.models import CashFlow, FinanceModel, IncomeStatement, StatementCitation
+from onefinance.core.series import daily_window
+from onefinance.providers.edgar import reuse_statement_documents
+
+if TYPE_CHECKING:
+    from onefinance.core.client import OneFinanceClient
+
+_ET = ZoneInfo("America/New_York")
+_CIK = re.compile(r"^https://www\.sec\.gov/Archives/edgar/data/(\d{1,10})/")
+_FIELDS = {
+    "income": ("revenue", "operating_income", "net_income"),
+    "cashflow": ("operating_cash_flow", "capital_expenditure"),
+}
+
+
+class Observation(FinanceModel):
+    evidence_id: str
+    metric: str
+    basis: Literal["session_close", "quarterly", "annual"]
+    effective_date: date
+    period_start: date | None = None
+    available_at: datetime | None
+    fetched_at: datetime
+    source: str
+    currency: str | None
+    value: FiniteFloat
+    split_adjusted: bool | None = None
+    citations: list[str] = []
+    formula: str | None = None
+    issues: list[str] = []
+
+
+class Claim(FinanceModel):
+    """A reported amount or the change in percent from another observation."""
+
+    symbol: str = Field(min_length=1)
+    evidence_id: str = Field(min_length=1)
+    value: FiniteFloat
+    prior_id: str | None = None
+    issuer: str | None = None
+    cik: str | None = None
+    exchange: str | None = None
+    currency: str | None = None
+    effective_date: date | None = None
+    available_at: AwareDatetime | None = None
+
+
+class ClaimCheck(FinanceModel):
+    claim: Claim
+    expected: float | None
+    matched: bool | None
+    reason: str | None
+
+
+class SnapshotEvidence(FinanceModel):
+    fetched_at: datetime | None
+    session: date
+    cutoff: datetime
+    listing: Listing
+    observations: list[Observation]
+    checks: list[ClaimCheck]
+    issues: list[str]
+    sources: list[str]
+
+    def metadata(self) -> dict[str, Any]:
+        partial = (
+            self.issues
+            or any(o.issues for o in self.observations)
+            or any(c.matched is not True for c in self.checks)
+        )
+        return dict(data_quality="partial" if partial else "complete", sources=self.sources)
+
+
+def _fiscal_observation(
+    row: IncomeStatement | CashFlow,
+    metric: str,
+    value: float,
+    ref: StatementCitation,
+    listing: Listing,
+    cutoff: datetime,
+) -> Observation:
+    facts = list(ref.components.values()) or [ref]
+    issues = []
+    times = []
+    urls = []
+    if row.symbol != listing.symbol or row.source != "edgar":
+        issues.append("issuer_or_source_mismatch")
+    if not row.currency_confirmed or row.currency != ref.unit:
+        issues.append("unverified_currency")
+    if row.fiscal_start is None or ref.start != row.fiscal_start or ref.end != row.fiscal_date:
+        issues.append("unverified_period")
+    for fact in facts:
+        match = _CIK.match(fact.url or "")
+        if not match or match[1].zfill(10) != listing.cik:
+            issues.append("unverified_filer" if not match or not listing.cik else "conflicting_cik")
+        if fact.filed and fact.filed > cutoff.date():
+            issues.append("future_input")
+        if fact.url:
+            urls.append(fact.url)
+        if fact.accepted_at and fact.accepted_at.tzinfo:
+            times.append(fact.accepted_at)
+        else:
+            issues.append("unknown_acceptance")
+        if fact.unit != ref.unit:
+            issues.append("unit_mismatch")
+    available = max(times) if len(times) == len(facts) else None
+    if row.fiscal_date > cutoff.date() or any(t > cutoff for t in times):
+        issues.append("future_input")
+    return Observation(
+        evidence_id=f"{row.symbol}.{metric}.{row.period_kind}.{row.fiscal_date}",
+        metric=metric,
+        basis="annual" if row.period_kind == "annual" else "quarterly",
+        effective_date=row.fiscal_date,
+        period_start=row.fiscal_start,
+        available_at=available,
+        fetched_at=row.fetched_at,
+        source=row.source,
+        currency=row.currency,
+        value=value,
+        citations=sorted(set(urls)),
+        formula=ref.formula,
+        issues=sorted(set(issues)),
+    )
+
+
+def _change(current: Observation, prior: Observation) -> tuple[float | None, str | None]:
+    if (
+        current.metric != prior.metric
+        or current.basis != prior.basis
+        or current.currency != prior.currency
+    ):
+        return None, "incompatible_basis"
+    if prior.issues:
+        return None, prior.issues[0]
+    if current.period_start is None or prior.period_start is None:
+        return None, "unknown_period"
+    if current.period_start - prior.effective_date != timedelta(days=1):
+        return None, "nonconsecutive_periods"
+    lo, hi = (75, 105) if current.basis == "quarterly" else (350, 380)
+    if any(
+        not lo <= (r.effective_date - start).days + 1 <= hi
+        for r, start in ((current, current.period_start), (prior, prior.period_start))
+    ):
+        return None, "irregular_period"
+    if prior.value <= 0:
+        return None, "nonpositive_base"
+    return 100 * (current.value / prior.value - 1), None
+
+
+def check_claim(
+    claim: Claim, listing: Listing, cutoff: datetime, refs: dict[str, Observation]
+) -> ClaimCheck:
+    def unknown(reason: str) -> ClaimCheck:
+        return ClaimCheck(claim=claim, expected=None, matched=None, reason=reason)
+
+    if claim.symbol.upper() != listing.symbol:
+        return unknown("symbol_mismatch")
+    if claim.issuer is not None and (
+        not listing.name or claim.issuer.casefold() != listing.name.casefold()
+    ):
+        return unknown("issuer_name_unverified")
+    if claim.cik and claim.cik.zfill(10) != listing.cik:
+        return unknown("conflicting_cik")
+    if not listing.cik or not listing.exchange or not listing.currency:
+        return unknown("unresolved_identity")
+    if claim.exchange and claim.exchange.upper() != listing.exchange.upper():
+        return unknown("listing_mismatch")
+    if claim.available_at and claim.available_at > cutoff:
+        return unknown("future_input")
+    ref = refs.get(claim.evidence_id)
+    if not ref:
+        return unknown("missing_evidence")
+    if ref.issues:
+        return unknown(ref.issues[0])
+    if claim.available_at and ref.available_at and claim.available_at < ref.available_at:
+        return unknown("not_yet_available")
+    if claim.currency and claim.currency.upper() != ref.currency:
+        return unknown("currency_mismatch")
+    if claim.effective_date and claim.effective_date != ref.effective_date:
+        return unknown("date_mismatch")
+    expected = ref.value
+    if claim.prior_id is not None:
+        prior = refs.get(claim.prior_id)
+        if not prior:
+            return unknown("missing_comparison")
+        pct, reason = _change(ref, prior)
+        if pct is None:
+            return unknown(reason or "unknown_change")
+        expected = pct
+    matches = isclose(expected, claim.value, rel_tol=0, abs_tol=0.005)
+    return ClaimCheck(
+        claim=claim,
+        expected=expected,
+        matched=matches,
+        reason=None if matches else "value_mismatch",
+    )
+
+
+def build_evidence(
+    client: OneFinanceClient,
+    symbol: str,
+    as_of: str,
+    claims: list[dict[str, Any]] | None,
+    no_cache: bool,
+) -> SnapshotEvidence:
+    if not as_of:
+        raise InvalidArgumentError("Use a date for as_of.")
+    start, session = daily_window(as_of, 10)
+    cutoff = datetime.combine(session, time(16), _ET)
+    try:
+        submitted = TypeAdapter(list[Claim]).validate_python(claims if claims is not None else [])
+    except ValidationError as exc:
+        raise InvalidArgumentError(
+            "Each claim needs symbol, evidence_id and finite value."
+        ) from exc
+    identity = client.get_identity([symbol], no_cache=no_cache)
+    listing = identity.rows[0]
+    issues = list(listing.warnings)
+    issues.extend(f"identity.{key}:{code}" for key, code in listing.errors.items())
+    if listing.symbol != symbol:
+        issues.append("symbol_mismatch")
+        listing = listing.model_copy(update={"cik": None})
+    if not listing.cik or not listing.exchange or not listing.currency:
+        issues.append("unresolved_identity")
+    observations = []
+    try:
+        bars = client.get_price_history(symbol, start, session, no_cache=no_cache)
+        latest = max(
+            (b for b in bars if b.date <= session and b.symbol == symbol),
+            key=lambda b: b.date,
+            default=None,
+        )
+        if any(b.date > session or b.symbol != symbol for b in bars):
+            issues.append("unexpected_bar")
+        if latest:
+            flags = []
+            if latest.close <= 0 or not latest.low <= latest.close <= latest.high:
+                flags.append("invalid_close")
+            if sum(b.date == latest.date and b.symbol == symbol for b in bars) > 1:
+                flags.append("duplicate_close")
+            if latest.date != session:
+                flags.append("stale_close")
+            if not price_bar_is_settled(latest):
+                flags.append("unsettled_close")
+            observations.append(
+                Observation(
+                    evidence_id=f"{symbol}.close.{latest.date}",
+                    metric="close",
+                    basis="session_close",
+                    effective_date=latest.date,
+                    available_at=datetime.combine(latest.date, time(16), _ET),
+                    fetched_at=latest.fetched_at,
+                    source=latest.source,
+                    currency=listing.currency,
+                    value=latest.close,
+                    split_adjusted=latest.split_adjusted,
+                    issues=flags,
+                )
+            )
+        else:
+            issues.append("missing_close")
+    except FinanceError as exc:
+        issues.append(f"price:{exc.effective_code}")
+    with reuse_statement_documents():
+        for statement, fields in _FIELDS.items():
+            for period, kind in (("discrete", "quarterly"), ("annual", "annual")):
+                label = f"{statement}.{kind}"
+                try:
+                    rows = client.get_financials(
+                        symbol,
+                        statement,
+                        period,
+                        provider="edgar",
+                        as_of=session,
+                        no_cache=no_cache,
+                    )
+                except FinanceError as exc:
+                    issues.append(f"{label}:{exc.effective_code}")
+                    continue
+                recent = sorted(
+                    (
+                        r
+                        for r in rows
+                        if isinstance(r, (IncomeStatement, CashFlow)) and r.period_kind == kind
+                    ),
+                    key=lambda r: r.fiscal_date,
+                    reverse=True,
+                )[:2]
+                if len(recent) < 2:
+                    issues.append(f"{label}:insufficient_history")
+                if len(recent) == 2 and recent[0].fiscal_start != recent[1].fiscal_date + timedelta(
+                    days=1
+                ):
+                    issues.append(f"{label}:nonconsecutive_periods")
+                for row in recent:
+                    for metric in fields:
+                        ref = row.citations.get(metric)
+                        v = getattr(row, metric, None)
+                        if v is None or ref is None:
+                            issues.append(f"{label}.{row.fiscal_date}:{metric}_missing")
+                            continue
+                        obs = _fiscal_observation(row, metric, v, ref, listing, cutoff)
+                        if (
+                            "future_input" in obs.issues
+                            or "conflicting_cik" in obs.issues
+                            or "issuer_or_source_mismatch" in obs.issues
+                        ):
+                            issues.append(f"{obs.evidence_id}:{','.join(obs.issues)}")
+                            continue
+                        observations.append(obs)
+    refs = {o.evidence_id: o for o in observations}
+    fetched = [o.fetched_at for o in observations]
+    if identity.fetched_at:
+        fetched.append(identity.fetched_at)
+    return SnapshotEvidence(
+        fetched_at=min(fetched, default=None),
+        session=session,
+        cutoff=cutoff,
+        listing=listing,
+        observations=observations,
+        issues=sorted(set(issues)),
+        sources=sorted(set(identity.sources) | {o.source for o in observations}),
+        checks=[check_claim(c, listing, cutoff, refs) for c in submitted],
+    )

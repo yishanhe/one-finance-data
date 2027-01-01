@@ -93,7 +93,7 @@ existing ofclient commands and sharing inputs across analyses.
   in Finnhub and Yahoo. Check Alpha Vantage ticker associations before applying
   the limit. Test malformed dates, unrelated symbols and strict time windows
   with no publication evidence.
-- [ ] R126 **Consistent evidence across research sections** (Reuse)
+- [x] R126 **Consistent evidence across research sections** (Reuse)
   Extend R007 and R060 with a shared issuer, listing, currency, cutoff and
   reference session. Give each observation a source, effective date, time
   available, basis and evidence ID. Flag unresolved identity, conflicting
@@ -101,6 +101,12 @@ existing ofclient commands and sharing inputs across analyses.
   Test a previous close and a swing high both mislabeled as the latest price,
   a quarterly flow compared with a full year and a missing intervening quarter.
   Keep unsupported comparisons unknown while returning verified observations.
+- [ ] R129 **Listing checks before the first annual filing** (Reuse)
+  When annual evidence is absent, verify the requested ticker against a
+  recent SEC filing cover and extract the issuer CIK from the SEC archive
+  path. Preserve the form and filing date. Reject unrelated tickers,
+  conflicting profile identifiers and ambiguous filing evidence. Keep
+  financial statement coverage independent of identity.
 
 ### P1 · Equity research and monitoring
 
@@ -249,6 +255,12 @@ existing ofclient commands and sharing inputs across analyses.
   from incorporation by reference. Reuse one document for sections, tables
   and comparisons. Add cited cash interest paid excluding capitalized interest
   and keep it separate from accrued interest expense.
+- [ ] R130 **Pre-IPO and first-year financial statements** (Adapter)
+  Extend R117 to S-1, S-1/A and final 424B4 statements before the first
+  periodic report. Cite the selected table, column, issuer and filing
+  vintage. Separate actual from pro forma amounts and cumulative interim
+  flows from discrete quarters. Only derive Q3 when a comparable first
+  half is available. Avoid duplicates across amendments and later 10-Qs.
 - [ ] R118 **Searchable news feed** (Adapter)
   Extend `news` to market-wide, symbol and keyword searches with inclusive UTC
   windows, durable article IDs, newest-first ordering and filter-bound cursors.

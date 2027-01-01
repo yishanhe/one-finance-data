@@ -257,7 +257,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "research": ["ofclient research AAPL MSFT --benchmark QQQ"],
     "ev": ["ofclient ev AAPL"],
-    "snapshot": ["ofclient snapshot AAPL"],
+    "snapshot": ["ofclient snapshot AAPL", "ofclient snapshot AAPL --as-of 2026-12-30"],
     "warm": ["ofclient warm AAPL MSFT --endpoints price,indicators"],
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
 }
@@ -844,6 +844,14 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
+    from onefinance.core.evidence import (
+        Claim,
+        ClaimCheck,
+        SnapshotEvidence,
+    )
+    from onefinance.core.evidence import (
+        Observation as SnapshotObservation,
+    )
     from onefinance.core.exhibits import Attachment, ExhibitPage
     from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
     from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
@@ -960,6 +968,11 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
+        if name == "snapshot":
+            base["evidence_fields"] = describe(SnapshotEvidence)["fields"]
+            base["observation_fields"] = describe(SnapshotObservation)["fields"]
+            base["claim_fields"] = describe(Claim)["fields"]
+            base["check_fields"] = describe(ClaimCheck)["fields"]
         if name == "identity":
             base["row_fields"] = describe(Listing)["fields"]
         if name == "adjustments":

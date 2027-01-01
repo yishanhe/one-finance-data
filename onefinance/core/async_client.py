@@ -870,9 +870,22 @@ class AsyncOneFinanceClient:
     async def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:
         return await asyncio.to_thread(self._client.get_enterprise_value, symbol, no_cache=no_cache)
 
-    async def get_snapshot(self, symbol: str, *, include_options: bool = True) -> TickerSnapshot:
+    async def get_snapshot(
+        self,
+        symbol: str,
+        *,
+        include_options: bool = True,
+        as_of: str | None = None,
+        claims: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> TickerSnapshot:
         return await asyncio.to_thread(
-            self._client.get_snapshot, symbol, include_options=include_options
+            self._client.get_snapshot,
+            symbol,
+            include_options=include_options,
+            as_of=as_of,
+            claims=claims,
+            no_cache=no_cache,
         )
 
     async def get_sec_filing_section(

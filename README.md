@@ -41,7 +41,7 @@ These are computed locally from free data, so they work with no API key:
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies of a sector or industry. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
-| `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its own source and age; a failed part does not fail the call. |
+| `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its source and age. Use `--as-of` for dated close and EDGAR evidence with optional claim checks. |
 | `stage` / `get_stage` | Weekly stages, Stage 2 bases, transition outcomes and daily VCP checks. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
@@ -1686,6 +1686,18 @@ Titles, notes, headers and unit labels use nearby text and may be incomplete.
 Inline XBRL facts retain source scale, sign, dimensions, dates, units and
 linked footnotes when available. Cell text is displayed as filed, without
 applying numeric scaling.
+
+**Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
+`get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`
+to share one completed US session across a report. Reference
+`data.evidence.observations[].evidence_id` in each section. The snapshot
+contains the session close and up to two discrete quarters and two annual
+periods of EDGAR revenue, operating income, net income, operating cash flow
+and capital expenditure. Each observation carries its own currency, basis,
+source and dates. Current identity evidence is for cross-checking only.
+Historical prices reflect the provider's current split basis. See
+[claim checks](docs/cli-usage.md#dated-research-evidence) for availability,
+comparisons and unknowns.
 
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.

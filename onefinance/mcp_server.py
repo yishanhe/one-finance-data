@@ -1388,7 +1388,13 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
-    def get_ticker_snapshot(symbol: str, include_options: bool = True) -> dict[str, Any]:
+    def get_ticker_snapshot(
+        symbol: str,
+        include_options: bool = True,
+        as_of: str | None = None,
+        claims: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
         """One-call overview of a stock. Use it first, then drill down with other tools.
 
         Parts: quote, company (no description), technical indicators, latest
@@ -1396,8 +1402,21 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         (total GEX, gamma flip, max pain for the nearest expiration). Every part
         has its own source and fetched_at. A part that fails is null and its
         error code is in errors.<part>.
+        With as_of, return close and EDGAR evidence only. Claims are objects
+        with symbol, evidence_id, value and optional prior_id for percent change.
         """
-        return _call("snapshot", lambda: c().get_snapshot(symbol, include_options=include_options))
+        return _call(
+            "snapshot",
+            lambda: c().get_snapshot(
+                symbol,
+                include_options=include_options,
+                as_of=as_of,
+                claims=claims,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+            serialize=lambda r: r.wire(),
+        )
 
     @tool
     def get_sec_filing_section(

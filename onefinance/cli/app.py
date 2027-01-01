@@ -3879,6 +3879,14 @@ def snapshot(
     options: bool = typer.Option(
         True, "--options/--no-options", help="Include the GEX / max-pain summary."
     ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Dated evidence only, through this US session (YYYY-MM-DD)."
+    ),
+    claims_file: str | None = typer.Option(
+        None, "--claims", help="JSON array of claims to check against --as-of evidence."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = typer.Option("json", "--format", help="Output format (json only)."),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -3887,17 +3895,34 @@ def snapshot(
     One-call overview: quote, company, indicators, ratios, analyst consensus,
     short interest, next earnings, and an options summary (GEX, gamma flip,
     max pain). JSON only. A failed part is null and listed in data.errors.
+    With --as-of, return only the reference close, issuer check, EDGAR flows
+    and optional claim checks. Inspect data.evidence.issues for gaps.
 
     EXAMPLES
       ofclient snapshot AAPL
       ofclient snapshot MSFT --no-options
+      ofclient snapshot AAPL --as-of 2026-12-30
     """
     try:
+        from pathlib import Path
+
+        if fmt != "json":
+            raise InvalidArgumentError("Snapshot supports JSON only.")
+        claims = None
+        if claims_file is not None:
+            try:
+                claims = json.loads(Path(claims_file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read claims JSON.") from exc
+            if not isinstance(claims, list):
+                raise InvalidArgumentError("Supply an array of claims.")
         client = _make_client(config)
         with capture_cache_activity() as activity:
-            result = client.get_snapshot(symbol, include_options=options)
-        meta = {**activity.metadata, "failed_parts": sorted(result.errors)}
-        print_json(make_envelope("snapshot", result.model_dump(mode="json"), meta))
+            result = client.get_snapshot(
+                symbol, include_options=options, as_of=as_of, claims=claims, no_cache=no_cache
+            )
+        meta = {**activity.metadata, **result.metadata(), "failed_parts": sorted(result.errors)}
+        print_json(make_envelope("snapshot", result.wire(), meta))
     except FinanceError as exc:
         _error_exit("snapshot", exc)
 

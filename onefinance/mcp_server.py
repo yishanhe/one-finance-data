@@ -207,13 +207,16 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_financials(
         symbol: str,
         statement: Statement = "income",
-        period: Period = "annual",
+        period: Literal["annual", "quarterly", "ytd", "discrete"] = "annual",
         citations: bool = False,
         as_of: date | None = None,
         vintages: bool = False,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
+        For EDGAR income and cash flows use ytd for cumulative observations,
+        discrete for single quarters including derived Q4. Check components
+        in citations for subtraction inputs. Never difference EPS or shares.
         as_of restricts EDGAR facts to a completed US session. vintages=true
         returns each eligible observation and the selected citations. Either
         option restricts routing to EDGAR. Date-only filings need a later session.

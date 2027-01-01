@@ -105,8 +105,8 @@ class Quote(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
-class StatementCitation(FinanceModel):
-    """One reported fact or a formula referencing fields on this statement row."""
+class StatementFact(FinanceModel):
+    """Source evidence for a single reported observation."""
 
     unit: str
     source_field: str | None = None
@@ -120,8 +120,14 @@ class StatementCitation(FinanceModel):
     accepted_at: datetime | None = None
     accession: str | None = None
     url: str | None = None
+
+
+class StatementCitation(StatementFact):
+    """Formula inputs refer to components or other fields on the same row."""
+
     formula: str | None = None
     inputs: tuple[str, ...] = ()
+    components: dict[str, StatementFact] = Field(default_factory=dict)
 
 
 class _FiscalRecord(FinanceModel):

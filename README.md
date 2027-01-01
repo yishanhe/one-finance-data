@@ -323,6 +323,7 @@ ofclient financials AAPL --provider edgar --citations --limit 1
 ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
 ofclient financials AAPL --provider edgar --period quarterly --limit 4
 ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2
+ofclient financials AAPL --statement cashflow --period discrete --citations --limit 4
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
@@ -1365,6 +1366,20 @@ filing times follow the selected revenue, total assets or operating cash flow
 fact. Check each citation's `filed` and `accepted_at` for other fields.
 A later filing can restate an earlier period. Forced statement queries
 have their own cache.
+
+**Single-quarter flows.** For EDGAR income and cash flows, set `period="ytd"`
+for Q1 and cumulative Q2/Q3 observations, or `period="discrete"` for
+single-quarter amounts. The CLI uses `--period ytd` and `--period discrete`.
+The existing `quarterly` mode continues to return provider observations.
+
+Discrete mode prefers reported figures. Missing additive flows can be
+calculated as current YTD less previous YTD, or annual less Q3 YTD for Q4.
+Both inputs must share the start date, fiscal year, concept and units, and
+their ends must be 80–100 days apart. If an earlier input was subsequently
+revised, the calculation is skipped unless its original value agrees.
+Check `citations[FIELD].components` for both source facts and use
+`--vintages` for their histories. No subtraction is applied to EPS, share
+counts or balances. Missing inputs can leave gaps or null fields.
 
 **Historical statements.** Use `financials --as-of YYYY-MM-DD` for the last
 completed US session through that date. Python, Async and MCP accept

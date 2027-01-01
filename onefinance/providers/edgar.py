@@ -15,8 +15,8 @@ Statements are reconstructed from raw XBRL facts:
   * Annual = 10-K facts spanning ~a year; quarterly = 10-Q facts spanning
     ~a quarter (the discrete ~90-day fact, not the year-to-date cumulative one
     that shares the same fp).
-  * Q4 is intentionally absent: discrete Q4 is never filed in a 10-Q (it lives
-    in the 10-K as the full year). We do not synthesise it from FY − 9mo.
+  * Quarterly mode only returns reported quarters. Discrete mode can derive
+    missing flows including Q4 by differencing matching cumulative facts.
   * A period is emitted only if its anchor metric (revenue / total assets /
     operating cash flow) is present, so we never report a real company's
     revenue as 0.0.
@@ -51,6 +51,7 @@ from onefinance.core.models import (
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._fiscal import acceptance, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._quarters import discrete_quarters
 from onefinance.providers._statements import sec_reference
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
@@ -387,8 +388,15 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         """Reconstruct income / balance / cashflow statements from XBRL companyfacts.
 
         ``statement``: ``"income"`` | ``"balance"`` | ``"cashflow"``.
-        ``period``: ``"annual"`` | ``"quarterly"`` (quarterly omits Q4 — see module docstring).
+        ``period``: annual, quarterly, ytd or discrete. The latter two are for flows.
         """
+        if statement == "balance" and period in {"discrete", "ytd"}:
+            raise ProviderError(
+                "INVALID_ARGUMENT",
+                "Balance sheets are point-in-time observations.",
+                provider=self.name,
+                retry_safe=False,
+            )
         if statement not in ("income", "balance", "cashflow"):
             raise ProviderError(
                 code="INVALID_ARGUMENT",
@@ -408,8 +416,6 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 raise NotSupportedError(self.name, "financials", http_status=404) from exc
             raise
         gaap = (facts.get("facts") or {}).get("us-gaap") or {}
-        annual = period != "quarterly"
-        is_duration = statement != "balance"  # balance items are instantaneous
 
         tag_map = {
             "income": _INCOME_TAGS,
@@ -445,6 +451,70 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             )
             gaap = _available_facts(gaap, as_of, accepted, tags)
         contexts = _period_contexts(gaap, report_dates)
+
+        def rows_for(mode: str) -> list[IncomeStatement | BalanceSheet | CashFlow]:
+            return self._statement_rows(
+                sym,
+                cik,
+                statement,
+                mode,
+                gaap,
+                tag_map,
+                contexts,
+                report_dates,
+                accepted,
+                as_of,
+                vintages or (period == "discrete" and mode == "ytd"),
+            )
+
+        if period == "discrete":
+            results = discrete_quarters(
+                rows_for("quarterly"), rows_for("ytd"), rows_for("annual"), vintages=vintages
+            )
+        else:
+            results = rows_for(period)
+        if not results and (as_of is not None or period in {"discrete", "ytd"}):
+            # A historical gap must not negative-cache the current statement.
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No eligible {period} {statement} facts for {sym}"
+                + (f" through {as_of}" if as_of else ""),
+                provider=self.name,
+                retry_safe=False,
+            )
+        if not results:
+            # A successful companyfacts fetch with no matching 10-K/10-Q facts
+            # means EDGAR structurally can't serve this symbol — e.g. a 20-F/40-F
+            # foreign filer (ADR) or non-filer. Signal NotSupportedError (not an
+            # empty success) so the router falls through to the next provider and
+            # negative-caches this symbol, rather than caching an empty result
+            # over a provider that *can* serve it.
+            raise NotSupportedError(self.name, "financials")
+
+        results.sort(key=lambda s: s.fiscal_date, reverse=True)
+        return results
+
+    # -------------------------------------------------------------------
+    # Internal: XBRL fact selection
+    # -------------------------------------------------------------------
+
+    def _statement_rows(
+        self,
+        sym: str,
+        cik: int,
+        statement: str,
+        mode: str,
+        gaap: dict[str, Any],
+        tag_map: dict[str, list[str]],
+        contexts: dict[date, dict[str, Any]],
+        report_dates: dict[str, date],
+        accepted: dict[str, str],
+        as_of: date | None,
+        vintages: bool,
+    ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
+        annual = mode == "annual"
+        is_duration = statement != "balance"
+        anchor = next(iter(tag_map))
         prior_ends = sorted(
             end for end, ctx in contexts.items() if not annual or ctx["form"].startswith("10-K")
         )
@@ -461,6 +531,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 accepted=accepted,
                 history=history.setdefault(field, {}) if vintages else None,
                 annual=annual,
+                ytd_contexts=contexts if mode == "ytd" else None,
                 is_duration=is_duration,
                 starts=starts,
                 anchors=field_facts.get(anchor),
@@ -580,29 +651,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     )
                 )
 
-        if not results and as_of is not None:
-            # A historical gap must not negative-cache the current statement.
-            raise ProviderError(
-                "DATA_NOT_FOUND",
-                f"No eligible {statement} facts for {sym} through {as_of}",
-                provider=self.name,
-                retry_safe=False,
-            )
-        if not results:
-            # A successful companyfacts fetch with no matching 10-K/10-Q facts
-            # means EDGAR structurally can't serve this symbol — e.g. a 20-F/40-F
-            # foreign filer (ADR) or non-filer. Signal NotSupportedError (not an
-            # empty success) so the router falls through to the next provider and
-            # negative-caches this symbol, rather than caching an empty result
-            # over a provider that *can* serve it.
-            raise NotSupportedError(self.name, "financials")
-
-        results.sort(key=lambda s: s.fiscal_date, reverse=True)
         return results
-
-    # -------------------------------------------------------------------
-    # Internal: XBRL fact selection
-    # -------------------------------------------------------------------
 
     def _field_by_end(
         self,
@@ -613,6 +662,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         is_duration: bool,
         starts: dict[date, date],
         anchors: dict[date, dict[str, Any]] | None,
+        ytd_contexts: dict[date, dict[str, Any]] | None,
         accepted: dict[str, str],
         history: dict[date, list[dict[str, Any]]] | None,
     ) -> dict[date, dict[str, Any]]:
@@ -632,7 +682,22 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 continue
             for fact in units[unit]:
                 end = optional_date(fact.get("end"))
-                if end is None or not self._period_match(
+                if end is None:
+                    continue
+                if ytd_contexts is not None:
+                    scope = ytd_contexts.get(end, {})
+                    fp = scope.get("fp")
+                    start = optional_date(fact.get("start"))
+                    if (
+                        not start
+                        or fp not in ("Q1", "Q2", "Q3")
+                        or not str(fact.get("form")).startswith("10-Q")
+                    ):
+                        continue
+                    q = int(fp[1])
+                    if not 80 * q <= (end - start).days + 1 <= 100 * q:
+                        continue
+                elif not self._period_match(
                     fact, annual=annual, is_duration=is_duration, previous_start=starts.get(end)
                 ):
                     continue

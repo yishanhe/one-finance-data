@@ -58,7 +58,7 @@ within a priority. Check each item in its implementation commit.
   availability before selecting a value. Use conservative session rules for
   date-only filings.
   - [x] EDGAR statements support `--as-of` and `--vintages` with isolated cache keys.
-- [ ] R013 **Discrete quarterly flows** (Adapter)
+- [x] R013 **Discrete quarterly flows** (Adapter)
   Preserve cumulative observations. Derive compatible Q2 and Q3 by differencing
   YTD and Q4 by FY less nine months. Never subtract EPS, shares or balance
   sheets.
@@ -115,6 +115,9 @@ within a priority. Check each item in its implementation commit.
   issuance, FX effects and cash reconciliation. Broaden existing D&A, SBC and
   working-capital coverage.
   - [x] Map FMP stable netDividendsPaid and keep dividendsPaid as a fallback.
+- [ ] R102 **Broader capital expenditure disclosures** (Adapter)
+  Check NVDA's PaymentsToAcquireProductiveAssets against the filed cash-flow
+  line and separate broader productive assets from PP&E before deriving FCF.
 - [ ] R020 **Dilution and share bridge** (Adapter)
   Separate period-end, basic and diluted weighted shares. Trace buybacks,
   issuance, options, awards and splits. Flag potential EPS numerator

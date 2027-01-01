@@ -775,6 +775,7 @@ class OneFinanceClient:
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         """Fetch financial statements for *symbol*.
 
+        Use ytd or discrete for cumulative or single-quarter EDGAR flows.
         Set as_of to select EDGAR facts available by a completed session.
         vintages retains all eligible reported versions per field. Both
         options restrict the provider to EDGAR.

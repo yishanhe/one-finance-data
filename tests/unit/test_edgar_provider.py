@@ -755,3 +755,115 @@ def test_statement_cutoff_errors_do_not_poison_current_results(tmp_path: Path) -
         assert (
             client.get_financials("AAPL", provider="edgar")[0].citations["revenue"].raw_value == 110
         )
+
+
+def _cumulative_facts() -> dict[str, Any]:
+    rows: list[dict[str, Any]] = [
+        dict(
+            start="2024-01-01",
+            end=end,
+            form="10-K" if part == "FY" else "10-Q",
+            fy=2024,
+            fp=part,
+            filed=filed,
+            val=value,
+        )
+        for part, end, filed, value in [
+            ("Q1", "2024-03-31", "2024-04-25", 10),
+            ("Q2", "2024-06-30", "2024-07-25", 34),
+            ("Q3", "2024-09-30", "2024-10-25", 60),
+            ("FY", "2024-12-31", "2025-02-12", 100),
+        ]
+    ]
+    return {
+        "Revenues": _usd([*rows, dict(rows[1], start="2024-04-01", val=23)]),
+        "NetIncomeLoss": _usd([dict(r, val=r["val"] / 2) for r in rows]),
+        "EarningsPerShareDiluted": _eps([dict(r, val=2) for r in rows]),
+        "WeightedAverageNumberOfSharesOutstandingBasic": _shares([dict(r, val=20) for r in rows]),
+        "NetCashProvidedByUsedInOperatingActivities": _usd(rows),
+        "PaymentsToAcquirePropertyPlantAndEquipment": _usd(
+            [dict(r, val=i + 1) for i, r in enumerate(rows)]
+        ),
+    }
+
+
+def test_discrete_flows_preserve_reported_and_cumulative_facts(tmp_path: Path) -> None:
+    def fake(url: str) -> Any:
+        if "company_tickers" in url:
+            return _TICKERS
+        return {"facts": {"us-gaap": _cumulative_facts()}} if "companyfacts" in url else {}
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=fake),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        ytd = invoke(client, ["financials", "AAPL", "--period", "ytd"])
+        assert [r["revenue"] for r in ytd["data"]] == [60, 34, 10]
+        args = ["financials", "AAPL", "--period", "discrete", "--vintages"]
+        quarters = invoke(client, args)["data"]
+        assert [r["revenue"] for r in quarters] == [40, 26, 23, 10]
+        q4, q3, q2, q1 = quarters
+        assert q4["period"] == "2024-Q4" and q4["period_days"] == 92
+        assert q4["eps_diluted"] is None and q4["weighted_avg_shares_basic"] is None
+        assert q1["eps_diluted"] == 2
+        assert q2["citations"]["revenue"]["formula"] is None
+        assert q2["net_income"] == 12
+        assert q3["citations"]["revenue"]["components"]["previous"]["raw_value"] == 34
+        assert q4["vintages"]["revenue.previous"][0]["raw_value"] == 60
+        cash = invoke(client, [*args, "--statement", "cashflow"])["data"]
+        assert [r["free_cash_flow"] for r in cash] == [39, 25, 23, 9]
+        assert cash[0]["citations"]["free_cash_flow"]["inputs"] == [
+            "operating_cash_flow",
+            "capital_expenditure",
+        ]
+        past = invoke(client, [*args, "--as-of", "2024-11-01"])["data"]
+        assert past[0]["period"] == "2024-Q3"
+        assert invoke(client, args)["data"] == quarters
+
+
+@pytest.mark.parametrize("mismatch", ["start", "tag", "revision", "missing"])
+def test_discrete_skips_incompatible_q4(provider: SecEdgarProvider, mismatch: str) -> None:
+    gaap = _cumulative_facts()
+    flows = gaap["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+    if mismatch == "start":
+        flows[-1]["start"] = "2024-01-02"
+    elif mismatch == "tag":
+        gaap["NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] = _usd([flows.pop()])
+    elif mismatch == "revision":
+        flows[-2]["filed"] = "2025-03-01"
+    else:
+        del flows[-2]
+    with patch.object(
+        provider, "_get_json", side_effect=[_TICKERS, {"facts": {"us-gaap": gaap}}, {}]
+    ):
+        results = provider.get_financials("AAPL", "cashflow", "discrete")
+    assert results and all(row.fiscal_quarter != 4 for row in results)
+
+
+def test_discrete_never_subtracts_balance_sheets(tmp_path: Path) -> None:
+    from onefinance.core.errors import InvalidArgumentError
+
+    with OneFinanceClient(SecEdgarProvider(), cache_dir=tmp_path, audit=False) as client:
+        with pytest.raises(InvalidArgumentError):
+            client.get_financials("AAPL", "balance", "discrete")
+
+
+@pytest.mark.parametrize(("repeat", "expect_q2"), [(10, True), (12, False)])
+def test_discrete_later_comparative_must_agree(
+    provider: SecEdgarProvider, repeat: int, expect_q2: bool
+) -> None:
+    gaap = _cumulative_facts()
+    flows = gaap["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+    flows.append(dict(flows[0], filed="2025-04-25", fy=2025, val=repeat))
+    with patch.object(
+        provider, "_get_json", side_effect=[_TICKERS, {"facts": {"us-gaap": gaap}}, {}]
+    ):
+        quarters = provider.get_financials("AAPL", "cashflow", "discrete")
+    q2 = [r for r in quarters if r.fiscal_quarter == 2]
+    assert bool(q2) == expect_q2
+    if q2:
+        assert not q2[0].vintages
+        assert q2[0].citations["operating_cash_flow"].components["previous"].filed == date(
+            2024, 4, 25
+        )

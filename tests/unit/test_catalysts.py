@@ -157,6 +157,14 @@ def test_calendar_combines_matching_dates_and_keeps_previous_values(
 
     data["observed_at"] = report["fetched_at"] = (NOW - timedelta(days=1)).isoformat()
     report.update(event_date="2026-07-03", confirmation="estimated")
+    (version,) = data["earnings_versions"]
+    assert version["confirmation"] == "confirmed" and version["changes"] == ["first_observed"]
+    version.update(
+        known_at=data["observed_at"],
+        fetched_at=data["observed_at"],
+        report_date="2026-07-03",
+        confirmation="estimated",
+    )
     report["details"]["next_earnings"].update(
         report_date="2026-07-03", date_is_estimate=True, fetched_at=report["fetched_at"]
     )
@@ -167,6 +175,12 @@ def test_calendar_combines_matching_dates_and_keeps_previous_values(
     prior = tmp_path / "prior.json"
     prior.write_text(json.dumps(result))
     current = invoke(feeds, [*args, "--previous", str(prior)])["data"]
+    before, after = current["earnings_versions"]
+    assert before["report_date"] == "2026-07-03"
+    assert after["changes"] == ["report_date", "confirmation"]
+    assert after["report_date"] == str(TOMORROW) and after["confirmation"] == "confirmed"
+    assert datetime.fromisoformat(after["known_at"]) == NOW
+    assert "eps_estimate" not in after
     revised = next(e for e in current["upcoming"] if e["kind"] == "earnings")
     assert {c["field"]: c["before"] for c in revised["revisions"]} == {
         "event_date": "2026-07-03",
@@ -188,7 +202,18 @@ def test_calendar_partial_and_conflicting_evidence(feeds: Mock) -> None:
     assert result.coverage["dividend_dates.ABC"]["status"] == "unavailable"
     assert result.coverage["next_earnings.ABC"]["status"] == "conflict"
     assert len([e for e in result.upcoming if e.kind == "earnings"]) == 2
+    assert result.earnings_versions[0].confirmation == "conflict"
+    assert result.earnings_versions[0].report_date is None
     assert not result.past
+    feeds.get_next_earnings.return_value = feeds.get_next_earnings.return_value.model_copy(
+        update={"report_date": TOMORROW + timedelta(days=30)}
+    )
+    # An earlier calendar event conflicts even if the next-date feed is outside the window.
+    assert feeds.get_catalyst_calendar(["ABC"]).earnings_versions[0].confirmation == "conflict"
+    feeds.get_earnings_calendar.return_value = []
+    future = feeds.get_catalyst_calendar(["ABC"])
+    assert future.earnings_versions[0].report_date == TOMORROW + timedelta(days=30)
+    assert all(e.kind != "earnings" for e in future.upcoming)
     invalid: dict[str, Any]
     for invalid in (
         dict(country="USA"),

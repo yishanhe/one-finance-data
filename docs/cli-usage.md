@@ -883,7 +883,8 @@ template uses the six stage price checks. RVOL compares with the preceding
 20 sessions. Any selected daily pattern can qualify. Distance is signed
 percent from the nearest matched pivot, filtered by absolute magnitude.
 --exclude-earnings-days N excludes scheduled or estimated reports through N
-calendar days after the cutoff, including the cutoff day. A live scan uses
+calendar days after the cutoff, including the cutoff day. With no
+`--earnings-versions` archive, a live scan uses
 the next announced date. --as-of, --diff and --replay use the earliest
 recorded report date on or after each cutoff. Those recorded dates can
 include later revisions and estimates. Unknown dates stay null. A provider
@@ -1041,6 +1042,41 @@ gives unknown. trend_alignment requires agreement. Each frame runs the
 20-bar breakout and VCP (width 3, two contractions, 10% final depth).
 aligned_patterns lists detectors active on all three frames, counting
 broken_out, retested or contracting. Inspect individual states for details.
+
+## Earnings schedules known at the cutoff
+
+```bash
+ofclient calendar --catalysts AAPL MSFT > first.json
+ofclient calendar --catalysts AAPL MSFT --previous first.json > later.json
+ofclient scan AAPL MSFT --earnings-versions later.json --exclude-earnings-days 5 --replay 20
+```
+
+Save each calendar when observed and pass it to the next capture with
+`--previous`. The caller retains the archive. `data.earnings_versions`
+records the first observed next date per ticker and changes in date,
+confirmation or source, including conflicting or unavailable observations.
+It can include a next date beyond the display window. A past-only calendar
+cannot reconstruct prior schedules. `known_at` is when this archive
+observed a version. The issuer may have announced it earlier. A change in
+the next report date can also reflect a new quarter.
+
+With `--earnings-versions`, the scan reads the last version observed by
+16:00 New York time on **each** completed session. It never substitutes
+later report dates. The CLI accepts a saved calendar, its data object or
+the version array. Pass the array as `earnings_versions` to sync, async
+or MCP `get_scan`. An external archive can supply rows like this one.
+
+```json
+[{"symbol":"ABC","known_at":"2026-12-30T15:00:00-05:00","report_date":"2027-01-04","confirmation":"estimated","source":"example"}]
+```
+
+Scheduled dates use `estimated`, `confirmed` or `unknown` confirmation.
+Use a null date for `conflict` or `unavailable`. An expired, conflicting
+or missing schedule leaves the check null. If eligibility is unknown,
+the affected replay return and compounded return stay null. Inspect
+`metadata.unknown_earnings`, `diff.previous_earnings` and
+`replay.cohorts[].earnings`. Without the archive, historical screening
+retains its retrospective report-date behavior.
 
 ## Historical screen replay
 

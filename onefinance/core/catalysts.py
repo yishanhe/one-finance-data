@@ -13,6 +13,7 @@ from pydantic import AwareDatetime
 
 from onefinance._clock import get_clock
 from onefinance.core._symbols import normalize_symbol
+from onefinance.core.earnings_versions import EarningsVersion, record_schedule
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import (
     CorporateAction,
@@ -60,6 +61,7 @@ class CatalystCalendar(FinanceModel):
     country: str | None
     observed_at: AwareDatetime
     compared_at: AwareDatetime | None
+    earnings_versions: list[EarningsVersion] = []
     past: list[Catalyst]
     today: list[Catalyst]
     upcoming: list[Catalyst]
@@ -287,6 +289,18 @@ def build_calendar(
     if previous is not None:
         try:
             prior = CatalystCalendar.model_validate(previous)
+            previous_times: dict[str, datetime] = {}
+            for version in prior.earnings_versions:
+                if (
+                    version.symbol not in names
+                    or version.known_at > prior.observed_at
+                    or (
+                        version.symbol in previous_times
+                        and version.known_at <= previous_times[version.symbol]
+                    )
+                ):
+                    raise ValueError("Inconsistent schedule history")
+                previous_times[version.symbol] = version.known_at
             for old in prior.today + prior.past + prior.upcoming + prior.withdrawn:
                 hash(_key(old))
                 for field in ("next_earnings", "timing_evidence"):
@@ -355,6 +369,7 @@ def build_calendar(
     def next_report(symbol: str) -> list[EarningsCalendarEntry]:
         return [client.get_next_earnings(symbol, no_cache=no_cache)]
 
+    schedules: dict[str, EarningsCalendarEntry] = {}
     for name in names:
         actions = f"actions.{name}"
         for action in fetch(
@@ -386,9 +401,34 @@ def build_calendar(
             if item.symbol != name:
                 coverage[key]["status"] = "conflict"
                 continue
+            schedules[name] = item
+            if any(
+                e.kind == "earnings"
+                and e.symbol == name
+                and today <= e.event_date < item.report_date
+                for e in events
+            ):
+                coverage[key]["status"] = "conflict"
             if not first <= item.report_date <= last:
                 continue
             _merge_next(events, item, coverage[key], today)
+            if item.date_is_estimate is None:
+                matched = [
+                    e
+                    for e in events
+                    if e.kind == "earnings"
+                    and e.symbol == name
+                    and e.event_date == item.report_date
+                ]
+                if len(matched) == 1 and matched[0].confirmation != "unknown":
+                    event = matched[0]
+                    schedules[name] = item.model_copy(
+                        update=dict(
+                            date_is_estimate=event.confirmation == "estimated",
+                            source=event.source,
+                            fetched_at=event.fetched_at,
+                        )
+                    )
     # Market-wide FMP rows have no session timing. Keep the original estimates
     # and fill only a unique same-symbol, same-day observation.
     missing = [
@@ -461,12 +501,21 @@ def build_calendar(
         e for e in events if e.kind == "ipo" and "withdraw" in str(e.details.get("status")).lower()
     ]
     active = [e for e in events if e not in withdrawn]
+    observed = get_clock().now()
+    versions = list(prior.earnings_versions) if prior else []
+    if last >= today:
+        for name in names:
+            feed = coverage[f"next_earnings.{name}"]
+            record_schedule(
+                versions, name, observed, schedules.get(name), feed["status"] == "conflict"
+            )
     return CatalystCalendar(
         symbols=names,
+        earnings_versions=versions,
         start=first,
         end=last,
         country=country,
-        observed_at=get_clock().now(),
+        observed_at=observed,
         compared_at=prior.observed_at if prior else None,
         past=[e for e in active if e.event_date < today],
         today=[e for e in active if e.event_date == today],

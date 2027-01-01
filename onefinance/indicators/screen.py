@@ -7,6 +7,7 @@ from typing import Any
 from onefinance.cache.manager import expected_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
+from onefinance.core.earnings_versions import ScheduleHistory
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.membership import Membership
 from onefinance.core.series import build_price_series, daily_window
@@ -139,6 +140,7 @@ def screen(
     no_cache: bool,
     explain: bool = False,
     membership: Row | None = None,
+    earnings_versions: list[Row] | None = None,
 ) -> Row:
     explain_filters = dict(
         stage=stage,
@@ -215,6 +217,9 @@ def screen(
         raise InvalidArgumentError("Use nonnegative thresholds and RS percentile 0–100.")
     if max_pivot_distance is not None and not selected:
         raise InvalidArgumentError("Pivot distance requires --patterns.")
+    if earnings_versions is not None and exclude_earnings_days is None:
+        raise InvalidArgumentError("--earnings-versions requires --exclude-earnings-days.")
+    schedules = ScheduleHistory(earnings_versions) if earnings_versions is not None else None
     if exclude_earnings_days is not None and exclude_earnings_days < 0:
         raise InvalidArgumentError("Use nonnegative --exclude-earnings-days.")
     if diff is not None and not 1 <= diff <= 252:
@@ -360,7 +365,11 @@ def screen(
             if exclude_earnings_days is not None:
                 live = as_of is None and lag == 0
                 try:
-                    if live:
+                    if schedules is not None:
+                        earnings, checks["earnings"] = schedules.check(
+                            name, end, exclude_earnings_days
+                        )
+                    elif live:
                         event = client.get_next_earnings(name, provider=provider, no_cache=no_cache)
                         earnings = event.model_dump(mode="json")
                         checks["earnings"] = (event.report_date - end).days > exclude_earnings_days
@@ -519,6 +528,8 @@ def screen(
                 cost_pct=None,
                 net_return_pct=None,
             )
+            if schedules is not None:
+                cohort["earnings"] = {s: r["earnings"] for s, r in snapshot.items()}
             if roster:
                 cohort["membership"] = dict(known_at=signal.date, members=constituents[signal.date])
                 partial |= bool(cohort["unavailable"])
@@ -559,7 +570,7 @@ def screen(
                     returns_pct=returns,
                     benchmark_return_pct=benchmark_gain,
                 )
-                if roster and cohort["unavailable"]:
+                if (roster or schedules is not None) and cohort["unavailable"]:
                     # Reweighting across survivors would discard a missing holding.
                     partial = incomplete = True
                     weights_known = False
@@ -631,6 +642,8 @@ def screen(
             raise InsufficientDataError("Benchmark history shorter than --diff.")
         old, count = evaluate(diff)
         data["diff"] = compare(old, results, names)
+        if schedules is not None:
+            data["diff"]["previous_earnings"] = {s: r["earnings"] for s, r in old.items()}
         if historical:
             data["diff"]["previous_fundamentals"] = {k: v["fundamentals"] for k, v in old.items()}
         data["diff"].update(as_of=ref.bars[-1 - diff].date, sessions=diff, ranked=count)
@@ -653,6 +666,13 @@ def screen(
             live_sources.update(b.source for item in series.values() for b in item.bars)
             metadata["sources"] = sorted(live_sources)
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
+    if schedules is not None:
+        metadata.update(
+            earnings_basis="as_known_at_close",
+            earnings_sources=sorted(schedules.sources),
+            unknown_earnings=sorted(schedules.unknown),
+        )
+        metadata["partial"] |= bool(schedules.unknown)
     return dict(data=data, metadata=metadata)
 
 

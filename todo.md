@@ -375,10 +375,11 @@ existing ofclient commands and sharing inputs across analyses.
   control. Apply membership at each scan --replay cutoff.
   For R064 sector screens, distinguish the membership effective date from
   when a change became known. Test a late announcement and a delisted issuer.
-- [ ] R071 **Historical calendar versions** (History)
+- [x] R071 **Historical calendar versions** (History)
   Store when a scheduled date first became known, moved or was confirmed. Offer
   strict as-known earnings exclusion alongside existing retrospective report-
-  date filtering.
+  date filtering. Chain saved `calendar --catalysts --previous` snapshots
+  and pass `--earnings-versions` to `scan`.
 - [ ] R074 **Realized volatility** (Reuse)
   Return annualized close-to-close volatility over 20, 60 and 90 sessions with
   basis, sample size, missing sessions and corporate-action treatment.

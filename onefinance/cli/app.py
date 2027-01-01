@@ -174,6 +174,7 @@ app = typer.Typer(
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
+      Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
@@ -3118,6 +3119,9 @@ def scan(
     min_rvol: float | None = typer.Option(
         None, help="Minimum volume multiple vs the previous 20 sessions, e.g. 1.5."
     ),
+    earnings_versions: str | None = typer.Option(
+        None, help="Saved catalyst calendar or schedule array for as-known earnings exclusion."
+    ),
     exclude_earnings_days: int | None = typer.Option(
         None,
         help="Exclude reports within N calendar days, including the cutoff day.",
@@ -3171,6 +3175,20 @@ def scan(
     """
     from onefinance.indicators.universe import read_symbols
 
+    versions = None
+    if earnings_versions is not None:
+        from pathlib import Path
+
+        try:
+            versions = json.loads(Path(earnings_versions).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read --earnings-versions JSON.") from exc
+        if isinstance(versions, dict):
+            versions = versions.get("data", versions)
+        if isinstance(versions, dict):
+            versions = versions.get("earnings_versions")
+        if not isinstance(versions, list):
+            raise InvalidArgumentError("Supply earnings_versions from a catalyst calendar.")
     roster = None
     if membership is not None:
         if symbols or watchlist or symbols_file:
@@ -3181,6 +3199,7 @@ def scan(
         if roster is not None
         else read_symbols(members(symbols, watchlist, optional=True), symbols_file),
         membership=roster,
+        earnings_versions=versions,
         as_of=as_of,
         benchmark=benchmark,
         stage=stage,
@@ -5136,6 +5155,7 @@ def calendar(
 
     WHEN TO USE
       Discovering upcoming earnings events, earnings-season planning.
+      Use --catalysts with --previous to keep earnings_versions for scan.
 
     WHEN NOT TO USE
       For historical per-symbol EPS actuals use `ofclient earnings`.

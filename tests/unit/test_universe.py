@@ -587,6 +587,71 @@ def test_earnings_exclusion_live_and_historical() -> None:
     with pytest.raises(InvalidArgumentError):
         OneFinanceClient.get_scan(client, ["SPY"], exclude_earnings_days=-1)
 
+    # A date moved one second after the earlier close must not change that day's check.
+    from zoneinfo import ZoneInfo
+
+    cutoff = datetime.combine(
+        rows[-6].date, datetime.min.time(), ZoneInfo("America/New_York")
+    ).replace(hour=16)
+    first = dict(
+        symbol="SPY",
+        known_at=cutoff.isoformat(),
+        report_date=str(rows[-6].date + timedelta(days=3)),
+        confirmation="estimated",
+        source="archive",
+    )
+    changed = dict(
+        first,
+        known_at=(cutoff + timedelta(seconds=1)).isoformat(),
+        report_date=str(end + timedelta(days=20)),
+        confirmation="confirmed",
+    )
+    versions = [changed, first]
+    dated = OneFinanceClient.get_scan(
+        client, ["SPY"], as_of=str(end), diff=5, exclude_earnings_days=5, earnings_versions=versions
+    )
+    assert dated["data"]["diff"]["previous_earnings"]["SPY"]["report_date"] == first["report_date"]
+    assert dated["data"]["results"]["SPY"]["checks"]["earnings"] is True
+    assert dated["data"]["diff"]["entered"] == ["SPY"]
+    assert dated["metadata"]["earnings_sources"] == ["archive"]
+
+    strict = OneFinanceClient.get_scan(
+        client,
+        ["SPY"],
+        as_of=str(end),
+        replay=12,
+        holding_days=5,
+        exclude_earnings_days=5,
+        earnings_versions=versions,
+    )
+    earliest = strict["data"]["replay"]["cohorts"][0]
+    assert earliest["earnings"]["SPY"]["reason"] == "not_observed"
+    assert earliest["return_pct"] is None and strict["metadata"]["partial"]
+    assert strict["data"]["replay"]["compounded_return_pct"] is None
+    assert strict["data"]["replay"]["cohorts"][-1]["selected"] == ["SPY"]
+    gaps: list[tuple[list[dict[str, Any]], str]] = [
+        ([first], "expired"),
+        ([], "not_observed"),
+        ([first, dict(changed, report_date=None, confirmation="conflict")], "conflict"),
+    ]
+    for archive, reason in gaps:
+        result = OneFinanceClient.get_scan(
+            client, ["SPY"], exclude_earnings_days=5, earnings_versions=archive
+        )
+        row = result["data"]["results"]["SPY"]
+        assert row["checks"]["earnings"] is None and row["earnings"]["reason"] == reason
+    for invalid in [
+        [first, first],
+        [dict(first, known_at="2025-01-01")],
+        [dict(first, fetched_at=changed["known_at"])],
+    ]:
+        with pytest.raises(InvalidArgumentError):
+            OneFinanceClient.get_scan(
+                client, ["SPY"], exclude_earnings_days=5, earnings_versions=invalid
+            )
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(client, ["SPY"], earnings_versions=versions)
+
 
 def test_replay_dividends_and_weight_drift_costs() -> None:
     import pytest

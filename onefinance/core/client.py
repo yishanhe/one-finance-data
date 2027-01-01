@@ -1827,6 +1827,7 @@ class OneFinanceClient:
         no_cache: bool = False,
         explain: bool = False,
         membership: dict[str, Any] | None = None,
+        earnings_versions: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -1840,6 +1841,8 @@ class OneFinanceClient:
         known_to and exit_reason). Dates refer to US closes.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
+        Supply earnings_versions from a saved catalyst calendar with exclude_earnings_days
+        to use only schedules observed by each 16:00 Eastern cutoff.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
         live date, or recorded report dates for --as-of, --diff and --replay.
         """
@@ -1861,6 +1864,7 @@ class OneFinanceClient:
             max_workers=max_workers,
             min_interval_ms=min_interval_ms,
             membership=membership,
+            earnings_versions=earnings_versions,
             replay=replay,
             holding_days=holding_days,
             cost_bps=cost_bps,
@@ -3205,6 +3209,7 @@ class OneFinanceClient:
         Use up to 31 inclusive days. Inspect past, today, upcoming, withdrawn and
         coverage. Pass the earlier data object as previous to compare observations.
         Country filters macro only. Missing events can reflect incomplete coverage.
+        Keep earnings_versions via previous for as-known screening with get_scan.
         """
         from onefinance.core.catalysts import build_calendar
 

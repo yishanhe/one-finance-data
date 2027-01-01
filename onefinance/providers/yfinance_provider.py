@@ -1007,19 +1007,19 @@ class YFinanceProvider(BaseProvider):
 
         now = utc_now()
         sym = normalize_symbol(symbol)
-        ticker = yf.Ticker(sym)
+        ticker = yf.Ticker(_yf_symbol(sym))
 
+        target_error = rating_error = None
         try:
             info = ticker.info or {}
+        except Exception:
+            info = {}
+            target_error = "NETWORK_ERROR"
+        try:
             recs = ticker.recommendations
-        except Exception as exc:
-            raise ProviderError(
-                code="NETWORK_ERROR",
-                message=f"yfinance analyst info failed for {symbol}: {exc}",
-                provider=self.name,
-                retry_safe=True,
-            ) from exc
-
+        except Exception:
+            rating_error = "NETWORK_ERROR"
+            recs = None
         # The "0m" row is the current month's rating breakdown.
         current: dict[str, Any] = {}
         if recs is not None and not recs.empty and "period" in recs.columns:
@@ -1027,12 +1027,29 @@ class YFinanceProvider(BaseProvider):
             if not rows.empty:
                 current = rows.iloc[0].to_dict()
 
+        if not current and not any(
+            _safe_float(info.get(f"target{k}Price")) is not None
+            for k in ("Low", "Mean", "Median", "High")
+        ):
+            if not target_error and not rating_error:
+                raise NotSupportedError(self.name, "analyst_data")
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"No Yahoo targets or ratings available for {sym}.",
+                provider=self.name,
+                retry_safe=True,
+            )
         return AnalystData(
             symbol=sym,
+            target_error=target_error,
             target_high=_safe_float(info.get("targetHighPrice")),
             target_low=_safe_float(info.get("targetLowPrice")),
             target_mean=_safe_float(info.get("targetMeanPrice")),
             target_median=_safe_float(info.get("targetMedianPrice")),
+            reference_unit=_cell_str(info.get("currency")),
+            reference_price=_safe_float(info.get("regularMarketPrice")),
+            reference_at=_epoch(info.get("regularMarketTime")),
+            rating_error=rating_error,
             rating_strong_buy=_safe_int(current.get("strongBuy")),
             rating_buy=_safe_int(current.get("buy")),
             rating_hold=_safe_int(current.get("hold")),

@@ -48,6 +48,8 @@ class TechnicalIndicators(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     price_metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
+    reference_bar: PriceBar | None = Field(default=None, exclude=True)
+    ma50_fetched_at: datetime | None = Field(default=None, exclude=True)
 
     # Freshness metadata
     as_of: date | None = None  # date of the last bar the values are computed from
@@ -449,6 +451,8 @@ def compute_indicators(
     }
     return TechnicalIndicators(
         price_metadata=metadata,
+        reference_bar=bars[-1],
+        ma50_fetched_at=min(b.fetched_at for b in bars[-50:]) if ma50 is not None else None,
         as_of=as_of,
         computed_at=datetime.now(UTC),
         last_close=round(last_close, 4),

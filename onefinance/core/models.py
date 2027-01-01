@@ -577,6 +577,12 @@ class AnalystData(FinanceModel):
     target_low: float | None = None
     target_mean: float | None = None
     target_median: float | None = None
+    # Reference quote published alongside the targets, not their vintage.
+    reference_unit: str | None = None
+    reference_price: float | None = None
+    reference_at: datetime | None = None
+    target_error: str | None = None
+    rating_error: str | None = None
     rating_buy: int | None = None
     rating_hold: int | None = None
     rating_sell: int | None = None

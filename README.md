@@ -456,6 +456,8 @@ ofclient filings AAPL --form 10-K           # SEC filings with document links
 ofclient filing-section AAPL --section risk_factors   # one filing section as text
 ofclient filing-section NVDA --form 10-Q --section mda --max-chars 20000
 ofclient snapshot AAPL                      # one-call overview of a stock
+ofclient snapshot AAPL --sections valuation,consensus --no-options
+ofclient snapshot AAPL --sections all       # six live research sections
 ofclient analyst AAPL                       # price targets and ratings
 ofclient ratings AAPL                       # analyst upgrades/downgrades, newest first
 ofclient fund-holdings SPY                  # ETF/fund top holdings and weights
@@ -1864,6 +1866,15 @@ adds 100 basis points. Inspect `issues` before using any result.
 convertible note balances from pro forma amounts and conversion shares.
 See [debt schedules](docs/cli-usage.md#debt-schedules) for coverage and formulas.
 
+**Live research sections.** Add `--sections financials,valuation,consensus`
+or use `sections="all"` with Python or Async `get_snapshot` and MCP
+`get_ticker_snapshot`. Other sections cover ownership, earnings and catalysts.
+Each section reports sources, age and independent errors. Valuation uses the
+same annual inputs and metric definitions as `comps`. Inspect
+`research.consensus.target_vs_close_pct` for comparisons with the dated
+close. Moving-average comparisons are separate. See
+[live research](docs/cli-usage.md#live-research-sections) for units and coverage.
+
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`
 to share one completed US session across a report. Reference
@@ -2437,6 +2448,9 @@ Batch quotes return provider fields without null-fill enrichment. They share the
 Enrichment records unsupported provider calls in the same negative cache as primary routing. A recent successful filler call prevents a later symbol-specific 402/403 from disabling that provider for every symbol. Providers that declare they cannot populate any missing trigger field are skipped. Invalidating quotes also clears their cached enrichment data.
 
 `get_analyst_data` fills missing rating counts from the next provider in its tier. For example, when FMP returns only price targets, the counts come from yfinance and `source` is `fmp+yfinance`.
+Yahoo includes the regular-market quote alongside its targets as
+`reference_unit`, `reference_price` and `reference_at`. This time dates the
+quote only. Check `target_error` and `rating_error` when only one feed answered.
 
 `search_symbols` and `get_rating_changes` try the next provider when one returns no rows. Search results can include futures and currency pairs (`SAAPL=F`, `EURUSD=X`). Yahoo publishes only the largest fund positions, usually the top 10. `get_sec_filings` caches the full list per symbol, so `form` and `limit` filters do not cost another provider call. `split_ratio` is new shares per old share: 4.0 is a 4-for-1 split and 0.5 is a 1-for-2 reverse split.
 

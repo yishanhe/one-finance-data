@@ -947,6 +947,7 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         claims: list[dict[str, Any]] | None = None,
         prospectus: bool = False,
+        sections: str | None = None,
         no_cache: bool = False,
     ) -> TickerSnapshot:
         return await asyncio.to_thread(
@@ -955,6 +956,7 @@ class AsyncOneFinanceClient:
             include_options=include_options,
             as_of=as_of,
             prospectus=prospectus,
+            sections=sections,
             claims=claims,
             no_cache=no_cache,
         )

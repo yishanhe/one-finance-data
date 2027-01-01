@@ -1414,6 +1414,49 @@ must have a unique matching common equity row in the trading symbol table.
 Look for `unverified_filing_ticker` when that check fails. Current profile
 and filing checks do not establish historical ownership of a ticker.
 
+## Live research sections
+
+```bash
+ofclient snapshot AAPL --sections financials,valuation,consensus --no-options
+ofclient snapshot AAPL --sections ownership,earnings,catalysts
+ofclient snapshot AAPL --sections all
+```
+
+Pass the same comma-separated string as `sections` to Python or Async
+`get_snapshot` and MCP `get_ticker_snapshot`. Without this parameter, the
+usual overview runs. Live sections cannot be combined with `--as-of`.
+Each requested section under `data.research` has `sources`, the oldest
+input `fetched_at`, `age_seconds` at assembly and `errors`. An unavailable
+input leaves other sections intact. A null age means there is no timestamp.
+Use the underlying endpoints for full histories and filing citations.
+
+| Section | Coverage |
+| --- | --- |
+| `financials` | Up to three regular annual income and cash flow statements. Each row keeps its fiscal dates, currency and confirmation flag. |
+| `valuation` | Current market cap, balance sheet and EV bridge. Annual margins, growth and multiples use the same definitions and units as `comps`. Check `exclusions` before comparing. |
+| `consensus` | Target range, mean and median, rating distribution and up to eight estimate rows. The analyst call prefers Yahoo for its accompanying reference quote. Inspect the source and estimate vintage on each row. |
+| `ownership` | Five largest institutional positions by shares in the returned sample, plus codes, distinct owners and net dollars from up to five recent Form 4 filings. [Form 4 activity](#form-4-activity) explains exclusions. History is partial. |
+| `earnings` | Up to eight past reports with EPS or revenue actuals. Keep fiscal dates separate from announcement dates. |
+| `catalysts` | Next earnings date with confirmation status when known, most recent observed ex-dividend row and up to five future corporate actions if supplied. A missing dividend does not prove there was none. |
+
+In valuation, `ev.equity_timestamp` dates the quote used for market cap.
+For a profile-only cap this stays null and `equity_fetched_at` dates retrieval.
+`shares_date` dates the reported period-end count, using EDGAR when the primary
+balance lacks it. Current profile shares and weighted EPS shares cannot fill
+that field. Net debt requires both total debt and available cash on one
+verified balance sheet. It stays in `reporting_currency`. A different
+`listing_currency` prevents the EV calculation.
+
+Consensus computes `100 × (target / reference − 1)` for each available positive
+target. `target_vs_close_pct` uses the most recent completed session's split-adjusted
+close. `target_vs_ma50_pct` uses the separately labeled 50-session average.
+The provider's regular quote must have the same unit and session, be timestamped
+at or after the 16:00 New York close and match within 0.005 currency units.
+An unresolved split after the close blocks the comparison. The matched quote
+supports a common price basis for the aggregate. It cannot verify individual
+analysts' publication dates or split adjustments. Check `errors.comparison`
+and `errors.ma50` when comparisons are empty.
+
 ## Dated research evidence
 
 Run `ofclient snapshot AAPL --as-of 2026-12-30` to obtain evidence IDs,

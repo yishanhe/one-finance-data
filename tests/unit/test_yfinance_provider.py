@@ -780,6 +780,9 @@ class TestGetInstitutionalHolders:
 class TestGetAnalystData:
     def test_returns_analyst_data(self, provider: YFinanceProvider) -> None:
         mock_info = {
+            "currency": "USD",
+            "regularMarketPrice": 180.0,
+            "regularMarketTime": 1735765200,
             "targetHighPrice": 220.0,
             "targetLowPrice": 160.0,
             "targetMeanPrice": 195.0,
@@ -804,6 +807,8 @@ class TestGetAnalystData:
         assert data.target_high == 220.0
         assert data.target_low == 160.0
         assert data.target_mean == 195.0
+        assert data.reference_price == 180 and data.reference_unit == "USD"
+        assert data.reference_at == datetime.fromtimestamp(1735765200, tz=UTC)
         assert data.source == "yfinance"
         # Counts come from the current-month row, not numberOfAnalystOpinions.
         assert (data.rating_strong_buy, data.rating_buy, data.rating_hold) == (6, 20, 12)
@@ -816,6 +821,21 @@ class TestGetAnalystData:
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
             data = provider.get_analyst_data("AAPL")
         assert data.rating_buy is None
+
+    @pytest.mark.parametrize("failed", ["info", "recommendations"])
+    def test_analyst_inputs_fail_independently(
+        self, provider: YFinanceProvider, failed: str
+    ) -> None:
+        ticker = MagicMock()
+        ticker.info = {"targetMeanPrice": 210.0}
+        ticker.recommendations = pd.DataFrame({"period": ["0m"], "buy": [15]})
+        setattr(type(ticker), failed, PropertyMock(side_effect=ConnectionError("fail")))
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=ticker):
+            data = provider.get_analyst_data("AAPL")
+        if failed == "info":
+            assert data.rating_buy == 15 and data.target_error == "NETWORK_ERROR"
+        else:
+            assert data.target_mean == 210 and data.rating_error == "NETWORK_ERROR"
 
     def test_network_error_raises(self, provider: YFinanceProvider) -> None:
         mock_ticker = MagicMock()

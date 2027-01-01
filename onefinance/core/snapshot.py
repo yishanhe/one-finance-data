@@ -26,6 +26,12 @@ from onefinance.core.models import (
     Quote,
     ShortInterest,
 )
+from onefinance.core.snapshot_research import (
+    ResearchSection,
+    build_sections,
+    research_jobs,
+    select_sections,
+)
 from onefinance.indicators.core import TechnicalIndicators
 
 if TYPE_CHECKING:
@@ -63,13 +69,51 @@ class TickerSnapshot(BaseModel):
     options: OptionsSummary | None = None
     errors: dict[str, PartError] = {}
     evidence: SnapshotEvidence | None = None
+    research: dict[str, ResearchSection] | None = None
 
     def wire(self) -> dict[str, Any]:
         if self.evidence is not None:
             return self.model_dump(mode="json", include={"symbol", "evidence", "errors"})
-        return self.model_dump(mode="json", exclude={"evidence"})
+        if not self.research:
+            return self.model_dump(mode="json", exclude={"evidence", "research"})
+        omit = {"citations", "vintages", "ltm_coverage"}
+        return self.model_dump(
+            mode="json",
+            exclude={
+                "evidence": True,
+                "research": {
+                    "financials": {"income": {"__all__": omit}, "cashflow": {"__all__": omit}},
+                    "valuation": {"ev": {"citations"}},
+                },
+            },
+        )
 
     def metadata(self) -> dict[str, Any]:
+        if self.research:
+            sources = {s for part in self.research.values() for s in part.sources}
+            sources.update(
+                p.source
+                for p in (
+                    self.quote,
+                    self.company,
+                    self.ratios,
+                    self.analyst,
+                    self.options,
+                    self.short_interest,
+                    self.next_earnings,
+                )
+                if p
+            )
+            partial = (
+                self.errors
+                or any(p.errors or getattr(p, "exclusions", None) for p in self.research.values())
+                or "ownership" in self.research
+            )
+            return dict(
+                sources=sorted(sources),
+                data_quality="partial" if partial else "complete",
+                failed_parts=sorted(self.errors),
+            )
         return self.evidence.metadata() if self.evidence else {}
 
 
@@ -78,13 +122,17 @@ def build_snapshot(
     symbol: str,
     *,
     include_options: bool = True,
+    sections: str | None = None,
     as_of: str | None = None,
     claims: list[dict[str, Any]] | None = None,
     prospectus: bool = False,
     no_cache: bool = False,
 ) -> TickerSnapshot:
     """Fetch every part concurrently; record a part's ``FinanceError`` in ``errors``."""
+    names = select_sections(sections)
     if as_of is not None:
+        if names:
+            raise InvalidArgumentError("Live research sections cannot be combined with as_of.")
         return TickerSnapshot(
             symbol=symbol,
             evidence=build_evidence(client, symbol, as_of, claims, no_cache, prospectus),
@@ -108,21 +156,30 @@ def build_snapshot(
     if include_options:
         parts["options"] = lambda: _options_summary(client, symbol, **refresh)
 
+    extra = research_jobs(client, symbol, names, no_cache)
     values: dict[str, Any] = {}
+    inputs: dict[str, Any] = {}
     errors: dict[str, PartError] = {}
 
     with ThreadPoolExecutor(max_workers=len(parts)) as executor:
         # Each part runs in a copy of this context, so request-scoped observers
         # (cache-activity capture for envelope metadata) still see its calls.
         futures = {
-            name: executor.submit(contextvars.copy_context().run, fn) for name, fn in parts.items()
+            name: executor.submit(contextvars.copy_context().run, fn)
+            for name, fn in (parts | extra).items()
         }
         for name, future in futures.items():
             try:
-                values[name] = future.result()
+                target = values if name in parts else inputs
+                target[name] = future.result()
             except FinanceError as exc:
-                errors[name] = PartError(code=exc.code, message=exc.message)
-    return TickerSnapshot(symbol=symbol.strip().upper(), errors=errors, **values)
+                errors[name] = PartError(
+                    code=exc.effective_code if names else exc.code, message=exc.message
+                )
+    snapshot = TickerSnapshot(symbol=symbol.strip().upper(), errors=errors, **values)
+    if names:
+        snapshot.research = build_sections(client, snapshot, names, inputs, no_cache)
+    return snapshot
 
 
 def _first(rows: list[Any]) -> Any | None:

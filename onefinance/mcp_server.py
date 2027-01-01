@@ -1601,6 +1601,7 @@ def build_server(
         as_of: str | None = None,
         claims: list[dict[str, Any]] | None = None,
         prospectus: bool = False,
+        sections: str | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """One-call overview of a stock. Use it first, then drill down with other tools.
@@ -1610,6 +1611,9 @@ def build_server(
         (total GEX, gamma flip, max pain for the nearest expiration). Every part
         has its own source and fetched_at. A part that fails is null and its
         error code is in errors.<part>.
+        For sections, use all or comma-separated financials, valuation,
+        consensus, ownership, earnings and catalysts. Inspect research section
+        age_seconds and errors. Target gaps use a verified closing price.
         With as_of, return close and EDGAR evidence only. Set prospectus to
         include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.
@@ -1621,6 +1625,7 @@ def build_server(
                 include_options=include_options,
                 as_of=as_of,
                 prospectus=prospectus,
+                sections=sections,
                 claims=claims,
                 no_cache=no_cache,
             ),

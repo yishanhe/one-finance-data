@@ -2122,7 +2122,9 @@ class OneFinanceClient:
                 settled[-1] = settled[-1].model_copy(update={"splits_after": trailing})
             bars = settled
         reference_time: datetime | None = None
-        if with_quote and bars:  # no bars → compute_indicators raises; skip the quote
+        if not bars:
+            raise InsufficientDataError("Need at least 1 bar, got 0")
+        if with_quote:
             try:
                 q = self.get_quote(symbol, no_cache=no_cache)
                 reference_price = q.price
@@ -2396,12 +2398,16 @@ class OneFinanceClient:
         as_of: str | None = None,
         claims: list[dict[str, Any]] | None = None,
         prospectus: bool = False,
+        sections: str | None = None,
         no_cache: bool = False,
     ) -> TickerSnapshot:
         """One-call overview of *symbol*: quote, company, indicators, ratios, analyst
         consensus, short interest, next earnings, and an options summary (GEX and
         max pain). Parts run concurrently through the normal cached endpoints; a
         failed part is ``None`` with its error in ``errors``.
+        For sections, use all or comma-separated financials, valuation,
+        consensus, ownership, earnings and catalysts. Inspect research section
+        age_seconds and errors. Target gaps use a verified closing price.
         With as_of, return close and EDGAR evidence only. Set prospectus to
         include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.
@@ -2414,6 +2420,7 @@ class OneFinanceClient:
             include_options=include_options,
             as_of=as_of,
             prospectus=prospectus,
+            sections=sections,
             claims=claims,
             no_cache=no_cache,
         )

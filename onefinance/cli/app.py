@@ -4057,6 +4057,11 @@ def snapshot(
     claims_file: str | None = typer.Option(
         None, "--claims", help="JSON array of claims to check against --as-of evidence."
     ),
+    sections: str | None = typer.Option(
+        None,
+        "--sections",
+        help="Live sections. financials,valuation,consensus,ownership,earnings,catalysts or all.",
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = typer.Option("json", "--format", help="Output format (json only)."),
     config: str | None = typer.Option(
@@ -4073,6 +4078,7 @@ def snapshot(
     EXAMPLES
       ofclient snapshot AAPL
       ofclient snapshot MSFT --no-options
+      ofclient snapshot AAPL --sections valuation,consensus
       ofclient snapshot AAPL --as-of 2026-12-30
       ofclient snapshot ANT --as-of 2026-12-30 --prospectus
     """
@@ -4096,6 +4102,7 @@ def snapshot(
                 include_options=options,
                 as_of=as_of,
                 prospectus=prospectus,
+                sections=sections,
                 claims=claims,
                 no_cache=no_cache,
             )

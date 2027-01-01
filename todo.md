@@ -294,7 +294,7 @@ existing ofclient commands and sharing inputs across analyses.
   only cash flow covers nine months, return unknown for a Q3 claim and
   explain which comparable first half is missing. Test simultaneous Q3
   revenue, nine-month operating cash and conflicting session prices.
-- [ ] R060 **Research snapshot** (Reuse)
+- [x] R060 **Research snapshot** (Reuse)
   Add opt-in financial history, valuation, consensus, ownership, earnings and
   catalyst sections to the current snapshot. Allow partial results and report
   section age.
@@ -410,6 +410,16 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R141 **One quote across live snapshot sections** (Reuse)
+  The live overview and indicators can refresh the same quote separately
+  with `--no-cache`. Share the reference price, timestamp and source when
+  classifying live levels. Preserve the settled close for target comparisons
+  and the timestamp of any secondary source that provided market cap.
+- [ ] R140 **Analyst target vintages and split adjustments** (History)
+  Extend R060 with individual target publication dates, quote units and
+  source evidence for revisions over a split. Show the share of consensus
+  covered by verified, current forecasts. Keep a matched reference quote
+  separate from per-analyst confirmation.
 - [ ] R139 **Form 4 revisions and ownership overlap** (History)
   Link 4/A changes to original transactions before computing corrected
   totals. Detect duplicate reports across affiliated owners and separate

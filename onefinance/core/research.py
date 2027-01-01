@@ -105,6 +105,39 @@ def research_symbols(symbols: list[str], max_workers: int) -> list[str]:
     return unique
 
 
+def load_annual(
+    client: OneFinanceClient,
+    symbol: str,
+    statement: str,
+    no_cache: bool,
+    charge: Callable[[], None] | None = None,
+) -> list[IncomeStatement | CashFlow]:
+    """Use the same regular annual flows for snapshot and peer metrics."""
+    candidates = client.providers.candidates("financials")
+    # Prefer a reported EBITDA alongside the other annual flows.
+    for provider in ("fmp", "yfinance", None):
+        if provider and provider not in candidates:
+            continue
+        if charge:
+            charge()
+        try:
+            rows = client.get_financials(
+                symbol, statement, "annual", provider=provider, no_cache=no_cache
+            )
+        except FinanceError:
+            if provider is None:
+                raise
+            continue
+        regular = [
+            r
+            for r in rows
+            if isinstance(r, (IncomeStatement, CashFlow)) and r.period_kind == "annual"
+        ]
+        if regular:
+            return regular
+    raise InsufficientDataError("No regular annual observations.")
+
+
 def run_research(
     client: OneFinanceClient,
     symbols: list[str],
@@ -165,31 +198,11 @@ def run_research(
         if bench in data:
             store(bench, "performance", benchmark_return)
 
-    def annual(s: str, statement: str) -> Any:
-        candidates = client.providers.candidates("financials")
-        # Prefer a reported EBITDA alongside the other annual flows.
-        for provider in ("fmp", "yfinance", None):
-            if provider and provider not in candidates:
-                continue
-            budget.take()
-            try:
-                rows = client.get_financials(
-                    s, statement, "annual", provider=provider, no_cache=no_cache
-                )
-            except FinanceError:
-                if provider is None:
-                    raise
-                continue
-            rows = [r for r in rows if r.period_kind == "annual"]
-            if rows:
-                return rows[:2] if statement == "income" else rows[0]
-        raise InsufficientDataError("No regular annual observations.")
-
     jobs: dict[str, Callable[[str], Any]] = {
         "ratios": lambda s: load_ratios(client, s, no_cache, budget.take),
         "balance": lambda s: load_balance(client, s, no_cache, budget.take),
-        "income": lambda s: annual(s, "income"),
-        "cashflow": lambda s: annual(s, "cashflow"),
+        "income": lambda s: load_annual(client, s, "income", no_cache, budget.take)[:2],
+        "cashflow": lambda s: load_annual(client, s, "cashflow", no_cache, budget.take)[0],
         "performance": performance,
     }
     # Run one stage at a time so a short budget covers the same parts across peers.

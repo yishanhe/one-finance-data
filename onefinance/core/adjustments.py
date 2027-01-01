@@ -10,11 +10,13 @@ from pydantic import Field, FiniteFloat, TypeAdapter, ValidationError
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.guidance import GuidanceHistory, release_history
 from onefinance.core.models import (
     CashFlow,
     Currency,
     FinanceModel,
     IncomeStatement,
+    SecFiling,
     StatementCitation,
 )
 
@@ -38,6 +40,21 @@ class Disclosure(FinanceModel):
     adjusted: FiniteFloat
     citation: str = Field(min_length=1)
     items: list[Adjustment] = Field(min_length=1)
+
+
+class IssuerBridge(FinanceModel):
+    filing: SecFiling
+    url: str
+    period: str
+    disclosures: list[Disclosure]
+    unverified: list[dict[str, Any]]
+    fetched_at: datetime
+
+    def metadata(self) -> dict[str, Any]:
+        return dict(
+            sources=["edgar"],
+            data_quality="complete" if self.disclosures and not self.unverified else "partial",
+        )
 
 
 class Reconciliation(FinanceModel):
@@ -64,9 +81,16 @@ class AdjustmentBridge(FinanceModel):
     sources: list[str]
     fetched_at: datetime
     errors: dict[str, str]
+    release: IssuerBridge | None = None
+    guidance: GuidanceHistory | None = None
 
     def metadata(self) -> dict[str, Any]:
-        partial = self.errors or any(p.exclusions for p in self.periods)
+        partial = (
+            self.errors
+            or any(p.exclusions for p in self.periods)
+            or (self.release and self.release.unverified)
+            or (self.guidance and self.guidance.metadata()["data_quality"] == "partial")
+        )
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
 
@@ -75,51 +99,113 @@ def build_adjustments(
     symbol: str,
     limit: int,
     no_cache: bool,
-    disclosures: list[dict[str, Any]] | None,
-    period: str = "annual",
+    disclosures: list[dict[str, Any]] | dict[str, Any] | None,
+    period: str | None = None,
+    *,
+    release: str | None = None,
+    exhibit: str | None = None,
+    with_guidance: bool = False,
+    interval: str | None = None,
 ) -> AdjustmentBridge:
     symbol = normalize_symbol(symbol)
-    if period not in ("annual", "quarterly"):
+    if period not in (None, "annual", "quarterly"):
         raise InvalidArgumentError("Choose annual or quarterly.")
     if not 1 <= limit <= 20:
         raise InvalidArgumentError("Choose 1–20 periods.")
+    bridge = None
+    guidance = None
+    if release is not None:
+        from onefinance.core.exhibits import earnings_release
+        from onefinance.core.reconciliations import parse_reconciliations
+        from onefinance.core.release_guidance import _interval, parse_guidance
+
+        if disclosures is not None:
+            raise InvalidArgumentError("Choose release or saved disclosures.")
+        supplied_interval = _interval(interval)
+        filing, doc = earnings_release(client, symbol, release, exhibit, no_cache)
+        bridge = parse_reconciliations(filing, doc, period or "quarterly")
+        if with_guidance or interval is not None:
+            guidance = release_history(symbol, parse_guidance(filing, doc, supplied_interval))
+    elif exhibit is not None or with_guidance or interval is not None:
+        raise InvalidArgumentError("Select a release for exhibit or guidance options.")
     try:
-        supplied = TypeAdapter(list[Disclosure]).validate_python(disclosures or [])
+        if isinstance(disclosures, dict):
+            payload = disclosures.get("data", disclosures)
+            if not isinstance(payload, dict) or payload.get("period") not in (
+                "annual",
+                "quarterly",
+            ):
+                raise InvalidArgumentError("Expected a saved reconciliation with a period.")
+            if period is not None and period != payload["period"]:
+                raise InvalidArgumentError("Match period to reconciliations.")
+            period = payload["period"]
+            if "filing" in payload:
+                bridge = IssuerBridge.model_validate(payload)
+            if not isinstance(payload.get("disclosures"), list):
+                raise InvalidArgumentError("Supply a JSON array of disclosures.")
+            disclosures = payload["disclosures"]
+        if bridge:
+            if bridge.filing.symbol != symbol:
+                raise InvalidArgumentError("Release symbol mismatch.")
+            period = bridge.period
+            supplied = bridge.disclosures
+        else:
+            supplied = TypeAdapter(list[Disclosure]).validate_python(disclosures or [])
     except ValidationError as exc:
         raise InvalidArgumentError(
             "Invalid disclosure. Supply signed, cited adjustment items."
         ) from exc
+    period = period or "annual"
     if any(normalize_symbol(d.symbol) != symbol for d in supplied) or len(
         {(d.fiscal_date, d.metric) for d in supplied}
     ) != len(supplied):
         raise InvalidArgumentError(
             "Disclosures require a matching ticker and unique period/metric."
         )
-    income = [
-        r
-        for r in client.get_financials(
-            symbol, "income", period, provider="yfinance", no_cache=no_cache
-        )
-        if isinstance(r, IncomeStatement) and r.period_kind == period
-    ][:limit]
-    if not income:
-        raise InsufficientDataError("No matching income statements.")
-    if any(d.fiscal_date not in {r.fiscal_date for r in income} for d in supplied):
-        raise InvalidArgumentError("Disclosure must match an included fiscal end exactly.")
     errors = {}
     try:
-        cash = {
-            r.fiscal_date: r
+        income = [
+            r
             for r in client.get_financials(
-                symbol, "cashflow", period, provider="yfinance", no_cache=no_cache
+                symbol, "income", period, provider="yfinance", no_cache=no_cache
             )
-            if isinstance(r, CashFlow) and r.period_kind == period
-        }
+            if isinstance(r, IncomeStatement) and r.period_kind == period
+        ]
     except FinanceError as exc:
-        cash = {}
-        errors["cashflow"] = exc.effective_code
+        if not bridge:
+            raise
+        errors["income"] = exc.effective_code
+        income = []
+    if not income and not bridge:
+        raise InsufficientDataError("No matching income statements.")
+    requested = {d.fiscal_date for d in supplied}
+    missing = requested - {r.fiscal_date for r in income}
+    if missing and not bridge:
+        raise InvalidArgumentError("Disclosure must match an available fiscal end exactly.")
+    if not income:
+        errors.setdefault("income", "INSUFFICIENT_DATA")
+    for end in missing:
+        errors[f"income.{end}"] = "MISSING_FISCAL_END"
+    # The release often compares the current quarter to the fifth latest row.
+    # Prefer disclosed ends before filling remaining slots with recent context.
+    income.sort(key=lambda r: (r.fiscal_date in requested, r.fiscal_date), reverse=True)
+    income = sorted(income[:limit], key=lambda r: r.fiscal_date, reverse=True)
+    cash: dict[date, CashFlow] = {}
+    if income:
+        try:
+            cash = {
+                r.fiscal_date: r
+                for r in client.get_financials(
+                    symbol, "cashflow", period, provider="yfinance", no_cache=no_cache
+                )
+                if isinstance(r, CashFlow) and r.period_kind == period
+            }
+        except FinanceError as exc:
+            errors["cashflow"] = exc.effective_code
     periods = []
     stamps = [r.fetched_at for r in income]
+    if bridge:
+        stamps.append(bridge.fetched_at)
     for row in income:
         reported = {k: getattr(row, k) for k in ("eps_diluted", "ebit", "ebitda")}
         normalized = {k: getattr(row, k) for k in ("normalized_income", "normalized_ebitda")}
@@ -150,7 +236,10 @@ def build_adjustments(
             if d.fiscal_date != row.fiscal_date:
                 continue
             if not row.currency_confirmed or d.currency != row.currency:
-                raise InvalidArgumentError("Disclosure currency is unconfirmed or mismatched.")
+                if not bridge:
+                    raise InvalidArgumentError("Disclosure currency is unconfirmed or mismatched.")
+                excluded["issuer." + d.metric] = "unverified_currency"
+                continue
             base = reported[d.metric]
             result = d.reported + sum(item.amount for item in d.items)
             tol = 0.005
@@ -166,7 +255,9 @@ def build_adjustments(
                 disclosure=d, calculated=result, residual=d.adjusted - result, status=status
             )
         for field in reported:
-            if field not in issuer or issuer[field].status != "reconciled":
+            if "issuer." + field not in excluded and (
+                field not in issuer or issuer[field].status != "reconciled"
+            ):
                 excluded["issuer." + field] = (
                     issuer[field].status if field in issuer else "no_disclosure"
                 )
@@ -182,10 +273,17 @@ def build_adjustments(
                 exclusions=excluded,
             )
         )
+    sources = ["yfinance"] if income else []
+    if release is not None:
+        sources.append("edgar")
+    elif supplied or bridge:
+        sources.append("caller")
     return AdjustmentBridge(
         symbol=symbol,
         periods=periods,
-        sources=["yfinance"] + (["caller"] if supplied else []),
+        sources=sources,
+        release=bridge,
+        guidance=guidance,
         fetched_at=min(stamps),
         errors=errors,
     )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
@@ -55,6 +55,33 @@ class GuidanceInputs(FinanceModel):
     actuals: list[Observation] = Field(default_factory=list)
 
 
+class Candidate(FinanceModel):
+    excerpt: str
+    start: int
+    end: int
+    citation: str
+    period_source: str | None = None
+    review_reason: str | None = None
+
+
+class ReleaseGuidance(FinanceModel):
+    symbol: str
+    accession: str | None
+    url: str
+    accepted_at: datetime | None
+    fetched_at: datetime
+    candidates: list[Candidate]
+    packet: GuidanceInputs | None
+
+    def metadata(self) -> dict[str, Any]:
+        return dict(
+            sources=["edgar"],
+            data_quality="partial"
+            if not self.packet or any(c.review_reason for c in self.candidates)
+            else "complete",
+        )
+
+
 class Residual(FinanceModel):
     fiscal_start: date
     fiscal_date: date
@@ -81,17 +108,23 @@ class GuidanceHistory(FinanceModel):
     symbol: str
     history: list[GuidanceRevision]
 
+    release: ReleaseGuidance | None = None
+    sources: list[str] = ["caller"]
+    fetched_at: datetime | None = None
+
     def metadata(self) -> dict[str, Any]:
-        return dict(
-            sources=["caller"],
-            cache_status="bypass",
-            data_quality="partial"
-            if any(
+        partial = (
+            not self.history
+            or any(
                 r.consensus is None or r.residual_exclusion == "incomplete_quarters"
                 for r in self.history
             )
-            else "complete",
+            or (self.release and any(c.review_reason for c in self.release.candidates))
         )
+        meta = dict(sources=self.sources, data_quality="partial" if partial else "complete")
+        if "edgar" not in self.sources:
+            meta["cache_status"] = "bypass"
+        return meta
 
 
 _SCALE = {"million": 1e6, "billion": 1e9, "thousand": 1e3, "%": 0.01, "": 1.0}
@@ -195,15 +228,54 @@ def residual(
 
 
 def build_guidance(
-    client: OneFinanceClient, symbol: str, *, inputs: dict[str, Any], no_cache: bool
+    client: OneFinanceClient,
+    symbol: str,
+    *,
+    inputs: dict[str, Any] | None,
+    no_cache: bool,
+    release: str | None = None,
+    exhibit: str | None = None,
+    interval: str | None = None,
 ) -> GuidanceHistory:
     symbol = normalize_symbol(symbol)
+    if release is not None:
+        from onefinance.core.exhibits import earnings_release
+        from onefinance.core.release_guidance import _interval, parse_guidance
+
+        if inputs is not None:
+            raise InvalidArgumentError("Choose release or saved guidance inputs.")
+        supplied = _interval(interval)
+        filing, doc = earnings_release(client, symbol, release, exhibit, no_cache)
+        return release_history(symbol, parse_guidance(filing, doc, supplied))
+    if exhibit is not None or interval is not None or inputs is None:
+        raise InvalidArgumentError("Supply inputs or select a release for exhibit and interval.")
     try:
+        if inputs.get("command") == "release-guidance":
+            saved = ReleaseGuidance.model_validate(inputs.get("data"))
+            return release_history(symbol, saved, saved_input=True)
         packet = GuidanceInputs.model_validate(inputs)
     except ValidationError as exc:
         raise InvalidArgumentError(
             "Supply dated releases and cited observations with fiscal intervals."
         ) from exc
+    return GuidanceHistory(symbol=symbol, history=_history(symbol, packet))
+
+
+def release_history(
+    symbol: str, release: ReleaseGuidance, *, saved_input: bool = False
+) -> GuidanceHistory:
+    if release.symbol != symbol:
+        raise InvalidArgumentError("Release symbol mismatch.")
+    return GuidanceHistory(
+        symbol=symbol,
+        history=_history(symbol, release.packet) if release.packet else [],
+        release=release,
+        sources=["caller"] if saved_input else ["edgar"],
+        fetched_at=release.fetched_at,
+    )
+
+
+def _history(symbol: str, packet: GuidanceInputs) -> list[GuidanceRevision]:
     if symbol != packet.symbol:
         raise InvalidArgumentError("Release symbol mismatch.")
     for group in (packet.releases, packet.consensus, packet.actuals):
@@ -240,4 +312,4 @@ def build_guidance(
                 residual_exclusion=reason,
             )
         )
-    return GuidanceHistory(symbol=symbol, history=history)
+    return history

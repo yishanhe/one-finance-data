@@ -797,14 +797,31 @@ class OneFinanceClient:
         symbol: str,
         *,
         limit: int = 3,
-        period: str = "annual",
-        disclosures: list[dict[str, Any]] | None = None,
+        period: str | None = None,
+        disclosures: list[dict[str, Any]] | dict[str, Any] | None = None,
         no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        with_guidance: bool = False,
+        interval: str | None = None,
     ) -> AdjustmentBridge:
-        """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures."""
+        """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+        Set release to latest or an 8-K accession for quarterly results. Use
+        with_guidance to check the same exhibit for management ranges."""
         from onefinance.core.adjustments import build_adjustments
 
-        return build_adjustments(self, symbol, limit, no_cache, disclosures, period)
+        return build_adjustments(
+            self,
+            symbol,
+            limit,
+            no_cache,
+            disclosures,
+            period,
+            release=release,
+            exhibit=exhibit,
+            with_guidance=with_guidance,
+            interval=interval,
+        )
 
     def get_trends(self, symbol: str, *, limit: int = 3, no_cache: bool = False) -> TrendHistory:
         """Measure annual and quarterly growth, margins, returns and cash conversion."""
@@ -978,12 +995,29 @@ class OneFinanceClient:
         return build_model_diff(self, symbol, baseline=baseline, current=current, no_cache=no_cache)
 
     def get_guidance(
-        self, symbol: str, *, inputs: dict[str, Any], no_cache: bool = False
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        interval: str | None = None,
     ) -> GuidanceHistory:
-        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters.
+        Supply inputs or set release to latest or an 8-K accession.
+        Only supply interval for a verified fiscal label and dates."""
         from onefinance.core.guidance import build_guidance
 
-        return build_guidance(self, symbol, inputs=inputs, no_cache=no_cache)
+        return build_guidance(
+            self,
+            symbol,
+            inputs=inputs,
+            no_cache=no_cache,
+            release=release,
+            exhibit=exhibit,
+            interval=interval,
+        )
 
     def get_exhibits(
         self,

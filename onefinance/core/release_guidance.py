@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 from collections import Counter
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.exhibits import load_exhibit
+from onefinance.core.guidance import Candidate as Candidate
 from onefinance.core.guidance import GuidanceInputs, ReleaseRange, bounds
-from onefinance.core.models import FinanceModel
+from onefinance.core.guidance import ReleaseGuidance as ReleaseGuidance
+from onefinance.core.models import SecFiling, SecFilingDocument
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -43,33 +45,6 @@ _QUALIFIED = re.compile(
     r"\b(?:product|subscription|recurring|commercial|segment|international|domestic|services?|software|cloud|growth|increase|decrease|decline|prior|previous|versus|compared|historical)\b",
     re.I,
 )
-
-
-class Candidate(FinanceModel):
-    excerpt: str
-    start: int
-    end: int
-    citation: str
-    period_source: str | None = None
-    review_reason: str | None = None
-
-
-class ReleaseGuidance(FinanceModel):
-    symbol: str
-    accession: str | None
-    url: str
-    accepted_at: datetime | None
-    fetched_at: datetime
-    candidates: list[Candidate]
-    packet: GuidanceInputs | None
-
-    def metadata(self) -> dict[str, Any]:
-        return dict(
-            sources=["edgar"],
-            data_quality="partial"
-            if not self.packet or any(c.review_reason for c in self.candidates)
-            else "complete",
-        )
 
 
 def _date(value: str) -> date:
@@ -187,6 +162,12 @@ def build_release_guidance(
 ) -> ReleaseGuidance:
     supplied = _interval(interval)
     filing, _, _, doc = load_exhibit(client, symbol, accession, "2.02", exhibit, no_cache)
+    return parse_guidance(filing, doc, supplied)
+
+
+def parse_guidance(
+    filing: SecFiling, doc: SecFilingDocument, supplied: tuple[str, date, date] | None
+) -> ReleaseGuidance:
     candidates = []
     possible = []
     heading = None

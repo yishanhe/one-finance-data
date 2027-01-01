@@ -1641,14 +1641,34 @@ sum to the endpoint. Coordinates are zero-based table, row and logical
 column positions. Review `unverified` for ambiguous layouts and missing
 evidence. Unsupported layouts can yield no disclosure.
 
+**One earnings release.** Use `--release latest` or an SEC accession
+(with or without dashes) to select an Item 2.02 filing. Both commands
+default to EX-99.1 and accept `--exhibit` for a different attachment.
+
 ```bash
+ofclient adjustments CRM --release latest --with-guidance
+ofclient guidance PLTR --release latest --interval 'Q4 2026=2026-10-01/2026-12-31'
 ofclient reconciliations CRM > crm.json
-ofclient adjustments CRM --period quarterly --limit 5 --disclosures crm.json
+ofclient adjustments CRM --disclosures crm.json
 ```
 
-`get_adjustments` accepts the extracted `disclosures` array. It defaults
-to annual statements. Match the period, currency and exact fiscal ends,
-including prior-year comparatives. Yahoo coverage can limit verification.
+Python, Async and MCP accept `release="latest"` on `get_adjustments` and
+`get_guidance`. For both analyses in one request, use
+`get_adjustments("CRM", release="latest", with_guidance=True)`. This reads
+the index and exhibit once. `interval` supplies a verified guidance period
+and also enables guidance. Inspect `release.unverified` for reconciliation
+issues and `guidance.release.candidates` for guidance excerpts and review
+reasons. Standalone guidance places these under `release.candidates`.
+Missing verified ranges yield an empty history with partial coverage.
+Vendor statement gaps leave the cited release available in `release`.
+
+Adjustments default to quarterly for a release, the saved period for a
+reconciliations envelope, and annual for a raw disclosure list or vendor
+data alone. An explicit conflicting period is rejected. The display limit
+prioritizes disclosed fiscal ends, including the prior-year quarter, then
+fills remaining slots with recent periods. A pinned accession fixes the
+release only. Yahoo comparisons use currently available statements.
+Choose either saved inputs or a live release per call.
 
 **Guidance from releases.** `ofclient release-guidance PLTR --interval
 'Q4 2026=2026-10-01/2026-12-31' > release.json` searches the latest Item 2.02

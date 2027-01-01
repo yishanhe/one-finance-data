@@ -142,6 +142,24 @@ def load_exhibit(
     return filing, index, links, document(client, filing, url, no_cache)
 
 
+def earnings_release(
+    client: OneFinanceClient,
+    symbol: str,
+    release: str,
+    exhibit: str | None,
+    no_cache: bool,
+) -> tuple[SecFiling, SecFilingDocument]:
+    """Pin one Item 2.02 document before interpreting tables or guidance."""
+    accession = None if release.strip().lower() == "latest" else release.strip()
+    if accession is not None and not re.fullmatch(r"(?:\d{10}-\d{2}-\d{6}|\d{18})", accession):
+        raise InvalidArgumentError("Use latest or an SEC accession for release.")
+    name = "EX-99.1" if exhibit is None else exhibit.strip().upper()
+    if not name:
+        raise InvalidArgumentError("Select a named release exhibit.")
+    filing, _, _, doc = load_exhibit(client, symbol, accession, "2.02", name, no_cache)
+    return filing, doc
+
+
 def build_exhibits(
     client: OneFinanceClient,
     symbol: str,

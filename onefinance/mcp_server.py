@@ -323,17 +323,31 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_adjustments(
         symbol: str,
         limit: int = 3,
-        period: str = "annual",
-        disclosures: list[dict[str, Any]] | None = None,
+        period: str | None = None,
+        disclosures: list[dict[str, Any]] | dict[str, Any] | None = None,
         no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        with_guidance: bool = False,
+        interval: str | None = None,
     ) -> dict[str, Any]:
         """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+        Set release to latest or an 8-K accession for quarterly results. Use
+        with_guidance to check the same exhibit for management ranges.
         Supply signed adjustments in whole currency units or per diluted share.
         Inspect exclusions, citations and residuals. Vendor normalization is separate."""
         return _call(
             "adjustments",
             lambda: c().get_adjustments(
-                symbol, limit=limit, period=period, disclosures=disclosures, no_cache=no_cache
+                symbol,
+                limit=limit,
+                period=period,
+                disclosures=disclosures,
+                no_cache=no_cache,
+                release=release,
+                exhibit=exhibit,
+                with_guidance=with_guidance,
+                interval=interval,
             ),
             quality=lambda r: r.metadata(),
         )
@@ -524,11 +538,27 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
-    def get_guidance(symbol: str, inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
-        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+    def get_guidance(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        interval: str | None = None,
+    ) -> dict[str, Any]:
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters.
+        Supply inputs or set release to latest or an 8-K accession.
+        Only supply interval for a verified fiscal label and dates."""
         return _call(
             "guidance",
-            lambda: c().get_guidance(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_guidance(
+                symbol,
+                inputs=inputs,
+                no_cache=no_cache,
+                release=release,
+                exhibit=exhibit,
+                interval=interval,
+            ),
             quality=lambda r: r.metadata(),
         )
 

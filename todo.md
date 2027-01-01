@@ -229,7 +229,7 @@ existing ofclient commands and sharing inputs across analyses.
   Retain column periods, units, table titles, footnotes and cell locations from
   filing HTML or inline XBRL. Support text search across a bounded set of
   filings.
-- [ ] R112 **One earnings release per analysis** (Reuse)
+- [x] R112 **One earnings release per analysis** (Reuse)
   Let `adjustments` and `guidance` take an 8-K accession or latest release
   directly. Share the Item 2.02 index and exhibit per request across R106 and
   R109. Keep extract-only tools, saved inputs, citations and review reasons.

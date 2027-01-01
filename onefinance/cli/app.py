@@ -752,10 +752,28 @@ def identity(
 @app.command()
 def adjustments(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
-    limit: int = typer.Option(3, min=1, max=20, help="Number of recent fiscal periods."),
-    period: str = typer.Option("annual", "--period", help="Annual or quarterly."),
+    limit: int = typer.Option(
+        3, min=1, max=20, help="Maximum periods, prioritizing disclosed ends."
+    ),
+    period: str | None = typer.Option(
+        None,
+        "--period",
+        help="Quarterly with --release, otherwise saved period or annual.",
+    ),
     disclosure_file: str | None = typer.Option(
         None, "--disclosures", help="JSON file with signed, cited issuer reconciliations."
+    ),
+    release: str | None = typer.Option(
+        None, "--release", help="Item 2.02 filing, latest or an SEC accession."
+    ),
+    exhibit: str | None = typer.Option(
+        None, "--exhibit", help="Release exhibit name, defaults to EX-99.1."
+    ),
+    interval: str | None = typer.Option(
+        None, "--interval", help="Verified guidance interval, e.g. Q4 2026=2026-10-01/2026-12-31."
+    ),
+    with_guidance: bool = typer.Option(
+        False, "--with-guidance", help="Check guidance in the same exhibit. Implied by --interval."
     ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
@@ -770,6 +788,7 @@ def adjustments(
 
     EXAMPLES
       ofclient adjustments MSFT --limit 1
+      ofclient adjustments CRM --release latest --with-guidance
     """
     try:
         from pathlib import Path
@@ -780,17 +799,20 @@ def adjustments(
                 disclosures = json.loads(Path(disclosure_file).read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise InvalidArgumentError("Cannot read disclosure JSON.") from exc
-            if isinstance(disclosures, dict):
-                payload = disclosures.get("data", disclosures)
-                if not isinstance(payload, dict) or payload.get("period") != period:
-                    raise InvalidArgumentError("Match --period to reconciliations.")
-                disclosures = payload.get("disclosures")
-            if not isinstance(disclosures, list):
-                raise InvalidArgumentError("Supply a JSON array of disclosures.")
+            if not isinstance(disclosures, (list, dict)):
+                raise InvalidArgumentError("Supply a disclosure array or saved reconciliations.")
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_adjustments(
-                symbol, limit=limit, period=period, disclosures=disclosures, no_cache=no_cache
+                symbol,
+                limit=limit,
+                period=period,
+                disclosures=disclosures,
+                no_cache=no_cache,
+                release=release,
+                exhibit=exhibit,
+                interval=interval,
+                with_guidance=with_guidance,
             )
         _emit(
             make_envelope(
@@ -1335,7 +1357,16 @@ def model_diff(
 @app.command()
 def guidance(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
-    path: str = typer.Option(..., "--input", help="JSON file of dated, cited inputs."),
+    path: str | None = typer.Option(None, "--input", help="JSON file of dated, cited inputs."),
+    release: str | None = typer.Option(
+        None, "--release", help="Item 2.02 filing, latest or an SEC accession."
+    ),
+    exhibit: str | None = typer.Option(
+        None, "--exhibit", help="Release exhibit name, defaults to EX-99.1."
+    ),
+    interval: str | None = typer.Option(
+        None, "--interval", help="Verified guidance interval, e.g. Q4 2026=2026-10-01/2026-12-31."
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -1347,24 +1378,29 @@ def guidance(
 
     EXAMPLES
       ofclient guidance ABC --input guidance.json
+      ofclient guidance PLTR --release latest
     """
     try:
         from pathlib import Path
 
-        try:
-            inputs = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise InvalidArgumentError("Cannot read input JSON.") from exc
-        if path is not None and not isinstance(inputs, dict):
-            raise InvalidArgumentError("Expected a JSON object.")
-        if inputs.get("command") == "release-guidance":
-            data = inputs.get("data")
-            if not isinstance(data, dict) or not isinstance(data.get("packet"), dict):
-                raise InvalidArgumentError("No verified guidance ranges in this release.")
-            inputs = data["packet"]
+        inputs = None
+        if path is not None:
+            try:
+                inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read input JSON.") from exc
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object.")
         client = _make_client(config)
         with capture_cache_activity() as activity:
-            result = client.get_guidance(symbol, inputs=inputs, no_cache=no_cache)
+            result = client.get_guidance(
+                symbol,
+                inputs=inputs,
+                no_cache=no_cache,
+                release=release,
+                exhibit=exhibit,
+                interval=interval,
+            )
         _emit(
             make_envelope(
                 "guidance",

@@ -226,7 +226,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient identity BABA TSM",
         "ofclient identity ANT",
     ],
-    "adjustments": ["ofclient adjustments MSFT --limit 1"],
+    "adjustments": [
+        "ofclient adjustments MSFT --limit 1",
+        "ofclient adjustments CRM --release latest --with-guidance",
+    ],
     "trends": ["ofclient trends MSFT --limit 1"],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
     "dcf-model": [
@@ -241,7 +244,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "earnings-review": ["ofclient earnings-review ABC --input release.json"],
     "reactions": ["ofclient reactions MSFT --benchmark SPY"],
     "model-diff": ["ofclient model-diff ABC --baseline before.json --current after.json"],
-    "guidance": ["ofclient guidance ABC --input guidance.json"],
+    "guidance": [
+        "ofclient guidance ABC --input guidance.json",
+        "ofclient guidance PLTR --release latest",
+    ],
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
     "release-guidance": ["ofclient release-guidance PLTR"],
@@ -981,6 +987,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["row_fields"] = describe(Listing)["fields"]
         if name == "adjustments":
             base["period_fields"] = describe(AdjustmentPeriod)["fields"]
+            base["release_fields"] = describe(IssuerBridge)["fields"]
+            base["guidance_fields"] = describe(GuidanceHistory)["fields"]
         if name == "trends":
             base["period_fields"] = describe(TrendPeriod)["fields"]
         if name == "dcf-model":
@@ -1010,7 +1018,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["residual_fields"] = describe(Residual)["fields"]
         if name == "exhibits":
             base["attachment_fields"] = describe(Attachment)["fields"]
-        if name == "release-guidance":
+        if name in {"guidance", "adjustments", "release-guidance"}:
             base["candidate_fields"] = describe(Candidate)["fields"]
         if name == "filing-diff":
             base["change_fields"] = describe(PassageChange)["fields"]

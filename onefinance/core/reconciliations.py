@@ -8,28 +8,14 @@ from math import isclose
 from typing import TYPE_CHECKING, Any, Literal
 
 from onefinance.core.adjustments import Adjustment, Disclosure
+from onefinance.core.adjustments import IssuerBridge as IssuerBridge
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.exhibits import load_exhibit
 from onefinance.core.filing_grid import Cell, Grid, grids
-from onefinance.core.models import FinanceModel, SecFiling
+from onefinance.core.models import SecFiling, SecFilingDocument
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
-
-
-class IssuerBridge(FinanceModel):
-    filing: SecFiling
-    url: str
-    period: str
-    disclosures: list[Disclosure]
-    unverified: list[dict[str, Any]]
-    fetched_at: datetime
-
-    def metadata(self) -> dict[str, Any]:
-        return dict(
-            sources=["edgar"],
-            data_quality="complete" if self.disclosures and not self.unverified else "partial",
-        )
 
 
 def _amount(cells: list[Cell], column: int) -> float | None:
@@ -190,6 +176,10 @@ def build_reconciliations(
     if period not in ("annual", "quarterly") or not exhibit:
         raise InvalidArgumentError("Choose annual or quarterly and a named exhibit.")
     filing, _, _, doc = load_exhibit(client, symbol, accession, "2.02", exhibit, no_cache)
+    return parse_reconciliations(filing, doc, period)
+
+
+def parse_reconciliations(filing: SecFiling, doc: SecFilingDocument, period: str) -> IssuerBridge:
     found: dict[tuple[date, str], list[Disclosure]] = {}
     issues = []
     for grid in grids(doc.html or "<html/>"):

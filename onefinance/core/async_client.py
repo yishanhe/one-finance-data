@@ -277,9 +277,13 @@ class AsyncOneFinanceClient:
         symbol: str,
         *,
         limit: int = 3,
-        period: str = "annual",
-        disclosures: list[dict[str, Any]] | None = None,
+        period: str | None = None,
+        disclosures: list[dict[str, Any]] | dict[str, Any] | None = None,
         no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        with_guidance: bool = False,
+        interval: str | None = None,
     ) -> AdjustmentBridge:
         return await asyncio.to_thread(
             self._client.get_adjustments,
@@ -288,6 +292,10 @@ class AsyncOneFinanceClient:
             period=period,
             disclosures=disclosures,
             no_cache=no_cache,
+            release=release,
+            exhibit=exhibit,
+            with_guidance=with_guidance,
+            interval=interval,
         )
 
     async def get_trends(
@@ -465,11 +473,26 @@ class AsyncOneFinanceClient:
         )
 
     async def get_guidance(
-        self, symbol: str, *, inputs: dict[str, Any], no_cache: bool = False
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+        release: str | None = None,
+        exhibit: str | None = None,
+        interval: str | None = None,
     ) -> GuidanceHistory:
-        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
+        """Extract cited guidance ranges, revisions, consensus gaps and residual quarters.
+        Supply inputs or set release to latest or an 8-K accession.
+        Only supply interval for a verified fiscal label and dates."""
         return await asyncio.to_thread(
-            self._client.get_guidance, symbol, inputs=inputs, no_cache=no_cache
+            self._client.get_guidance,
+            symbol,
+            inputs=inputs,
+            no_cache=no_cache,
+            release=release,
+            exhibit=exhibit,
+            interval=interval,
         )
 
     async def get_exhibits(

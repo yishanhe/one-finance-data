@@ -320,6 +320,7 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 ofclient financials AAPL --statement income --period annual
 ofclient financials AAPL --statement balance --limit 1
 ofclient financials AAPL --provider edgar --citations --limit 1
+ofclient financials AAPL --provider edgar --period quarterly --limit 4
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
@@ -1316,15 +1317,43 @@ Income rows include `net_income_attributable` (parent), `net_income_common`
 and the matching weighted share count. Alpha Vantage income statements have
 neither common income nor weighted-share fields.
 
+**Fiscal periods.** On statements and earnings, check `period_basis` before
+joining on `period`. An `issuer` label uses reported fiscal identifiers
+(`fiscal_year`, `fiscal_quarter`). For example, Apple's quarter ending
+2025-12-27 is `2026-Q1`. Yahoo and Alpha Vantage derive `calendar` labels
+from provider dates and leave issuer identifiers null. Dates may be rounded
+to calendar month ends. An `unknown` label lacks enough evidence to assign a period.
+
+Statement `fiscal_date` is the provider's period end. When both dates are
+available, `period_days` includes `fiscal_start` and the end date. Check
+`period_kind` before adding flows. Regular `annual` and `quarterly` periods
+include 53-week years and 14-week quarters. With no start date, the kind
+uses the provider's frequency. A quarterly request can return `ytd` amounts
+from Finnhub. Keep these separate from discrete quarters. Short transition
+periods are `stub`, balance sheets are `instant`, and unclassified spans
+are `unknown`.
+
+**Timing.** Earnings `report_date` records the announcement. Statements
+separately expose `filing_date`, `accepted_at` (UTC) and `fetched_at`.
+When the source omits a time zone, only `acceptance_time_raw` preserves the
+acceptance time. EDGAR matches recent submissions by accession and can still
+return facts without timestamps if submissions are unavailable. Without a
+reported period end from submissions, EDGAR uses the latest statement end in
+the filing to identify its fiscal period. It ignores labels filed more than
+180 days after that end to reduce the risk of relabeling comparatives. The `filings`
+command also exposes `accession`, `period_end` and `accepted_at` when available.
+
 **Statement citations.** Use `financials --citations` or MCP
 `get_financials(citations=True)`. In Python and Async, inspect
 `row.citations` directly. Each EDGAR entry is keyed by the normalized field
 name. It identifies the selected XBRL tag, unit, period, form, filing date,
 accession and SEC filing index URL when available. Follow `inputs` on the same
 row for derived free cash flow. Other providers currently return an empty map.
-Comparative figures on one row can come from different filings. `filed` has
-day precision and cannot establish intraday availability. Forced statement
-queries have their own cache.
+Comparative figures on one row can come from different filings. Row-level
+filing times follow the selected revenue, total assets or operating cash flow
+fact. Check each citation's `filed` and `accepted_at` for other fields.
+A later filing can restate an earlier period. These rows do not reconstruct
+what was known at a historical cutoff. Forced statement queries have their own cache.
 
 **Balance sheets.** EDGAR and Finnhub report `total_debt` only for a combined
 debt fact. A lone long-term balance leaves it null. `current_debt` and

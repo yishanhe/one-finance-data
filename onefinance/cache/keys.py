@@ -45,10 +45,10 @@ def make_key(data_type: str, **params: Any) -> str:
         normalised["cache_version"] = 3
     elif data_type == "ratios":
         normalised["cache_version"] = 3
-    elif data_type == "financials":
-        # Include cash-flow detail and current dividend fields.
-        normalised["cache_version"] = 6
-    elif data_type in {"earnings", "estimates"}:
+    elif data_type in {"financials", "earnings", "sec_filings"}:
+        # Fiscal labels, period spans and SEC acceptance timestamps.
+        normalised["cache_version"] = 7
+    elif data_type == "estimates":
         # Older rows have incompatible period semantics.
         normalised["cache_version"] = 4
     param_json = json.dumps(normalised, sort_keys=True, separators=(",", ":"))

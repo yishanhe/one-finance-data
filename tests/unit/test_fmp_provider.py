@@ -208,6 +208,22 @@ class TestGetInfo:
 
 
 class TestGetFinancials:
+    def test_cross_year_quarter_and_unzoned_acceptance(self, provider: FMPProvider) -> None:
+        item = {
+            "date": "2025-12-27",
+            "period": "Q1",
+            "fiscalYear": "2026",
+            "filingDate": "2026-01-30",
+            "acceptedDate": "2026-01-30 06:01:32",
+        }
+        row = provider._normalise_income(item, "AAPL", datetime.now(UTC))
+        assert (row.period, row.period_basis, row.period_kind) == ("2026-Q1", "issuer", "quarterly")
+        assert row.fiscal_year == 2026 and row.fiscal_quarter == 1
+        assert row.fiscal_date == date(2025, 12, 27)
+        assert row.period_days is None and row.fiscal_start is None
+        assert row.filing_date == date(2026, 1, 30)
+        assert row.accepted_at is None and row.acceptance_time_raw == item["acceptedDate"]
+
     def test_income_statement(self, provider: FMPProvider) -> None:
         mock_data = [
             {

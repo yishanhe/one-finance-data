@@ -266,6 +266,27 @@ class TestFinancialsRequest:
 
 
 class TestGetFinancials:
+    def test_quarterly_request_can_return_cumulative_income(
+        self, provider: FinnhubProvider
+    ) -> None:
+        item = {
+            "year": 2027,
+            "quarter": 3,
+            "startDate": "2026-01-26 00:00:00",
+            "endDate": "2026-10-25 00:00:00",
+            "filedDate": "2026-12-09",
+            "acceptedDate": "2026-12-09T12:00:00Z",
+            "report": {"ic": [{"concept": "us-gaap_Revenues", "value": 10}]},
+        }
+        with patch.object(provider, "_get", return_value={"data": [item]}):
+            row = provider.get_financials("NVDA", "income", "quarterly")[0]
+        assert row.period == "2027-Q3" and row.period_basis == "issuer"
+        assert (row.period_kind, row.period_days) == ("ytd", 273)
+        assert row.fiscal_start == date(2026, 1, 26)
+        assert row.filing_date == date(2026, 12, 9)
+        assert row.accepted_at is not None
+        assert row.accepted_at.isoformat() == "2026-12-09T12:00:00+00:00"
+
     _income_data = {
         "data": [
             {
@@ -465,6 +486,8 @@ class TestGetEarnings:
         assert results[0].eps_estimate == 2.10
         assert results[0].eps_surprise == 0.08
         assert results[0].period == "2024-Q2"
+        assert results[0].period_basis == "issuer"
+        assert (results[0].fiscal_year, results[0].fiscal_quarter) == (2024, 2)
         assert results[0].fiscal_date == date(2024, 3, 31)
         assert results[0].report_date is None
         assert results[0].source == "finnhub"

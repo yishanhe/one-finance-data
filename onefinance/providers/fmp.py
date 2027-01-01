@@ -49,6 +49,7 @@ from onefinance.core.models import (
     TreasuryRate,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._fiscal import optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
@@ -68,6 +69,18 @@ logger = logging.getLogger(__name__)
 
 _SOURCE = "fmp"
 _BASE_URL = "https://financialmodelingprep.com/stable"
+
+
+def _statement_period(item: dict[str, Any], *, instant: bool = False) -> dict[str, Any]:
+    return statement_period(
+        year=item.get("fiscalYear"),
+        part=item.get("period"),
+        end=parse_iso_date(item["date"]),
+        start=optional_date(item.get("startDate")),
+        instant=instant,
+        filed=optional_date(item.get("filingDate")),
+        accepted=item.get("acceptedDate"),
+    )
 
 
 def _fmp_error_message(data: dict[str, Any]) -> str:
@@ -397,14 +410,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
     def _normalise_income(
         self, item: dict[str, Any], symbol: str, now: datetime
     ) -> IncomeStatement:
-        fiscal_year = item.get("fiscalYear", "")
-        fmp_period = item.get("period", "FY")
-        period_str = format_period(fiscal_year, fmp_period)
-
         return IncomeStatement(
             symbol=symbol,
-            period=period_str,
-            fiscal_date=parse_iso_date(item["date"]),
+            **_statement_period(item),
             revenue=_safe_float(item.get("revenue")),
             cost_of_revenue=_safe_float(item.get("costOfRevenue")),
             gross_profit=_safe_float(item.get("grossProfit")),
@@ -425,14 +433,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         )
 
     def _normalise_balance(self, item: dict[str, Any], symbol: str, now: datetime) -> BalanceSheet:
-        fiscal_year = item.get("fiscalYear", "")
-        fmp_period = item.get("period", "FY")
-        period_str = format_period(fiscal_year, fmp_period)
-
         return BalanceSheet(
             symbol=symbol,
-            period=period_str,
-            fiscal_date=parse_iso_date(item["date"]),
+            **_statement_period(item, instant=True),
             total_assets=_safe_float(item.get("totalAssets")),
             total_liabilities=_safe_float(item.get("totalLiabilities")),
             total_equity=_safe_float(item.get("totalStockholdersEquity")),
@@ -451,14 +454,9 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         )
 
     def _normalise_cashflow(self, item: dict[str, Any], symbol: str, now: datetime) -> CashFlow:
-        fiscal_year = item.get("fiscalYear", "")
-        fmp_period = item.get("period", "FY")
-        period_str = format_period(fiscal_year, fmp_period)
-
         return CashFlow(
             symbol=symbol,
-            period=period_str,
-            fiscal_date=parse_iso_date(item["date"]),
+            **_statement_period(item),
             operating_cash_flow=_safe_float(item.get("operatingCashFlow")),
             capital_expenditure=_safe_float(item.get("capitalExpenditure")),
             free_cash_flow=_safe_float(item.get("freeCashFlow")),

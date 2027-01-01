@@ -27,11 +27,14 @@ within a priority. Check each item in its implementation commit.
   and liquid investments. Prevent double counting. Reconcile against combined
   totals.
   - [x] Prefer a reported combined EDGAR debt total over noncurrent debt alone.
-- [ ] R012 **Fiscal calendar** (Adapter)
+- [x] R012 **Fiscal calendar** (Adapter)
   Separate fiscal start and end, issuer FY and quarter, announcement, acceptance
   and fetch time. Handle non-December issuers, 53-week years and stub periods.
   - [x] Separate announcement dates from fiscal dates in FMP, Twelve Data and
     unmatched Yahoo earnings.
+  - [x] Distinguish issuer and calendar labels, cumulative flows, transition
+    periods and balance-sheet dates. Keep the original fiscal period when a
+    later EDGAR filing supplies the selected comparative value.
 - [x] R035 **Dated consensus** (Adapter)
   Expose fiscal dates, horizon, quarterly or annual frequency, GAAP or adjusted
   basis, source estimate time and retrieval time. Retain EPS-only rows.
@@ -41,8 +44,9 @@ within a priority. Check each item in its implementation commit.
   Carry accession, filing URL, form, tag, original unit, period, source field
   and publication time. Link derived values to their input IDs and formula.
   - [x] Trace EDGAR facts and free cash flow to filings in Python, CLI and MCP.
-  - [ ] Extend citations to other providers and obtain acceptance timestamps
-    for historical cutoff checks where available.
+  - [x] Match recent EDGAR acceptance timestamps to individual facts by accession.
+  - [ ] Extend citations to other providers and preserve publication times
+    where available. Keep unzoned timestamps out of intraday cutoff checks.
 - [ ] R003 **Comparable units** (Reuse)
   Standardize currency scale, percent versus fraction, capex signs and split
   basis. Preserve raw values and reject incompatible joins.

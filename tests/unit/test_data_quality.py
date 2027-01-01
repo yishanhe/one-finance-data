@@ -63,7 +63,11 @@ def test_goog_missing_contradiction_zero_and_cache(tmp_path: Path) -> None:
 def test_missing_inputs_cannot_produce_eps_or_cashflow() -> None:
     now = datetime.now(UTC)
     av = AlphaVantageProvider(api_key="test")
-    cash = av._normalise_cashflow({"operatingCashflow": "10", "dividendPayout": "0"}, "ABC", now)
+    cash = av._normalise_cashflow(
+        {"fiscalDateEnding": "2025-09-30", "operatingCashflow": "10", "dividendPayout": "0"},
+        "ABC",
+        now,
+    )
     assert cash.free_cash_flow is cash.capital_expenditure is None
     assert cash.dividends_paid == 0
     fmp = FMPProvider(api_key="test")

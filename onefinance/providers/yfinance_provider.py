@@ -1471,6 +1471,8 @@ class YFinanceProvider(BaseProvider):
                         IncomeStatement(
                             symbol=sym,
                             period=period_str,
+                            period_basis="calendar",
+                            period_kind="quarterly" if is_quarterly else "annual",
                             fiscal_date=col_date,
                             revenue=_df_get(df, "Total Revenue", col),
                             cost_of_revenue=_df_get(df, "Cost Of Revenue", col),
@@ -1502,6 +1504,8 @@ class YFinanceProvider(BaseProvider):
                         BalanceSheet(
                             symbol=sym,
                             period=period_str,
+                            period_basis="calendar",
+                            period_kind="instant",
                             fiscal_date=col_date,
                             total_assets=_df_get(df, "Total Assets", col),
                             total_liabilities=_df_get(
@@ -1529,6 +1533,8 @@ class YFinanceProvider(BaseProvider):
                         CashFlow(
                             symbol=sym,
                             period=period_str,
+                            period_basis="calendar",
+                            period_kind="quarterly" if is_quarterly else "annual",
                             fiscal_date=col_date,
                             operating_cash_flow=_df_get(df, "Operating Cash Flow", col),
                             capital_expenditure=_df_get(df, "Capital Expenditure", col),
@@ -1663,6 +1669,7 @@ class YFinanceProvider(BaseProvider):
                         symbol=sym,
                         period=period_str,
                         fiscal_date=q_date,
+                        period_basis="calendar",
                         report_date=report_date,
                         eps_actual=_safe_float(row.get("epsActual")),
                         eps_estimate=_safe_float(row.get("epsEstimate")),

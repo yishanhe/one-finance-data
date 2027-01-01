@@ -158,6 +158,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "financials": [
         "ofclient financials AAPL --statement income --period annual",
         "ofclient financials AAPL --citations --limit 1",
+        "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
     ],
     "info": ["ofclient info AAPL"],
     "infos": ["ofclient infos AAPL MSFT"],

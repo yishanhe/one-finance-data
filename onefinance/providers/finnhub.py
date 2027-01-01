@@ -43,12 +43,12 @@ from onefinance.core.models import (
     SymbolMatch,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._fiscal import issuer_period, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
     change_pct_from_prev_close,
-    format_period,
     normalize_symbol,
     parse_iso_date,
     parse_price_range,
@@ -356,23 +356,26 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             concepts = report.get(stmt_code, [])
             vals: dict[str, Any] = {c.get("concept", ""): c.get("value") for c in concepts}
 
-            end_date_str = entry.get("endDate", "")
-            try:
-                fiscal_date = parse_iso_date(end_date_str)
-            except (ValueError, TypeError):
+            fiscal_date = optional_date(entry.get("endDate"))
+            if fiscal_date is None:
                 continue
 
-            year = entry.get("year", fiscal_date.year)
-            q = entry.get("quarter", 0)
-            period_str = format_period(year, q) if q else format_period(year, "FY")
+            calendar = statement_period(
+                year=entry.get("year"),
+                part=entry.get("quarter") if period == "quarterly" else "FY",
+                end=fiscal_date,
+                start=optional_date(entry.get("startDate")),
+                instant=statement == "balance",
+                filed=optional_date(entry.get("filedDate")),
+                accepted=entry.get("acceptedDate"),
+            )
 
             try:
                 if statement == "income":
                     results.append(
                         IncomeStatement(
                             symbol=sym,
-                            period=period_str,
-                            fiscal_date=fiscal_date,
+                            **calendar,
                             revenue=_xbrl_float(
                                 vals,
                                 [
@@ -428,8 +431,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                     results.append(
                         BalanceSheet(
                             symbol=sym,
-                            period=period_str,
-                            fiscal_date=fiscal_date,
+                            **calendar,
                             total_assets=_xbrl_float(vals, ["us-gaap:Assets"]),
                             total_liabilities=_xbrl_float(vals, ["us-gaap:Liabilities"]),
                             total_equity=_xbrl_float(
@@ -488,8 +490,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                     results.append(
                         CashFlow(
                             symbol=sym,
-                            period=period_str,
-                            fiscal_date=fiscal_date,
+                            **calendar,
                             operating_cash_flow=op_cf,
                             capital_expenditure=capex,
                             free_cash_flow=op_cf - capex
@@ -570,14 +571,10 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             except (ValueError, TypeError):
                 continue
 
-            year = item.get("year", fiscal_date.year)
-            q = item.get("quarter", 0)
-            period_label = format_period(year, q) if q else format_period(year, "FY")
-
             results.append(
                 EarningsRecord(
                     symbol=sym,
-                    period=period_label,
+                    **issuer_period(item.get("year"), item.get("quarter")),
                     fiscal_date=fiscal_date,
                     eps_actual=_safe_float(item.get("actual")),
                     eps_estimate=_safe_float(item.get("estimate")),

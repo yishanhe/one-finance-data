@@ -80,7 +80,7 @@ def parse_iso_datetime_utc(value: str) -> datetime:
 
 
 def quarter_from_date(d: date) -> int:
-    """Return the fiscal quarter (1–4) for a calendar date."""
+    """Return the calendar quarter (1–4), independent of the issuer fiscal year."""
     return (d.month - 1) // 3 + 1
 
 

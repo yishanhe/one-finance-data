@@ -35,6 +35,7 @@ from onefinance.core.models import (
     Quote,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._fiscal import optional_date
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import (
     _safe_float,
@@ -394,7 +395,9 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         data = self._get(av_function, {"symbol": sym})
 
         reports_key = "quarterlyReports" if period == "quarterly" else "annualReports"
-        reports = data.get(reports_key, [])
+        reports = [
+            r for r in (data.get(reports_key) or []) if optional_date(r.get("fiscalDateEnding"))
+        ]
         if not reports:
             return []
 
@@ -408,7 +411,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
     def _period_str(self, item: dict[str, Any], period: str) -> tuple[str, date]:
         """Return (period_label, fiscal_date) from an AV report record."""
         date_str = item.get("fiscalDateEnding", "")
-        fiscal_date = parse_iso_date(date_str) if date_str else date.today()
+        fiscal_date = parse_iso_date(date_str)
         if period == "quarterly":
             from onefinance.providers._utils import format_period, quarter_from_date
 
@@ -426,6 +429,8 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
+            period_basis="calendar",
+            period_kind="quarterly" if period == "quarterly" else "annual",
             revenue=_av_float(item.get("totalRevenue")),
             cost_of_revenue=_av_float(item.get("costOfRevenue")),
             gross_profit=_av_float(item.get("grossProfit")),
@@ -453,6 +458,8 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
+            period_basis="calendar",
+            period_kind="instant",
             total_assets=_av_float(item.get("totalAssets")),
             total_liabilities=_av_float(item.get("totalLiabilities")),
             total_equity=_av_float(item.get("totalShareholderEquity")),
@@ -484,6 +491,8 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
+            period_basis="calendar",
+            period_kind="quarterly" if period == "quarterly" else "annual",
             operating_cash_flow=opcf,
             capital_expenditure=capex,
             free_cash_flow=opcf - capex if opcf is not None and capex is not None else None,
@@ -527,6 +536,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                     symbol=sym,
                     period=period_label,
                     fiscal_date=fiscal_date,
+                    period_basis="calendar",
                     report_date=parse_iso_date(reported) if reported else None,
                     eps_actual=_av_float(item.get("reportedEPS")),
                     eps_estimate=_av_float(item.get("estimatedEPS")),
@@ -549,6 +559,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                     symbol=sym,
                     period=str(fiscal_date.year),
                     fiscal_date=fiscal_date,
+                    period_basis="calendar",
                     eps_actual=_av_float(item.get("reportedEPS")),
                     eps_estimate=None,
                     eps_surprise=None,

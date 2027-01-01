@@ -33,7 +33,8 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
+from itertools import pairwise
 from typing import Any
 
 import httpx
@@ -48,6 +49,7 @@ from onefinance.core.models import (
     StatementCitation,
 )
 from onefinance.providers._filing_text import filing_text
+from onefinance.providers._fiscal import acceptance, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
@@ -108,12 +110,58 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
     "dividends_paid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
 }
 
-# Duration-fact span windows (days) for annual vs quarterly.
-_ANNUAL_SPAN = (350, 380)
-_QUARTER_SPAN = (80, 100)
+
+def _column(recent: dict[str, Any], name: str, index: int) -> str | None:
+    values = recent.get(name)
+    if isinstance(values, list) and index < len(values) and isinstance(values[index], str):
+        return str(values[index]) or None
+    return None
 
 
-def _citation(cik: int, fact: dict[str, Any], end: date) -> StatementCitation:
+def _period_contexts(
+    gaap: dict[str, Any], report_dates: dict[str, date]
+) -> dict[date, dict[str, Any]]:
+    """Recover the issuer FY/quarter from the filing covering each period.
+
+    Later filings may supply better values but their comparative facts carry
+    the later filing's FY. For accessions outside recent submissions, use
+    the latest financial statement end in that accession as a fallback.
+    """
+    facts = []
+    last: dict[str, date] = {}
+    for tag in (
+        "Assets",
+        "NetIncomeLoss",
+        *_INCOME_TAGS["revenue"],
+        *_CASHFLOW_TAGS["operating_cash_flow"],
+    ):
+        units = (gaap.get(tag) or {}).get("units") or {}
+        for fact in units.get("USD") or []:
+            end = optional_date(fact.get("end"))
+            form = str(fact.get("form", ""))
+            if end is None or not form.startswith(("10-Q", "10-K")):
+                continue
+            key = fact.get("accn") or f"{form}:{fact.get('filed', end)}"
+            last[key] = max(end, last.get(key, end))
+            facts.append((key, end, fact))
+    contexts: dict[date, dict[str, Any]] = {}
+    for key, end, fact in facts:
+        if report_dates.get(key, last[key]) != end:
+            continue
+        # Without submissions, a lone prior-year comparative can be the
+        # latest available end. Do not assign a much later filing's year.
+        filed = optional_date(fact.get("filed"))
+        if key not in report_dates and filed and (filed - end).days > 180:
+            continue
+        prev = contexts.get(end)
+        if prev is None or (not prev.get("fy") and fact.get("fy")):
+            contexts[end] = fact
+    return contexts
+
+
+def _citation(
+    cik: int, fact: dict[str, Any], end: date, accepted: dict[str, str]
+) -> StatementCitation:
     accession = str(fact.get("accn") or "")
     if not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", accession):
         accession = ""
@@ -133,6 +181,7 @@ def _citation(cik: int, fact: dict[str, Any], end: date) -> StatementCitation:
         accession=accession or None,
         url=url,
         filed=filed,
+        accepted_at=acceptance(accepted.get(accession)),
         start=fact.get("start"),
         end=end,
     )
@@ -211,14 +260,18 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
     # get_sec_filings
     # -------------------------------------------------------------------
 
+    def _recent_submissions(self, cik: int) -> dict[str, Any]:
+        data = self._get_json(_SUBMISSIONS_URL.format(cik=cik))
+        filings = data.get("filings") if isinstance(data, dict) else None
+        recent = filings.get("recent") if isinstance(filings, dict) else None
+        return recent if isinstance(recent, dict) else {}
+
     def get_sec_filings(self, symbol: str) -> list[SecFiling]:
         """Fetch recent filings (up to ~1,000) from the EDGAR submissions API."""
         now = utc_now()
         sym = normalize_symbol(symbol)
         cik = self._cik_for(sym, "sec_filings")
-        recent = (self._get_json(_SUBMISSIONS_URL.format(cik=cik)).get("filings") or {}).get(
-            "recent"
-        ) or {}
+        recent = self._recent_submissions(cik)
 
         # "recent" is column-oriented: parallel arrays, one entry per filing.
         columns = ("accessionNumber", "filingDate", "form", "primaryDocument")
@@ -239,6 +292,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     SecFiling(
                         symbol=sym,
                         filing_date=parse_iso_date(filed),
+                        period_end=optional_date(_column(recent, "reportDate", i)),
+                        accepted_at=acceptance(_column(recent, "acceptanceDateTime", i)),
+                        accession=accession or None,
                         form_type=form,
                         description=(descriptions[i] if i < len(descriptions) else None) or None,
                         url=url,
@@ -325,23 +381,67 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         }[statement]
         anchor = next(iter(tag_map))
 
-        # field -> {end_date: chosen fact}
-        field_facts: dict[str, dict[date, dict[str, Any]]] = {
-            field: self._field_by_end(gaap, tags, annual=annual, is_duration=is_duration)
-            for field, tags in tag_map.items()
-        }
+        report_dates: dict[str, date] = {}
+        accepted: dict[str, str] = {}
+        if any(tag in gaap for tag in tag_map[anchor]):
+            # One supplemental call per statement request, never one per fact.
+            try:
+                recent = self._recent_submissions(cik)
+                for i, accn in enumerate(recent.get("accessionNumber") or []):
+                    if not isinstance(accn, str) or not accn:
+                        continue
+                    if report_end := optional_date(_column(recent, "reportDate", i)):
+                        report_dates[accn] = report_end
+                    if stamp := _column(recent, "acceptanceDateTime", i):
+                        accepted[accn] = stamp
+            except (ProviderError, ValueError):
+                logger.debug("SEC submission times unavailable for %s", sym)
+        contexts = _period_contexts(gaap, report_dates)
+        prior_ends = sorted(
+            end for end, ctx in contexts.items() if not annual or ctx["form"].startswith("10-K")
+        )
+        starts = {end: prev + timedelta(days=1) for prev, end in pairwise(prior_ends)}
+
+        # Select the anchor first. A transition filing can contain several
+        # durations ending on the same day. Match both boundaries for every flow.
+        field_facts: dict[str, dict[date, dict[str, Any]]] = {}
+        for field, tags in tag_map.items():
+            field_facts[field] = self._field_by_end(
+                gaap,
+                tags,
+                annual=annual,
+                is_duration=is_duration,
+                starts=starts,
+                anchors=field_facts.get(anchor),
+            )
 
         now = utc_now()
         results: list[IncomeStatement | BalanceSheet | CashFlow] = []
         for end, anchor_fact in sorted(field_facts[anchor].items()):
             if _safe_float(anchor_fact.get("val")) is None:
                 continue
-            fp = "FY" if annual else str(anchor_fact.get("fp") or "Q")
-            period_label = f"{end.year}-{fp}"
+            scope = contexts.get(end, {})
+            if not annual and not is_duration:
+                # A comparative year-end balance in a later 10-Q is not a new quarter.
+                report_end = report_dates.get(anchor_fact.get("accn", ""))
+                if scope.get("form", "").startswith("10-K") or (
+                    not scope and report_end is not None and report_end != end
+                ):
+                    continue
+            calendar = statement_period(
+                year=scope.get("fy"),
+                part="FY" if annual else scope.get("fp"),
+                end=end,
+                start=optional_date(anchor_fact.get("start")),
+                instant=not is_duration,
+                filed=optional_date(anchor_fact.get("filed")),
+                accepted=accepted.get(anchor_fact.get("accn", "")),
+                transition=scope.get("form", "").startswith(("10-KT", "10-QT")),
+            )
 
             # Comparative values can come from different filings, even in one row.
             citations = {
-                name: _citation(cik, facts[end], end)
+                name: _citation(cik, facts[end], end, accepted)
                 for name, facts in field_facts.items()
                 if end in facts and _safe_float(facts[end].get("val")) is not None
             }
@@ -354,9 +454,8 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 results.append(
                     IncomeStatement(
                         symbol=sym,
-                        period=period_label,
+                        **calendar,
                         citations=citations,
-                        fiscal_date=end,
                         revenue=val("revenue"),
                         cost_of_revenue=val("cost_of_revenue"),
                         gross_profit=val("gross_profit"),
@@ -377,9 +476,8 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 results.append(
                     BalanceSheet(
                         symbol=sym,
-                        period=period_label,
+                        **calendar,
                         citations=citations,
-                        fiscal_date=end,
                         total_assets=val("total_assets"),
                         total_liabilities=val("total_liabilities"),
                         total_equity=val("total_equity"),
@@ -403,9 +501,8 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 results.append(
                     CashFlow(
                         symbol=sym,
-                        period=period_label,
+                        **calendar,
                         citations=citations,
-                        fiscal_date=end,
                         operating_cash_flow=ocf,
                         capital_expenditure=capex,
                         free_cash_flow=ocf - capex
@@ -441,6 +538,8 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         *,
         annual: bool,
         is_duration: bool,
+        starts: dict[date, date],
+        anchors: dict[date, dict[str, Any]] | None,
     ) -> dict[date, dict[str, Any]]:
         """Map period-end date → the chosen XBRL fact for *field*, across fallback tags.
 
@@ -459,11 +558,16 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             if unit is None:
                 continue
             for fact in units[unit]:
-                if not self._period_match(fact, annual=annual, is_duration=is_duration):
+                end = optional_date(fact.get("end"))
+                if end is None or not self._period_match(
+                    fact, annual=annual, is_duration=is_duration, previous_start=starts.get(end)
+                ):
                     continue
-                try:
-                    end = parse_iso_date(fact["end"])
-                except (KeyError, TypeError, ValueError):
+                if (
+                    anchors is not None
+                    and is_duration
+                    and (end not in anchors or anchors[end].get("start") != fact.get("start"))
+                ):
                     continue
                 prev = out.get(end)
                 if prev is None or str(fact.get("filed", "")) > str(prev.get("filed", "")):
@@ -471,7 +575,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         return out
 
     @staticmethod
-    def _period_match(fact: dict[str, Any], *, annual: bool, is_duration: bool) -> bool:
+    def _period_match(
+        fact: dict[str, Any], *, annual: bool, is_duration: bool, previous_start: date | None
+    ) -> bool:
         """True if *fact* belongs to the requested annual/quarterly period.
 
         Filters by filing form (10-K vs 10-Q) and, for duration facts, by the
@@ -494,7 +600,13 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 span = (date.fromisoformat(end) - date.fromisoformat(start)).days
             except (TypeError, ValueError):
                 return False
-            lo, hi = _ANNUAL_SPAN if annual else _QUARTER_SPAN
-            if not (lo <= span <= hi):
-                return False
+            days = span + 1
+            lo, hi = (350, 380) if annual else (80, 100)
+            if not lo <= days <= hi:
+                # Admit a short transition only with affirmative evidence.
+                # A missing Q1 must never turn six or nine months into Q2/Q3.
+                return 0 < days < lo and (
+                    form.startswith(("10-KT", "10-QT"))
+                    or previous_start == date.fromisoformat(start)
+                )
         return True

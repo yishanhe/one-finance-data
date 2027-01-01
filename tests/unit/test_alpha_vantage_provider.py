@@ -668,6 +668,14 @@ _INCOME_QUARTERLY_PAYLOAD = {
 
 
 class TestGetFinancialsQuarterly:
+    def test_skip_undated_reports(self, provider: AlphaVantageProvider) -> None:
+        reports = [{}, {"fiscalDateEnding": "None"}, {"fiscalDateEnding": "2025-12-27"}]
+        with patch.object(provider, "_get", return_value={"quarterlyReports": reports}):
+            rows = provider.get_financials("AAPL", "income", "quarterly")
+        assert len(rows) == 1
+        assert rows[0].period == "2025-Q4" and rows[0].period_basis == "calendar"
+        assert rows[0].fiscal_year is None and rows[0].fiscal_quarter is None
+
     def test_quarterly_income_period_label(self, provider: AlphaVantageProvider) -> None:
         with patch.object(
             provider._client, "get", return_value=_mock_response(_INCOME_QUARTERLY_PAYLOAD)

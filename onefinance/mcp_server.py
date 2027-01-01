@@ -213,6 +213,9 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
         Set citations=true for per-field EDGAR sources and derived formulas.
+        Check period_basis for issuer vs calendar labels and period_kind before
+        summing flows. Quarterly requests can include cumulative ytd amounts.
+        Filing and acceptance times can differ by field in comparative rows.
         Check metadata.quality_issues and metadata.derived_candidates.
         """
         return _call(
@@ -239,6 +242,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """EPS actuals and estimates. report_date is the announcement, fiscal_date the period end.
 
         A report without a fiscal date can have period "unknown".
+        Check period_basis before comparing issuer and calendar labels.
         """
         return _call("earnings", lambda: c().get_earnings(symbol))
 
@@ -761,7 +765,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_sec_filings(
         symbol: str, form: str | None = None, limit: int | None = 20
     ) -> dict[str, Any]:
-        """SEC filings with document links, newest first. form filters, e.g. "10-K"."""
+        """SEC filings with links, newest first. form filters, e.g. "10-K".
+
+        EDGAR includes accession, period_end and accepted_at (UTC) when available.
+        """
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool

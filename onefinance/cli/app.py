@@ -737,6 +737,8 @@ def financials(
 
     WHEN TO USE
       Fundamental analysis, DCF modeling, period-over-period comparisons.
+      Check period_basis for issuer vs calendar labels. Only sum discrete
+      quarterly flows. A quarterly request can include period_kind=ytd.
       Inspect metadata.quality_issues for missing values and accounting conflicts.
 
     WHEN NOT TO USE
@@ -745,6 +747,7 @@ def financials(
     EXAMPLES
       ofclient financials AAPL --statement income --period annual
       ofclient financials AAPL --citations --limit 1
+      ofclient financials AAPL --provider edgar --period quarterly --limit 4
       ofclient financials MSFT --statement balance --period quarterly
     """
     if statement not in _VALID_STATEMENTS:
@@ -1070,6 +1073,7 @@ def earnings(
     Fetch earnings records (EPS actuals vs estimates). Type C endpoint.
     report_date is the announcement. fiscal_date is null when the quarter end
     is unavailable. Announcement-only records use period "unknown".
+    Check period_basis before comparing issuer and calendar labels.
 
     WHEN TO USE
       Earnings surprise analysis, estimate tracking. Empty results fall through
@@ -3151,6 +3155,7 @@ def filings(
 ) -> None:
     """
     List a company's SEC filings, newest first, with document links. Cached 4 hours.
+    EDGAR includes accession, period_end and accepted_at (UTC) when available.
 
     EXAMPLES
       ofclient filings AAPL

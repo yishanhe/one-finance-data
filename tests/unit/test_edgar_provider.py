@@ -413,6 +413,8 @@ class TestGetSecFilings:
             "recent": {
                 "accessionNumber": ["0000320193-26-000026", "0001140361-26-046868"],
                 "filingDate": ["2026-11-03", "2026-12-03"],
+                "reportDate": ["2026-09-26", ""],
+                "acceptanceDateTime": ["2026-11-03T13:05:15.000Z"],
                 "form": ["10-K", "4"],
                 "primaryDocument": ["aapl-20260926.htm", ""],
                 "primaryDocDescription": ["10-K", "FORM 4"],
@@ -436,6 +438,11 @@ class TestGetSecFilings:
             "10-K",
             date(2026, 11, 3),
         )
+        assert ten_k.accession == "0000320193-26-000026"
+        assert ten_k.period_end == date(2026, 9, 26)
+        assert ten_k.accepted_at is not None
+        assert ten_k.accepted_at.isoformat() == "2026-11-03T13:05:15+00:00"
+        assert form4.period_end is None and form4.accepted_at is None
         assert ten_k.url == (
             "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
         )
@@ -516,3 +523,126 @@ def test_fcf_cites_components(provider: SecEdgarProvider) -> None:
     assert ref.tag is None and ref.formula == "operating_cash_flow - capital_expenditure"
     assert ref.inputs == ("operating_cash_flow", "capital_expenditure")
     assert all(row.citations[name].tag for name in ref.inputs)
+
+
+def test_original_quarter_identity_survives_later_comparative(provider: SecEdgarProvider) -> None:
+    first = "0000320193-25-000001"
+    later = "0000320193-26-000002"
+    current = dict(
+        start="2024-09-29",
+        end="2024-12-28",
+        form="10-Q",
+        fy=2025,
+        fp="Q1",
+        accn=first,
+        filed="2025-01-31",
+        val=90,
+    )
+    comparative = dict(current, fy=2026, accn=later, filed="2026-01-30", val=92)
+    facts = {"facts": {"us-gaap": {"Revenues": _usd([comparative, current])}}}
+    submissions = {
+        "filings": {
+            "recent": {
+                "accessionNumber": [later, first],
+                "reportDate": ["2025-12-27", "2024-12-28"],
+                "acceptanceDateTime": ["2026-01-30T06:01:32-05:00", "2025-01-31T11:30:00Z"],
+            }
+        }
+    }
+    with patch.object(provider, "_get_json", side_effect=[_TICKERS, facts, submissions]):
+        row = provider.get_financials("AAPL", "income", "quarterly")[0]
+    assert isinstance(row, IncomeStatement)
+    assert row.period == "2025-Q1" and row.period_basis == "issuer"
+    assert (row.fiscal_year, row.fiscal_quarter, row.period_days) == (2025, 1, 91)
+    assert row.fiscal_start == date(2024, 9, 29)
+    assert row.revenue == 92 and row.citations["revenue"].accession == later
+    assert row.filing_date == date(2026, 1, 30)
+    assert row.accepted_at == row.citations["revenue"].accepted_at
+    assert row.accepted_at is not None
+    assert row.accepted_at.isoformat() == "2026-01-30T11:01:32+00:00"
+
+
+def test_transition_period_and_53_weeks(provider: SecEdgarProvider) -> None:
+    rows = [
+        dict(start="2022-09-25", end="2023-09-30", val=100, fy=2023, fp="FY", form="10-K"),
+        dict(start="2023-10-01", end="2023-12-31", val=20, fy=2024, fp="FY", form="10-KT"),
+        dict(start="2024-01-01", end="2024-12-31", val=120, fy=2025, fp="FY", form="10-K"),
+        # A standalone Q4 inside a normal annual filing must never replace the year.
+        dict(start="2024-10-01", end="2024-12-31", val=29, fy=2025, fp="FY", form="10-K"),
+    ]
+    facts = {"facts": {"us-gaap": {"Revenues": _usd(rows)}}}
+    with patch.object(provider, "_get_json", side_effect=[_TICKERS, facts, {}]):
+        results = provider.get_financials("AAPL", "income", "annual")
+    assert [(r.period, r.period_days, r.period_kind) for r in results] == [
+        ("2025-FY", 366, "annual"),
+        ("2024-FY", 92, "stub"),
+        ("2023-FY", 371, "annual"),
+    ]
+    assert all(r.fiscal_quarter is None for r in results)
+
+
+def test_14_week_quarter_and_missing_submissions(provider: SecEdgarProvider) -> None:
+    rows = [
+        dict(
+            start="2022-09-25",
+            end="2022-12-31",
+            val=100,
+            fy=2023,
+            fp="Q1",
+            form="10-Q",
+            accn="0000320193-23-000001",
+        )
+    ]
+    facts = {"facts": {"us-gaap": {"Revenues": _usd(rows)}}}
+    with patch.object(
+        provider,
+        "_get_json",
+        side_effect=[_TICKERS, facts, ProviderError("NETWORK_ERROR", "offline", provider="edgar")],
+    ):
+        row = provider.get_financials("AAPL", "income", "quarterly")[0]
+    assert (row.period, row.period_days, row.period_kind) == ("2023-Q1", 98, "quarterly")
+    assert row.accepted_at is None and row.filing_date is None
+
+
+def test_balance_comparatives_do_not_invent_quarters(provider: SecEdgarProvider) -> None:
+    rows = [
+        dict(end="2025-09-27", val=90, fy=2025, fp="FY", form="10-K", accn="annual"),
+        dict(end="2025-09-27", val=90, fy=2026, fp="Q1", form="10-Q", accn="quarter"),
+        dict(end="2025-12-27", val=100, fy=2026, fp="Q1", form="10-Q", accn="quarter"),
+    ]
+    with patch.object(
+        provider,
+        "_get_json",
+        side_effect=[_TICKERS, {"facts": {"us-gaap": {"Assets": _usd(rows)}}}, {}],
+    ):
+        results = provider.get_financials("AAPL", "balance", "quarterly")
+    assert len(results) == 1
+    assert results[0].period == "2026-Q1" and results[0].period_kind == "instant"
+    assert results[0].period_days is None and results[0].fiscal_start is None
+
+
+def test_transition_flows_must_match_both_boundaries(provider: SecEdgarProvider) -> None:
+    stub = dict(
+        start="2025-10-01",
+        end="2025-12-31",
+        val=80,
+        fy=2025,
+        fp="FY",
+        form="10-KT",
+        filed="2026-02-01",
+    )
+    shorter = dict(stub, start="2025-12-01", val=4, filed="2026-02-02")
+    gaap = {
+        "Revenues": _usd([stub]),
+        "OperatingIncomeLoss": _usd([shorter]),
+        "NetIncomeLoss": _usd([dict(stub, val=10), shorter]),
+    }
+    with patch.object(
+        provider, "_get_json", side_effect=[_TICKERS, {"facts": {"us-gaap": gaap}}, {}]
+    ):
+        row = provider.get_financials("AAPL", "income", "annual")[0]
+    assert isinstance(row, IncomeStatement)
+    assert row.period_kind == "stub" and row.period_days == 92
+    assert row.net_income == 10 and row.operating_income is None
+    assert "operating_income" not in row.citations
+    assert row.citations["net_income"].start == row.fiscal_start

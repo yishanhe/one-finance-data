@@ -114,18 +114,36 @@ class StatementCitation(FinanceModel):
     tag: str | None = None
     form: str | None = None
     filed: date | None = None
+    accepted_at: datetime | None = None
     accession: str | None = None
     url: str | None = None
     formula: str | None = None
     inputs: tuple[str, ...] = ()
 
 
-class IncomeStatement(FinanceModel):
-    """Normalised income statement for a fiscal period."""
+class _FiscalRecord(FinanceModel):
+    """Issuer identifiers stay null when a label is based only on calendar dates."""
 
     symbol: Symbol
-    period: str  # "2024-Q3" or "2024-FY"
+    period: str
+    period_basis: Literal["issuer", "calendar", "unknown"] = "unknown"
+    fiscal_year: int | None = None
+    fiscal_quarter: int | None = Field(default=None, ge=1, le=4)
+
+
+class _FinancialStatement(_FiscalRecord):
     fiscal_date: date
+    fiscal_start: date | None = None
+    period_days: int | None = None
+    period_kind: Literal["annual", "quarterly", "ytd", "stub", "instant", "unknown"] = "unknown"
+    filing_date: date | None = None
+    accepted_at: datetime | None = None
+    acceptance_time_raw: str | None = None
+
+
+class IncomeStatement(_FinancialStatement):
+    """Normalised income statement for a fiscal period."""
+
     revenue: float | None
     cost_of_revenue: float | None
     gross_profit: float | None
@@ -149,12 +167,9 @@ class IncomeStatement(FinanceModel):
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
-class BalanceSheet(FinanceModel):
+class BalanceSheet(_FinancialStatement):
     """Normalised balance sheet for a fiscal period."""
 
-    symbol: Symbol
-    period: str
-    fiscal_date: date
     total_assets: float | None
     total_liabilities: float | None
     total_equity: float | None
@@ -184,12 +199,9 @@ class BalanceSheet(FinanceModel):
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
-class CashFlow(FinanceModel):
+class CashFlow(_FinancialStatement):
     """Normalised cash-flow statement for a fiscal period."""
 
-    symbol: Symbol
-    period: str
-    fiscal_date: date
     operating_cash_flow: float | None
     capital_expenditure: float | None
     free_cash_flow: float | None
@@ -290,7 +302,7 @@ class FinancialRatios(FinanceModel):
     fetched_at: datetime
 
 
-class EarningsRecord(FinanceModel):
+class EarningsRecord(_FiscalRecord):
     """Earnings report — actual vs estimate for a fiscal period.
 
     ``fiscal_date`` is the end of the fiscal period when the provider publishes
@@ -299,8 +311,6 @@ class EarningsRecord(FinanceModel):
     never copied into ``report_date``.
     """
 
-    symbol: Symbol
-    period: str
     fiscal_date: date | None = None
     report_date: date | None = None
     eps_actual: float | None = None
@@ -624,6 +634,9 @@ class SecFiling(FinanceModel):
     symbol: Symbol
     filing_date: date
     form_type: str
+    accession: str | None = None
+    period_end: date | None = None
+    accepted_at: datetime | None = None
     description: str | None = None
     url: str | None = None
     source: str

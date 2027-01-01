@@ -73,6 +73,7 @@ _ENDPOINT_METHODS: dict[str, str] = {
     "earnings_calendar": "get_earnings_calendar",
     "economic_calendar": "get_economic_calendar",
     "treasury_rates": "get_treasury_rates",
+    "real_treasury_rates": "get_real_treasury_rates",
     "short_interest": "get_short_interest",
     "market_sentiment": "get_market_sentiment",
     "peers": "get_peers",
@@ -291,6 +292,14 @@ class BaseProvider(ABC):
     ) -> list[TreasuryRate]:
         """Fetch US Treasury yield-curve observations for a date range."""
         raise NotSupportedError(self.name, "treasury_rates")
+
+    def get_real_treasury_rates(
+        self,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[TreasuryRate]:
+        """Fetch daily Treasury inflation-protected par yields."""
+        raise NotSupportedError(self.name, "real_treasury_rates")
 
     def get_short_interest(self, symbol: str) -> ShortInterest:
         """Fetch short interest data for *symbol*."""

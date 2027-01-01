@@ -2590,6 +2590,7 @@ Agents and scripts can depend on the CLI and MCP output contract:
 | `get_industry_overview` | — | — | — | ✓ | — | — | — | — | — | — |
 | `get_economic_calendar` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — |
 | `get_treasury_rates` | ✓ | — | — | — | — | — | — | — | — | ✓ |
+| Real yield input for `get_treasury_curve(real=True)` | — | — | — | — | — | — | — | — | — | ✓ |
 
 > **Note on batch quotes:** `get_quotes` uses Twelve Data's native multi-symbol endpoint when available. For other providers, it fans out concurrent single `get_quote` calls automatically.
 
@@ -2813,6 +2814,19 @@ the request. Each available window reports its target, actual baseline and
 elapsed days. Missing windows and unmatched maturities stay null. Inspect
 `missing_maturities` and `metadata.partial`. Use `--no-cache` to check
 for a new publication within the day.
+
+Add `--real` to `treasury --curve` or set `get_treasury_curve(real=True)`
+to include `inflation.rows`, newest first. Use
+`ofclient treasury --curve --real --fields inflation.rows.0` for the latest
+date present in either series. Each row compares 5, 7, 10, 20 and 30 years.
+`breakeven_pct` is the nominal yield minus the real yield in percentage points
+on the same date and maturity. Treat the spread as a market measure of inflation
+compensation. The [Treasury real par curve](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_real_yield_curve)
+uses interpolated constant maturities. The client does no local interpolation.
+Check `missing_nominal` and `missing_real` for absent inputs. If the real
+feed fails, `inflation.error` gives the cause and nominal results remain
+available. The two feeds have independent caches. Omit `--provider` or
+choose `treasury` for this mode.
 
 ## Watchlist catalyst calendar
 

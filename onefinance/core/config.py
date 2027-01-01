@@ -79,6 +79,7 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     "earnings_calendar": ["fmp", "finnhub", "alpha_vantage", "yfinance"],
     "economic_calendar": ["finnhub", "fmp", "yfinance"],
     "treasury_rates": ["treasury", "fmp"],
+    "real_treasury_rates": ["treasury"],
     "short_interest": ["yfinance"],
     "market_sentiment": ["cboe"],
     "peers": ["fmp", "finnhub"],
@@ -238,6 +239,7 @@ class StaleConfig:
             "sec_filings": 7 * 24 * 3600,
             "industry_overview": 7 * 24 * 3600,
             "treasury_rates": 7 * 24 * 3600,
+            "real_treasury_rates": 7 * 24 * 3600,
         }
     )
 

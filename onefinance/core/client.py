@@ -3283,18 +3283,37 @@ class OneFinanceClient:
         *,
         provider: str | None = None,
         no_cache: bool = False,
+        real: bool = False,
     ) -> TreasuryCurve:
         """Latest nominal yields (%) and 10Y minus 2Y and 3M slopes (bp).
 
         Changes use the prior observation, 7 and 30 calendar days and the
         full range. Inspect baseline dates and missing maturities. The default
         window starts 45 days before end. Shape refers to the two slopes.
+        Set real=True to join daily par real yields by date and tenor.
         """
-        from onefinance.core.curve import curve_window, summarize_curve
+        from onefinance.core.curve import curve_window, summarize_curve, with_inflation
 
+        if real and provider not in (None, "treasury"):
+            raise InvalidArgumentError(
+                "The real yield feed requires Treasury. Omit provider or use treasury."
+            )
         first, last = curve_window(start, end)
         rates = self.get_treasury_rates(first, last, no_cache=no_cache, provider=provider)
-        return summarize_curve(rates, first, last)
+        curve = summarize_curve(rates, first, last)
+        if not real:
+            return curve
+        try:
+            tips: list[TreasuryRate] = self._cached_fetch(
+                cache_key=make_key("real_treasury_rates", start=first, end=last),
+                endpoint="real_treasury_rates",
+                no_cache=no_cache,
+                provider_name=provider,
+                fetch_fn=lambda p: p.get_real_treasury_rates(first, last),
+            )
+        except FinanceError as exc:
+            return with_inflation(curve, rates, [], exc.effective_code)
+        return with_inflation(curve, rates, tips, None)
 
     def get_treasury_rates(
         self,

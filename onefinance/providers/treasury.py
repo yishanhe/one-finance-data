@@ -67,6 +67,15 @@ class TreasuryProvider(HttpProviderMixin, BaseProvider):
         end: date | None = None,
     ) -> list[TreasuryRate]:
         """Fetch daily yield-curve rows in ``[start, end]``, newest first."""
+        return self._rates(start, end, real=False)
+
+    def get_real_treasury_rates(
+        self, start: date | None = None, end: date | None = None
+    ) -> list[TreasuryRate]:
+        """Treasury par real yields, in percent, on published dates."""
+        return self._rates(start, end, real=True)
+
+    def _rates(self, start: date | None, end: date | None, *, real: bool) -> list[TreasuryRate]:
         now = utc_now()
         end_d = end or now.date()
         start_d = start or end_d
@@ -79,19 +88,19 @@ class TreasuryProvider(HttpProviderMixin, BaseProvider):
                 first += timedelta(days=1)
             if end_d < first:
                 continue
-            for row in self._year_rows(year):
-                rate = _rate(row, now)
+            for row in self._year_rows(year, real=real):
+                rate = _rate(row, now, real=real)
                 if rate is not None and start_d <= rate.date <= end_d:
                     results.append(rate)
         results.sort(key=lambda r: r.date, reverse=True)
         return results
 
-    def _year_rows(self, year: int) -> list[dict[str, str]]:
+    def _year_rows(self, year: int, *, real: bool) -> list[dict[str, str]]:
         response = self._request(
             "GET",
             self._csv_url.format(year=year),
             params={
-                "type": "daily_treasury_yield_curve",
+                "type": "daily_treasury_real_yield_curve" if real else "daily_treasury_yield_curve",
                 "field_tdr_date_value": str(year),
                 "_format": "csv",
             },
@@ -99,7 +108,8 @@ class TreasuryProvider(HttpProviderMixin, BaseProvider):
         )
         self._raise_for_status(response)
         rows = list(csv.DictReader(io.StringIO(response.text)))
-        if rows and "Date" not in rows[0]:
+        expected = "10 YR" if real else "10 Yr"
+        if rows and ("Date" not in rows[0] or expected not in rows[0]):
             raise ProviderError(
                 code="PROVIDER_ERROR",
                 message=f"Unexpected Treasury CSV header: {list(rows[0])[:5]}",
@@ -115,10 +125,13 @@ class TreasuryProvider(HttpProviderMixin, BaseProvider):
         return 60.0
 
 
-def _rate(row: dict[str, str], now: datetime) -> TreasuryRate | None:
+def _rate(row: dict[str, str], now: datetime, *, real: bool) -> TreasuryRate | None:
     try:
         day = datetime.strptime(row.get("Date") or "", "%m/%d/%Y").date()
     except ValueError:
         return None
-    values = {field: _safe_float(row.get(column)) for column, field in _COLUMNS.items()}
+    values = {
+        field: _safe_float(row.get(column.upper() if real else column))
+        for column, field in _COLUMNS.items()
+    }
     return TreasuryRate(date=day, **values, source=_SOURCE, fetched_at=now)

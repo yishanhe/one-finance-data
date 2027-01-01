@@ -1379,15 +1379,22 @@ class AsyncOneFinanceClient:
         *,
         provider: str | None = None,
         no_cache: bool = False,
+        real: bool = False,
     ) -> TreasuryCurve:
         """Latest nominal yields (%) and 10Y minus 2Y and 3M slopes (bp).
 
         Changes use the prior observation, 7 and 30 calendar days and the
         full range. Inspect baseline dates and missing maturities. The default
         window starts 45 days before end. Shape refers to the two slopes.
+        Set real=True to join daily par real yields by date and tenor.
         """
         return await asyncio.to_thread(
-            self._client.get_treasury_curve, start, end, provider=provider, no_cache=no_cache
+            self._client.get_treasury_curve,
+            start,
+            end,
+            provider=provider,
+            no_cache=no_cache,
+            real=real,
         )
 
     async def get_treasury_rates(

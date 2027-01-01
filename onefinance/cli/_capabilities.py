@@ -241,6 +241,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "treasury": [
         "ofclient treasury",
         "ofclient treasury --curve",
+        "ofclient treasury --curve --real --fields inflation.rows.0",
         "ofclient treasury --curve --fields as_of,spreads_bp,changes.7d",
     ],
     "calendar": [
@@ -551,7 +552,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
     if name == "treasury":
-        from onefinance.core.curve import TENORS, CurveChange, TreasuryCurve
+        from onefinance.core.curve import (
+            REAL_TENORS,
+            TENORS,
+            CurveChange,
+            InflationDay,
+            TreasuryCurve,
+        )
 
         capability["curve"] = dict(
             python_method="get_treasury_curve",
@@ -559,6 +566,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             requires=["--curve"],
             output=list(TreasuryCurve.model_fields),
             maturities=TENORS,
+            inflation=dict(
+                requires=["--curve", "--real"],
+                maturities=REAL_TENORS,
+                fields=list(InflationDay.model_fields),
+                unit="percent",
+                path="inflation.rows",
+            ),
             changes=["previous", "7d", "30d", "range"],
             change_fields=list(CurveChange.model_fields),
             units={

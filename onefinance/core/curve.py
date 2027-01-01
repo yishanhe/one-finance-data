@@ -24,6 +24,30 @@ class CurveChange(FinanceModel):
     spread_change_bp: Values
 
 
+REAL_TENORS = ("year_5", "year_7", "year_10", "year_20", "year_30")
+
+
+class InflationDay(FinanceModel):
+    date: date
+    nominal_pct: Values
+    real_pct: Values
+    breakeven_pct: Values
+    missing_nominal: list[str]
+    missing_real: list[str]
+
+
+class InflationHistory(FinanceModel):
+    # Published constant maturities are points on fitted par curves.
+    basis: str = "treasury_interpolated_par_curves"
+    local_interpolation: bool = False
+    nominal_source: str
+    nominal_fetched_at: datetime
+    real_source: str | None
+    real_fetched_at: datetime | None
+    error: str | None
+    rows: list[InflationDay]
+
+
 class TreasuryCurve(FinanceModel):
     start: date
     end: date
@@ -38,11 +62,27 @@ class TreasuryCurve(FinanceModel):
     source: str
     fetched_at: datetime
 
+    inflation: InflationHistory | None = None
+
+    def wire(self) -> dict[str, Any]:
+        return self.model_dump(
+            mode="json", exclude={"inflation"} if self.inflation is None else set()
+        )
+
     def metadata(self) -> dict[str, Any]:
+        sources = {self.source}
+        gaps = False
+        if self.inflation:
+            if self.inflation.real_source:
+                sources.add(self.inflation.real_source)
+            gaps = bool(self.inflation.error) or any(
+                day.missing_nominal or day.missing_real for day in self.inflation.rows
+            )
         return dict(
-            sources=[self.source],
+            sources=sorted(sources),
             rows=self.observations,
-            partial=bool(self.missing_maturities)
+            partial=gaps
+            or bool(self.missing_maturities)
             or any(
                 change is None or None in change.yield_change_bp.values()
                 for change in self.changes.values()
@@ -138,4 +178,51 @@ def summarize_curve(rows: list[TreasuryRate], start: date, end: date) -> Treasur
         changes=changes,
         source=latest.source,
         fetched_at=min(r.fetched_at for r in series),
+    )
+
+
+def with_inflation(
+    curve: TreasuryCurve, nominal: list[TreasuryRate], real: list[TreasuryRate], error: str | None
+) -> TreasuryCurve:
+    """Use the union of dates so that one curve cannot hide gaps in the other."""
+    nominal_by_date = {r.date: r for r in nominal if curve.start <= r.date <= curve.end}
+    observed = [r for r in real if curve.start <= r.date <= curve.end]
+    tips = {r.date: r for r in observed}
+    if len(tips) != len(observed) or len({r.source for r in observed}) > 1:
+        raise InsufficientDataError("Real yields need unique dates and a single source.")
+
+    def levels(row: TreasuryRate | None) -> Values:
+        if row is None:
+            return dict.fromkeys(REAL_TENORS)
+        values, _ = _levels(row)
+        return {k: values[k] for k in REAL_TENORS}
+
+    days = []
+    for day in sorted(nominal_by_date.keys() | tips.keys(), reverse=True):
+        n = levels(nominal_by_date.get(day))
+        r = levels(tips.get(day))
+        days.append(
+            InflationDay(
+                date=day,
+                nominal_pct=n,
+                real_pct=r,
+                breakeven_pct={k: _diff(n[k], r[k], 1) for k in REAL_TENORS},
+                missing_nominal=[k for k, v in n.items() if v is None],
+                missing_real=[k for k, v in r.items() if v is None],
+            )
+        )
+    fetched = min((r.fetched_at for r in observed), default=None)
+    history = InflationHistory(
+        nominal_source=curve.source,
+        nominal_fetched_at=curve.fetched_at,
+        real_source=observed[0].source if observed else None,
+        real_fetched_at=fetched,
+        error=error or (None if observed else "NO_REAL_OBSERVATIONS"),
+        rows=days,
+    )
+    return curve.model_copy(
+        update=dict(
+            inflation=history,
+            fetched_at=min(curve.fetched_at, fetched) if fetched else curve.fetched_at,
+        )
     )

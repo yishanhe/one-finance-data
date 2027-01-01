@@ -171,7 +171,7 @@ app = typer.Typer(
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
-      Use treasury --curve for dated yield and spread changes in basis points.
+      Use treasury --curve for yield and spread changes. Add --real for breakevens.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
@@ -5197,6 +5197,11 @@ def treasury(
     curve: bool = typer.Option(
         False, "--curve", help="Latest yields, curve shape and dated changes in bp."
     ),
+    real: bool = typer.Option(
+        False,
+        "--real",
+        help="Join real yields and breakevens by date and maturity. Requires --curve.",
+    ),
     fields: str | None = fields_option(),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
@@ -5213,6 +5218,7 @@ def treasury(
 
     EXAMPLES
       ofclient treasury
+      ofclient treasury --curve --real --fields inflation.rows.0
       ofclient treasury --curve --fields as_of,spreads_bp,changes.7d
       ofclient treasury --start 2025-07-01 --end 2025-07-31
     """
@@ -5220,6 +5226,8 @@ def treasury(
 
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
+    if real and (not curve or provider not in (None, "treasury")):
+        raise InvalidArgumentError("Use --real with --curve and Treasury or no forced provider.")
     if curve:
         from onefinance.core.curve import curve_window
 
@@ -5231,15 +5239,32 @@ def treasury(
     if effective_dry_run:
         client = _make_client(config)
         key = make_key("treasury_rates", start=start_d, end=end_d)
+        if real:
+            keys = [key, make_key("real_treasury_rates", start=start_d, end=end_d)]
+            missing = [k for k in keys if no_cache or client.cache.get(k) is None]
+            print_json(
+                make_dry_run_envelope(
+                    "treasury",
+                    dict(
+                        would_fetch=bool(missing),
+                        cache_hit_predicted=not missing,
+                        cache_keys=keys,
+                        missing_keys=missing,
+                    ),
+                )
+            )
+            return
         _dry_run_response("treasury", key, client, no_cache=no_cache)
         return
 
     try:
         client = _make_client(config)
         if curve:
-            report = client.get_treasury_curve(start_d, end_d, provider=provider, no_cache=no_cache)
+            report = client.get_treasury_curve(
+                start_d, end_d, provider=provider, no_cache=no_cache, real=real
+            )
             _emit(
-                make_envelope("treasury", report.model_dump(mode="json"), report.metadata()),
+                make_envelope("treasury", report.wire(), report.metadata()),
                 fmt,
                 fields=fields,
             )

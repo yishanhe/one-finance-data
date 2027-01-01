@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import httpx
 import pytest
@@ -69,5 +70,46 @@ class TestGetTreasuryRates:
                 date(2026, 1, 2), date(2026, 1, 2)
             )
 
+    def test_real_curve_joins_exact_dates_and_maturities(self, tmp_path: Path) -> None:
+        from onefinance.core.client import OneFinanceClient
+        from tests.unit.test_cli_cache_metadata import invoke
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            real = (
+                'Date,"5 YR","7 YR","10 YR","20 YR"\n01/05/2026,1,,1.88,2.5\n01/06/2026,1,2,3,4\n'
+            )
+            body = (
+                real
+                if request.url.params["type"] == "daily_treasury_real_yield_curve"
+                else _CSV[2026]
+            )
+            return httpx.Response(200, request=request, text=body)
+
+        provider = TreasuryProvider(
+            http_client=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+        with OneFinanceClient(
+            providers=[provider], cache_dir=tmp_path / "cache", audit=False
+        ) as client:
+            result = invoke(
+                client,
+                ["treasury", "--curve", "--real", "--start", "2026-01-02", "--end", "2026-01-06"],
+            )
+            series = result["data"]["inflation"]
+            assert result["metadata"]["partial"] and series["local_interpolation"] is False
+            real_only, paired, nominal_only = series["rows"]
+            assert (
+                real_only["date"] == "2026-01-06" and real_only["breakeven_pct"]["year_10"] is None
+            )
+            assert paired["breakeven_pct"]["year_10"] == 3.0
+            assert paired["missing_real"] == ["year_7", "year_30"]
+            assert paired["breakeven_pct"]["year_7"] is None
+            assert nominal_only["real_pct"]["year_10"] is None
+            assert client.get_treasury_curve("2026-01-02", "2026-01-06").inflation is None
+
+    def test_real_curve_does_not_treat_nominal_csv_as_tips(self) -> None:
+        with pytest.raises(ProviderError, match="Unexpected Treasury CSV"):
+            _provider([]).get_real_treasury_rates(date(2026, 1, 2), date(2026, 1, 5))
+
     def test_supports_only_treasury_rates(self) -> None:
-        assert _provider([]).supported_endpoints == ["treasury_rates"]
+        assert set(_provider([]).supported_endpoints) == {"treasury_rates", "real_treasury_rates"}

@@ -620,7 +620,7 @@ existing ofclient commands and sharing inputs across analyses.
   release vintages, transformations, seasonality and licensing checks.
   Search by name, key or code, surface ambiguous matches and page observations
   by end date with unit, frequency, known-from time and missing-value states.
-- [ ] R088 **Real rates and breakevens** (Source)
+- [x] R088 **Real rates and breakevens** (Source)
   Join matching nominal and inflation-linked yields by date and maturity. Show
   missing maturities and separate observed from interpolated rates.
 - [ ] R089 **Credit and debt cost** (Source)

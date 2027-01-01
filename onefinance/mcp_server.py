@@ -1853,17 +1853,22 @@ def build_server(
         end: date | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        real: bool = False,
     ) -> dict[str, Any]:
         """Latest nominal yields (%) and 10Y minus 2Y and 3M slopes (bp).
 
         Changes use the prior observation, 7 and 30 calendar days and the
         full range. Inspect baseline dates and missing maturities. The default
         window starts 45 days before end. Shape refers to the two slopes.
+        Set real=True to join daily par real yields by date and tenor.
         """
         return _call(
             "treasury",
-            lambda: c().get_treasury_curve(start, end, provider=provider, no_cache=no_cache),
+            lambda: c().get_treasury_curve(
+                start, end, provider=provider, no_cache=no_cache, real=real
+            ),
             quality=lambda r: r.metadata(),
+            serialize=lambda r: r.wire(),
         )
 
     @tool

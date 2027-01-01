@@ -43,6 +43,7 @@ from onefinance.core.models import (
     SymbolMatch,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._consensus import breadth, covered
 from onefinance.providers._fiscal import issuer_period, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._statements import FieldMap, sec_reference, statement_fields
@@ -755,7 +756,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         eps_data = self._get("stock/eps-estimate", params={"symbol": sym})
 
         # Do not join quarterly and annual estimates ending on the same day.
-        raw: dict[tuple[str, str | None], dict[str, float | None]] = {}
+        raw: dict[tuple[str, str | None], dict[str, Any]] = {}
         for payload, metric in ((rev_data, "revenue"), (eps_data, "eps")):
             if not payload:
                 continue
@@ -766,7 +767,13 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                 freq = item.get("freq") or payload.get("freq")
                 if freq not in ("annual", "quarterly"):
                     freq = None
-                raw.setdefault((period, freq), {})[metric] = _safe_float(item.get(metric + "Avg"))
+                raw.setdefault((period, freq), {})[metric] = breadth(
+                    item.get(metric + "Avg"),
+                    item.get(metric + "Low"),
+                    item.get(metric + "High"),
+                    item.get("numberAnalysts"),
+                    item.get(metric + "Median"),
+                )
 
         results = []
         for (period, freq), fields in raw.items():
@@ -780,8 +787,9 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                     period=period,
                     fiscal_date=end,
                     frequency=freq if freq in ("annual", "quarterly") else None,
-                    revenue_estimate=fields.get("revenue"),
-                    eps_estimate=fields.get("eps"),
+                    consensus=covered(**fields),
+                    revenue_estimate=fields["revenue"].mean if "revenue" in fields else None,
+                    eps_estimate=fields["eps"].mean if "eps" in fields else None,
                     source=_SOURCE,
                     fetched_at=now,
                 )

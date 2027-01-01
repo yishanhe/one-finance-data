@@ -4258,6 +4258,7 @@ def estimates(
 ) -> None:
     """Fetch analyst estimates with fiscal dates or relative horizons.
 
+    consensus gives per-metric means, ranges, high-low dispersion and analyst counts.
     frequency separates annual and quarterly rows. estimate_as_of is the source
     timestamp when published. fetched_at is retrieval time. Missing dates stay null.
     Empty results fall through to other providers unless --provider is set.
@@ -4267,7 +4268,11 @@ def estimates(
 
         client = _make_client(config)
         key = make_key(
-            "estimates", symbol=normalize_symbol(symbol), date=date.today(), provider=provider
+            "estimates",
+            symbol=normalize_symbol(symbol),
+            date=date.today(),
+            provider=provider,
+            breadth=1,
         )
         _dry_run_response("estimates", key, client, no_cache=no_cache)
         return
@@ -4277,7 +4282,7 @@ def estimates(
         results = client.get_forward_estimates(symbol, no_cache=no_cache, provider=provider)
         data = [r.model_dump(mode="json") for r in results]
         # Get source from first result if any
-        meta = {"source": results[0].source} if results else {}
+        meta = {"source": results[0].source, "sources": [results[0].source]} if results else {}
         _emit(make_envelope("estimates", data, meta), fmt)
     except FinanceError as exc:
         _error_exit("estimates", exc)

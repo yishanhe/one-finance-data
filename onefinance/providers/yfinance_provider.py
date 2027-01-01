@@ -50,6 +50,7 @@ from onefinance.core.models import (
     option_quote_quality,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._consensus import breadth, covered
 from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     LazyModule,
@@ -1477,6 +1478,18 @@ class YFinanceProvider(BaseProvider):
                     period=_PERIOD_LABEL_MAP.get(horizon, horizon),
                     horizon=horizon,
                     frequency=("quarterly" if unit[1] == "q" else "annual") if unit else None,
+                    consensus=covered(
+                        **{
+                            key: breadth(
+                                r.get("avg"),
+                                r.get("low"),
+                                r.get("high"),
+                                r.get("numberOfAnalysts"),
+                                r.get("median"),
+                            )
+                            for key, r in (("eps", eps), ("revenue", revenue))
+                        }
+                    ),
                     eps_basis=_cell_str(eps.get("methodology")),
                     eps_currency=_cell_str(eps.get("currency")),
                     revenue_currency=_cell_str(revenue.get("currency")),

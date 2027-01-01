@@ -910,6 +910,8 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "fields": ["symbol", "status", "data", "error", "metadata"],
                 "item_data_shape": base["data_shape"],
             }
+        if name == "estimates":
+            base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
         if name == "identity":
             base["row_fields"] = describe(Listing)["fields"]
         if name == "adjustments":

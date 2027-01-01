@@ -156,7 +156,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R032 **Historical valuation bands** (History)
   Align historical prices with then-known denominators. Show median, range,
   percentile and sample size. Require estimate vintages for forward bands.
-- [ ] R036 **Consensus breadth** (Adapter)
+- [x] R036 **Consensus breadth** (Adapter)
   Add high, low, mean, median, contributor count and dispersion by metric.
   Extend EPS and revenue to EBITDA, DPS, margins and segment estimates where
   available.
@@ -295,6 +295,9 @@ within a priority. Check each item in its implementation commit.
 - [ ] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.
   Require explicit FX and listing conversions for cross-border comparisons.
+- [ ] R108 **Additional consensus sources** (Source)
+  Find dated DPS, margin, segment and contributor-level estimates. Preserve
+  source definitions and distinguish reported standard deviation from range.
 - [ ] R107 **Historical enterprise value bands** (History)
   Extend R032 to EV/Sales and EV/EBITDA when historical debt, preferred
   equity, minority interest, cash and EBITDA are supported by dated facts.

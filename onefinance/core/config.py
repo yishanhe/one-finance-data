@@ -70,7 +70,7 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     "corporate_actions": ["yfinance", "fmp", "finnhub", "massive", "alpha_vantage"],
     "institutional_holders": ["yfinance"],
     "analyst_data": ["fmp", "finnhub", "yfinance"],
-    "forward_estimates": ["yfinance", "fmp", "finnhub"],
+    "forward_estimates": ["yfinance", "fmp", "finnhub", "alpha_vantage"],
     # yfinance is keyless; Massive needs a paid options subscription.
     "options_expirations": ["yfinance", "massive"],
     "option_chain": ["yfinance", "massive"],

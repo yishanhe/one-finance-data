@@ -2781,7 +2781,7 @@ class OneFinanceClient:
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,
-            key_params={"provider": provider},
+            key_params={"provider": provider, "breadth": 1},
             fetch_fn=lambda p, sym: _require_rows(
                 [
                     row
@@ -2789,6 +2789,9 @@ class OneFinanceClient:
                     if row.eps_estimate is not None
                     or row.revenue_estimate is not None
                     or row.revenue_growth is not None
+                    or any(
+                        m.mean is not None or m.median is not None for m in row.consensus.values()
+                    )
                 ],
                 forced=provider is not None,
                 provider=p,

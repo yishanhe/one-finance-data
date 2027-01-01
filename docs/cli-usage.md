@@ -852,6 +852,15 @@ row `{"symbol":"MSFT","as_of":"2025-01-31T15:00:00-05:00","ntm_eps":10,"currency
 Use one source and basis. The latest observation by 16:00 ET on each
 sample date qualifies. Missing dates are never filled from live data.
 
+**Consensus breadth.** `ofclient estimates MSFT --provider alpha_vantage`
+or `get_forward_estimates("MSFT", provider="alpha_vantage")` returns dated
+quarterly and annual rows, including old periods. Yahoo, Finnhub and FMP
+also expose per-metric `consensus`. The existing EPS and revenue estimates
+remain means. Each metric carries its own contributor count, low, high,
+mean, reported median, range (`dispersion` = high − low) and consistency
+issue. Unreported fields stay null. FMP can also supply EBITDA, EBIT and
+net income. No DPS, segment or margin forecasts are inferred from totals.
+
 ## Combined technical and fundamental screens
 
 ```bash

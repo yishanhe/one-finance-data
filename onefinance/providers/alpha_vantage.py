@@ -4,7 +4,7 @@ Uses the Alpha Vantage REST API (https://www.alphavantage.co/query).
 Requires an API key set via the ``ALPHAVANTAGE_API_KEY`` environment variable.
 
 Free tier: 25 calls/day, 5 calls/minute.
-Supports price_history, quote, info, financials, earnings, and news.
+Supports price_history, quote, info, financials, earnings, estimates and news.
 
 Rate-limit signals from AV are embedded in the JSON body ("Information" or
 "Note" keys) rather than HTTP status codes on the free tier.
@@ -28,6 +28,7 @@ from onefinance.core.models import (
     EarningsCalendarEntry,
     EarningsRecord,
     FinancialRatios,
+    ForwardEstimates,
     IncomeStatement,
     InsiderTrade,
     NewsArticle,
@@ -35,6 +36,7 @@ from onefinance.core.models import (
     Quote,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._consensus import breadth, covered
 from onefinance.providers._fiscal import optional_date
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._statements import FieldMap, statement_fields
@@ -545,6 +547,41 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
     # -------------------------------------------------------------------
     # get_earnings — Type C
     # -------------------------------------------------------------------
+
+    def get_forward_estimates(self, symbol: str) -> list[ForwardEstimates]:
+        """Dated annual and quarterly estimates, including older fiscal periods."""
+        sym = normalize_symbol(symbol)
+        now = utc_now()
+        data = self._get("EARNINGS_ESTIMATES", {"symbol": sym})
+        rows = []
+        for item in data.get("estimates") or []:
+            end = optional_date(item.get("date"))
+            horizon = item.get("horizon")
+            if not end or horizon not in ("fiscal year", "fiscal quarter"):
+                continue
+            metrics = {
+                name: breadth(
+                    item.get(name + "_estimate_average"),
+                    item.get(name + "_estimate_low"),
+                    item.get(name + "_estimate_high"),
+                    item.get(name + "_estimate_analyst_count"),
+                )
+                for name in ("eps", "revenue")
+            }
+            rows.append(
+                ForwardEstimates(
+                    symbol=sym,
+                    period=end.isoformat(),
+                    fiscal_date=end,
+                    frequency="annual" if horizon == "fiscal year" else "quarterly",
+                    eps_estimate=metrics["eps"].mean,
+                    revenue_estimate=metrics["revenue"].mean,
+                    consensus=covered(**metrics),
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
+            )
+        return rows
 
     def get_earnings(self, symbol: str) -> list[EarningsRecord]:
         """Fetch earnings (EPS actuals and estimates) via ``EARNINGS``."""

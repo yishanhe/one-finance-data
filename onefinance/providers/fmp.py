@@ -49,6 +49,7 @@ from onefinance.core.models import (
     TreasuryRate,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._consensus import fmp_consensus
 from onefinance.providers._fiscal import optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._statements import FieldMap, statement_fields
@@ -1107,6 +1108,7 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
                     period=period,
                     fiscal_date=f_date,
                     frequency="annual",
+                    consensus=fmp_consensus(item),
                     eps_estimate=_first_float(item, "epsAvg", "estimatedEpsAvg"),
                     revenue_estimate=_first_float(item, "revenueAvg", "estimatedRevenueAvg"),
                     revenue_growth=None,  # Not directly in this endpoint

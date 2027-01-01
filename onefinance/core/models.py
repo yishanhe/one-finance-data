@@ -405,6 +405,18 @@ class EarningsRecord(_FiscalRecord):
     fetched_at: datetime
 
 
+class ConsensusMetric(FinanceModel):
+    """Dispersion is the high minus low in source units."""
+
+    mean: float | None = None
+    median: float | None = None
+    low: float | None = None
+    high: float | None = None
+    contributors: int | None = None
+    dispersion: float | None = None
+    issue: str | None = None
+
+
 class ForwardEstimates(FinanceModel):
     """Forward-looking analyst estimates for future periods."""
 
@@ -412,6 +424,7 @@ class ForwardEstimates(FinanceModel):
     period: str  # e.g., "+1y", "2025-FY"
     fiscal_date: date | None = None
     frequency: Literal["annual", "quarterly"] | None = None
+    consensus: dict[str, ConsensusMetric] = Field(default_factory=dict)
     horizon: str | None = None  # Provider-relative period, e.g. 0q or +1y.
     eps_basis: str | None = None  # Reported methodology, never inferred from actuals.
     estimate_as_of: datetime | None = None  # Provider vintage, distinct from fetched_at.

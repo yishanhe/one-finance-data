@@ -904,6 +904,46 @@ returns null. Inspect `unavailable`, `missing_prices` and individual
 future selections. The engine does not join renamed tickers or estimate
 delisting proceeds. Missing and incomplete inputs can still bias results.
 
+**Dated sector comparisons.** Supply the same membership JSON as for
+`scan --membership`. Set `sector` on each interval. Add `industry` to filter
+within a sector and `cik` to verify the historical issuer. For example, save
+this illustrative roster as `peers.json`.
+
+```json
+{
+  "source": "Example technology peers", "coverage": "partial",
+  "coverage_start": "2022-01-01", "coverage_end": "2023-12-31",
+  "intervals": [
+    {"issuer_id":"1", "symbol":"AAPL", "cik":"0000320193", "sector":"Tech",
+     "effective_from":"2022-01-01", "known_from":"2022-01-01"},
+    {"issuer_id":"2", "symbol":"MSFT", "cik":"0000789019", "sector":"Tech",
+     "effective_from":"2022-01-01", "known_from":"2022-01-01"}
+  ]
+}
+```
+
+```bash
+ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30 --limit 1
+ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30 --metric free_cash_flow
+```
+
+Python, Async and MCP expose `get_sector_comparison("tech", membership,
+[2022, 2023], known_at="2024-04-30")`. Use one EDGAR metric per call.
+See `sector.comparison.metrics` in capabilities for the list. The default is
+`revenue`. Use up to 10 fiscal-end calendar years and 100 distinct tickers.
+Membership is effective on December 31 of each year or the cutoff if earlier.
+The same completed US session gates membership disclosures and filings for
+every year. Repeat the returned `known_at` and roster on each page.
+
+Within each year, ranks descend by value. Ties share rank. Quartiles and
+interquartile range use all eligible peers before paging. Use `--offset`
+and `--limit` (1–100 per year, default 25). Check `page_limited`, `next_offset`,
+`missing` and `unclassified` in each year. Duplicate filing CIKs are excluded.
+Each ranked row carries base-unit values, derivation and filing evidence.
+Revenue shares and the sum of squared percentage shares (HHI, 0–10,000)
+describe the covered peers only. Treat this as a proxy. A partial roster,
+missing filings and different fiscal end dates can distort comparisons.
+
 **Growth and profitability.** `ofclient trends MSFT --limit 3` and
 `get_trends("MSFT", limit=3)` return up to three regular fiscal years
 followed by three discrete quarters from EDGAR. Read `periods[].metrics`

@@ -329,7 +329,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R063 **Capital allocation** (Reuse)
   Compare dividends, buybacks, net share change, SBC, reinvestment and debt
   reduction with FCF. Separate repurchase spending from actual dilution.
-- [ ] R064 **Sector comparison** (Reuse)
+- [x] R064 **Sector comparison** (Reuse)
   Rank peers within an explicit industry universe. Give medians, dispersion and
   revenue concentration. Label peer revenue share as a proxy and report missing
   constituents.

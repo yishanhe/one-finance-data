@@ -238,7 +238,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
     "search": ["ofclient search apple"],
-    "sector": ["ofclient sector technology"],
+    "sector": [
+        "ofclient sector technology",
+        "ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30",
+    ],
     "short-interest": ["ofclient short-interest AAPL"],
     "identity": [
         "ofclient identity GOOG GOOGL",
@@ -537,6 +540,30 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             *capability["examples"],
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
+    if name == "sector":
+        from onefinance.core.membership import Membership
+        from onefinance.core.sector import LINES
+
+        capability["comparison"] = dict(
+            python_method="get_sector_comparison",
+            mcp_tool="get_sector_comparison",
+            requires=["--membership", "--years", "--known-at"],
+            membership=Membership.model_json_schema(),
+            metrics=LINES,
+            output=[
+                "known_at",
+                "membership",
+                "base_unit",
+                "unit_group",
+                "years[].statistics",
+                "years[].concentration",
+                "years[].rows",
+                "years[].missing",
+                "years[].unclassified",
+                "years[].page_limited",
+                "years[].next_offset",
+            ],
+        )
     if name == "scan":
         from onefinance.core.membership import Membership
 

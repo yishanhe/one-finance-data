@@ -251,6 +251,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_price_history",
         "get_indicators",
         "get_comps",
+        "get_sector_comparison",
         "replay_comps",
         "get_research",
         "get_statement_check",
@@ -1887,6 +1888,40 @@ def build_server(
         are in local currency) or exchange.
         """
         return _call("screen", lambda: c().screen_stocks(query))
+
+    @tool
+    def get_sector_comparison(
+        sector: str,
+        membership: dict[str, Any],
+        years: list[int],
+        known_at: str,
+        industry: str | None = None,
+        metric: str = "revenue",
+        offset: int = 0,
+        limit: int = 25,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Rank one annual EDGAR line by fiscal-end year in a dated sector or industry.
+
+        Supply membership with source, coverage_start, coverage_end and intervals
+        (issuer_id, symbol, sector, effective_from, known_from, optional industry, cik
+        and effective_to/known_to/exit_reason). Pin known_at to the same YYYY-MM-DD on
+        every page. Revenue shares describe covered peers only. Inspect missing rows.
+        """
+        return _technical(
+            "sector",
+            lambda: c().get_sector_comparison(
+                sector,
+                membership,
+                years,
+                known_at,
+                industry=industry,
+                metric=metric,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            ),
+        )
 
     @tool
     def get_sector_overview(sector: str) -> dict[str, Any]:

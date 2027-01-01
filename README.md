@@ -39,7 +39,7 @@ These are computed locally from free data, so they work with no API key:
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
-| `sector`, `industry` | Market weight and largest companies of a sector or industry. |
+| `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
 | `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its source and age. Use `--as-of` for dated close and EDGAR evidence with optional claim checks. |
 | `stage` / `get_stage` | Weekly stages, Stage 2 bases, transition outcomes and daily VCP checks. |
@@ -2186,6 +2186,46 @@ for exact comparison. Dividend and repurchase comparisons use positive
 payments under `outlays`, retaining signed observations. Common-only and
 total dividends are kept separate. Differences and exclusions produce
 partial quality.
+
+**Dated sector comparisons.** Supply the same membership JSON as for
+`scan --membership`. Set `sector` on each interval. Add `industry` to filter
+within a sector and `cik` to verify the historical issuer. For example, save
+this illustrative roster as `peers.json`.
+
+```json
+{
+  "source": "Example technology peers", "coverage": "partial",
+  "coverage_start": "2022-01-01", "coverage_end": "2023-12-31",
+  "intervals": [
+    {"issuer_id":"1", "symbol":"AAPL", "cik":"0000320193", "sector":"Tech",
+     "effective_from":"2022-01-01", "known_from":"2022-01-01"},
+    {"issuer_id":"2", "symbol":"MSFT", "cik":"0000789019", "sector":"Tech",
+     "effective_from":"2022-01-01", "known_from":"2022-01-01"}
+  ]
+}
+```
+
+```bash
+ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30 --limit 1
+ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30 --metric free_cash_flow
+```
+
+Python, Async and MCP expose `get_sector_comparison("tech", membership,
+[2022, 2023], known_at="2024-04-30")`. Use one EDGAR metric per call.
+See `sector.comparison.metrics` in capabilities for the list. The default is
+`revenue`. Use up to 10 fiscal-end calendar years and 100 distinct tickers.
+Membership is effective on December 31 of each year or the cutoff if earlier.
+The same completed US session gates membership disclosures and filings for
+every year. Repeat the returned `known_at` and roster on each page.
+
+Within each year, ranks descend by value. Ties share rank. Quartiles and
+interquartile range use all eligible peers before paging. Use `--offset`
+and `--limit` (1–100 per year, default 25). Check `page_limited`, `next_offset`,
+`missing` and `unclassified` in each year. Duplicate filing CIKs are excluded.
+Each ranked row carries base-unit values, derivation and filing evidence.
+Revenue shares and the sum of squared percentage shares (HHI, 0–10,000)
+describe the covered peers only. Treat this as a proxy. A partial roster,
+missing filings and different fiscal end dates can distort comparisons.
 
 **Peer comparison.** `ofclient comps AAPL --peers MSFT,GOOGL` or
 `get_comps("AAPL", ["MSFT", "GOOGL"])` returns the target first, then

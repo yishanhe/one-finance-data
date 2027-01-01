@@ -189,3 +189,104 @@ def test_replay_integrity_and_version(tmp_path: Path) -> None:
         client.get_price_history.assert_not_called()
         assert result["metadata"]["offline"] and result["data"]["statistics"]
         assert result["data"]["rows"] == out["data"]["rows"]
+
+
+def test_sector_ranks_before_paging_and_uses_known_members(tmp_path: Path) -> None:
+    import json
+    from typing import Any
+    from unittest.mock import patch
+
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.models import IncomeStatement, StatementCitation
+
+    common = dict(
+        sector="Tech", industry="Chips", effective_from="2022-01-01", known_from="2022-01-01"
+    )
+    entries = [
+        dict(common, issuer_id=t, symbol=t) for t in ("A", "B", "C", "D", "E", "F", "G", "H", "I")
+    ]
+    entries[1].update(effective_to="2023-01-01", known_to="2024-05-01", exit_reason="removed")
+    entries[2].update(known_from="2024-05-01")
+    entries[3].update(cik="0000000099")
+    entries[4].update(industry="Software")
+    entries[5].pop("industry")
+    roster = dict(
+        source="test index",
+        coverage_start="2022-01-01",
+        coverage_end="2023-12-31",
+        coverage="complete",
+        intervals=entries,
+    )
+    path = tmp_path / "members.json"
+    path.write_text(json.dumps(roster))
+
+    def fetch(symbol: str, *args: Any, **kwargs: Any) -> list[IncomeStatement]:
+        if symbol == "G":
+            raise InsufficientDataError("No filing")
+        value = {"A": 300.0, "B": 100.0, "D": 600.0, "H": 800.0, "I": 800.0}[symbol]
+        first = date(2022, 10, 1)
+        end = date(2023, 9, 30)
+        cite = StatementCitation(
+            cik=f"{ord(symbol if symbol != 'I' else 'H'):010d}",
+            accession=f"acc-{symbol}",
+            unit="USD",
+            raw_value=value,
+            start=first,
+            end=end,
+        )
+        return [
+            IncomeStatement(
+                symbol=symbol,
+                source="edgar",
+                fetched_at=NOW,
+                period="FY2024",
+                fiscal_year=2024,
+                period_kind="annual",
+                fiscal_start=first,
+                fiscal_date=end,
+                revenue=value,
+                cost_of_revenue=None,
+                gross_profit=None,
+                operating_income=None,
+                net_income=None,
+                eps_basic=None,
+                eps_diluted=None,
+                currency="USD",
+                currency_confirmed=True,
+                citations={"revenue": cite},
+            )
+        ]
+
+    with OneFinanceClient() as client, patch.object(client, "get_financials", side_effect=fetch):
+        args = [
+            "sector",
+            "tech",
+            "--industry",
+            "chips",
+            "--membership",
+            str(path),
+            "--years",
+            "2022,2023",
+            "--known-at",
+            "2024-04-30",
+            "--limit",
+            "1",
+        ]
+        first = invoke(client, args)
+        second = invoke(client, [*args, "--offset", "1"])
+    assert first["metadata"]["partial"] and first["data"]["known_at"] == "2024-04-30"
+    empty, group = first["data"]["years"]
+    assert empty["ranked"] == 0 and empty["statistics"]["median"] is None
+    assert group["unclassified"] == ["F"]
+    reasons = {r["symbol"]: r["missing_reason"] for r in group["missing"]}
+    assert set(reasons) == {"D", "G", "H", "I"}
+    assert reasons["D"] == "issuer_mismatch"
+    assert reasons["H"] == reasons["I"] == "duplicate_cik"
+    assert group["statistics"]["median"] == 200 and group["statistics"]["iqr"] == 100
+    assert group["concentration"]["hhi"] == 6250 and group["ranked"] == 2
+    assert group["page_limited"] and group["next_offset"] == 1
+    assert group["rows"][0]["evidence"]["revenue"]["accession"] == "acc-A"
+    assert group["rows"][0]["fiscal_year"] == 2024
+    page = second["data"]["years"][1]
+    assert page["statistics"] == group["statistics"] and page["next_offset"] is None
+    assert page["rows"][0]["rank"] == 2 and page["rows"][0]["peer_revenue_share_pct"] == 25

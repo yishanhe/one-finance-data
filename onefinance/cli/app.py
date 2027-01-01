@@ -171,6 +171,7 @@ app = typer.Typer(
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
+      Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Adjust --max-workers and --min-interval-ms for watchlist data requests.
@@ -3023,6 +3024,18 @@ def watchlist(
     _emit(make_envelope("watchlist", manage(action, name, items), meta), fmt)
 
 
+def _read_membership(membership: str) -> dict[str, Any]:
+    from pathlib import Path
+
+    try:
+        roster = json.loads(Path(membership).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise InvalidArgumentError("Cannot read --membership as UTF-8 JSON.") from exc
+    if not isinstance(roster, dict):
+        raise InvalidArgumentError("--membership requires a JSON object.")
+    return roster
+
+
 @app.command()
 def scan(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
@@ -3120,16 +3133,9 @@ def scan(
 
     roster = None
     if membership is not None:
-        from pathlib import Path
-
         if symbols or watchlist or symbols_file:
             raise InvalidArgumentError("Use --membership without other ticker inputs.")
-        try:
-            roster = json.loads(Path(membership).read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise InvalidArgumentError("Cannot read --membership as UTF-8 JSON.") from exc
-        if not isinstance(roster, dict):
-            raise InvalidArgumentError("--membership requires a JSON object.")
+        roster = _read_membership(membership)
     result = _make_client(config).get_scan(
         None
         if roster is not None
@@ -4534,6 +4540,19 @@ def screen(
 @app.command()
 def sector(
     name: str = typer.Argument(..., help="Sector name (e.g. 'technology')"),
+    membership: str | None = typer.Option(
+        None, help="Dated sector membership JSON for annual comparisons."
+    ),
+    years: str | None = typer.Option(
+        None, help="Comma-separated fiscal-end calendar years (1–10)."
+    ),
+    known_at: str | None = typer.Option(
+        None, help="Fixed information cutoff YYYY-MM-DD for all pages."
+    ),
+    industry: str | None = typer.Option(None, help="Optional industry within the sector."),
+    metric: str | None = typer.Option(None, help="EDGAR statement line, default revenue."),
+    offset: int | None = typer.Option(None, help="Ranked rows to skip per year."),
+    limit: int | None = typer.Option(None, help="Rows per year (1–100, default 25)."),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -4542,7 +4561,31 @@ def sector(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch sector overview."""
+    """Fetch sector overview or compare annual EDGAR lines with --membership."""
+    if any(x is not None for x in (membership, years, known_at, industry, metric, offset, limit)):
+        if not membership or not years or not known_at:
+            raise InvalidArgumentError("Use --membership, --years and --known-at together.")
+        if provider not in (None, "edgar") or dry_run or _env_bool("OFCLIENT_DRY_RUN"):
+            raise InvalidArgumentError(
+                "Sector comparisons require EDGAR and do not support dry runs."
+            )
+        try:
+            requested = [int(y) for y in years.split(",")]
+        except ValueError as exc:
+            raise InvalidArgumentError("Use comma-separated calendar years.") from exc
+        report = _make_client(config).get_sector_comparison(
+            name,
+            _read_membership(membership),
+            requested,
+            known_at,
+            industry=industry,
+            metric=metric if metric is not None else "revenue",
+            offset=offset if offset is not None else 0,
+            limit=limit if limit is not None else 25,
+            no_cache=no_cache,
+        )
+        _emit(make_envelope("sector", report["data"], report["metadata"]), fmt)
+        return
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 

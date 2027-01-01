@@ -10,7 +10,7 @@ See design doc §9 for the full interface contract.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import date
+from datetime import date, datetime
 from typing import Any, ClassVar
 
 from onefinance.core.errors import FinanceError, NotSupportedError
@@ -222,6 +222,19 @@ class BaseProvider(ABC):
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news articles for *symbol*."""
         raise NotSupportedError(self.name, "news")
+
+    def query_news(
+        self,
+        symbol: str | None,
+        limit: int,
+        *,
+        start: datetime | None = None,
+        stop: datetime | None = None,
+    ) -> list[NewsArticle]:
+        """Request market-wide or historical news only when the feed supports it."""
+        if symbol is None or start or stop:
+            raise NotSupportedError(self.name, "news")
+        return self.get_news(symbol, limit)
 
     def get_corporate_actions(self, symbol: str) -> list[CorporateAction]:
         """Fetch dividend and split history for *symbol*."""

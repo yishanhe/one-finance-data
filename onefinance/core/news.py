@@ -1,9 +1,14 @@
-"""Publication-time filters on a bounded provider feed."""
+"""Search one bounded news feed with reproducible publication ordering and pages."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
@@ -11,9 +16,21 @@ from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.models import NewsArticle
 
 
-def news_key(symbol: str, provider: str | None) -> str:
-    # Older feeds could contain synthetic publication times.
-    return make_key("news", symbol=normalize_symbol(symbol), provider=provider, version=2)
+def news_key(
+    symbol: str | None,
+    provider: str | None,
+    start: datetime | None = None,
+    stop: datetime | None = None,
+) -> str:
+    # Keep local keyword, pagination and recent time filters out of the feed key.
+    return make_key(
+        "news",
+        symbol=normalize_symbol(symbol) if symbol is not None else None,
+        provider=provider,
+        start=start,
+        stop=stop,
+        version=3,
+    )
 
 
 def _edge(value: str | None, end: bool) -> datetime | None:
@@ -39,42 +56,202 @@ def publication_window(
     return start, stop
 
 
-class WindowedNews(list[NewsArticle]):
-    """Keep original feed coverage even when a publication filter matches nothing."""
+def _digest(value: object) -> str:
+    encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+    return hashlib.sha256(encoded).hexdigest()[:32]
 
-    def __init__(
-        self, feed: list[NewsArticle], start: datetime | None, stop: datetime | None, limit: int
-    ):
+
+def _identity(item: NewsArticle) -> str:
+    """Prefer the publisher URL across symbols. Preserve content-selecting query keys."""
+    try:
+        parts = urlsplit(item.link)
+        if parts.scheme in ("https", "http") and parts.hostname:
+            query = [
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid"}
+            ]
+            url = urlunsplit(("", parts.netloc.lower(), parts.path or "/", urlencode(query), ""))
+            return "url_" + _digest(url)
+    except ValueError:
+        # An invalid publisher URL can still have an independent provider identifier.
+        pass
+    if item.provider_id:
+        return "source_" + _digest([item.source, item.provider_id])
+    when = item.published_at
+    return "content_" + _digest(
+        [
+            item.publisher.casefold(),
+            item.title.casefold(),
+            when.astimezone(UTC).isoformat() if when and when.tzinfo else None,
+        ]
+    )
+
+
+def ordered_feed(rows: list[NewsArticle]) -> list[NewsArticle]:
+    """Keep undated articles last, without substituting listing or retrieval time."""
+    items = []
+    for row in rows:
+        stamp = row.published_at
+        published = stamp.astimezone(UTC) if stamp and stamp.tzinfo else None
+        items.append(
+            row.model_copy(update={"article_id": _identity(row), "published_at": published})
+        )
+    return sorted(
+        items, key=lambda r: r.published_at or datetime.min.replace(tzinfo=UTC), reverse=True
+    )
+
+
+@dataclass(frozen=True)
+class NewsQuery:
+    symbol: str | None
+    start: datetime | None
+    stop: datetime | None
+    keyword: str | None
+    history: bool
+    provider: str | None
+    limit: int
+    offset: int
+    fingerprint: str
+    snapshot: str | None
+
+    @classmethod
+    def parse(
+        cls,
+        symbol: str | None,
+        since: str | None,
+        until: str | None,
+        keyword: str | None,
+        history: bool,
+        provider: str | None,
+        limit: int,
+        cursor: str | None,
+    ) -> NewsQuery:
+        sym = normalize_symbol(symbol) if symbol is not None else None
+        start, stop = publication_window(since, until)
+        if limit < 1:
+            raise InvalidArgumentError("News limit must be positive.")
+        if keyword is not None:
+            keyword = keyword.strip().casefold()
+            if not 1 <= len(keyword) <= 256:
+                raise InvalidArgumentError("Supply 1 to 256 characters for keyword.")
+        if history:
+            if not start or not stop:
+                raise InvalidArgumentError("Historical news requires both since and until.")
+            allowed = {"alpha_vantage", "massive"}
+            if sym:
+                allowed.add("finnhub")
+            if provider and provider not in allowed:
+                raise InvalidArgumentError(
+                    "Historical news requires " + ", ".join(sorted(allowed)) + "."
+                )
+        elif (
+            not sym
+            and provider
+            and provider not in {"nasdaq", "finnhub", "alpha_vantage", "massive"}
+        ):
+            raise InvalidArgumentError(
+                "Market news requires Nasdaq, Finnhub, Alpha Vantage or Massive."
+            )
+        fingerprint = _digest([sym, str(start), str(stop), keyword, history, provider])
+        offset, snapshot = 0, None
+        if cursor is not None:
+            match = re.fullmatch(r"n1\.([a-f0-9]{32})\.([a-f0-9]{32})\.([1-9][0-9]{0,5})", cursor)
+            if not match or match[1] != fingerprint:
+                raise InvalidArgumentError("Invalid news cursor or changed query filters.")
+            offset, snapshot = int(match[3]), match[2]
+        return cls(
+            sym, start, stop, keyword, history, provider, limit, offset, fingerprint, snapshot
+        )
+
+    def key(self, provider: str | None) -> str:
+        return news_key(
+            self.symbol,
+            provider,
+            self.start if self.history else None,
+            self.stop if self.history else None,
+        )
+
+
+class NewsPage(list[NewsArticle]):
+    """A list with coverage and a continuation bound to the filtered article sequence."""
+
+    history_complete = False
+
+    def __init__(self, feed: list[NewsArticle], query: NewsQuery):
         self.feed_sources = sorted({r.source for r in feed})
         self.feed_rows = len(feed)
         self.via_search = any(r.via_search for r in feed)
         self.excluded_undated = 0
-        super().__init__()
+        self.duplicates = 0
+        self.coverage = "provider_window" if query.history else "recent_feed"
+        self.filtered = bool(query.keyword or query.start or query.stop)
+        seen: set[str] = set()
+        native_ids: set[tuple[str, str]] = set()
+        unique = []
         for article in feed:
             when = article.published_at
-            if when is None or when.tzinfo is None:
-                self.excluded_undated += 1
-            elif (not start or when >= start) and (not stop or when <= stop) and len(self) < limit:
-                self.append(article)
+            if query.start or query.stop:
+                if when is None:
+                    self.excluded_undated += 1
+                    continue
+                if (query.start and when < query.start) or (query.stop and when > query.stop):
+                    continue
+            if query.keyword and not any(
+                query.keyword in value.casefold()
+                for value in (
+                    article.title,
+                    article.summary or "",
+                    *article.keywords,
+                    *(t.name for t in article.topics),
+                )
+            ):
+                continue
+            assert article.article_id
+            native = (article.source, article.provider_id) if article.provider_id else None
+            duplicate = article.article_id in seen or native in native_ids
+            seen.add(article.article_id)
+            if native:
+                native_ids.add(native)
+            if duplicate:
+                self.duplicates += 1
+                continue
+            unique.append(article)
+        self.matched_rows = len(unique)
+        snapshot = _digest([[r.source, r.article_id, str(r.published_at)] for r in unique])
+        if query.snapshot and (query.snapshot != snapshot or query.offset >= len(unique)):
+            raise InvalidArgumentError(
+                "News feed changed or cursor expired. Restart at the first page."
+            )
+        end = query.offset + query.limit
+        self.next_cursor = f"n1.{query.fingerprint}.{snapshot}.{end}" if end < len(unique) else None
+        super().__init__(unique[query.offset : end])
 
 
-def news_metadata(rows: list[NewsArticle], *, filtered: bool) -> dict[str, Any]:
+def news_metadata(rows: list[NewsArticle]) -> dict[str, Any]:
     unknown = sum(r.published_at is None for r in rows)
     meta: dict[str, Any] = dict(
         source=rows[0].source if rows else "none",
         rows=len(rows),
         sources=sorted({r.source for r in rows}),
         coverage="recent_feed",
+        history_complete=False,
         undated_rows=unknown,
-        data_quality="partial" if filtered or unknown or not rows else "complete",
+        data_quality="partial" if unknown or not rows else "complete",
     )
-    if isinstance(rows, WindowedNews):
+    if isinstance(rows, NewsPage):
         meta.update(
             sources=rows.feed_sources,
             source=rows.feed_sources[0] if rows.feed_sources else "none",
             feed_rows=rows.feed_rows,
+            coverage=rows.coverage,
             excluded_undated=rows.excluded_undated,
+            duplicates_removed=rows.duplicates,
+            matched_rows=rows.matched_rows,
+            next_cursor=rows.next_cursor,
         )
-    if (isinstance(rows, WindowedNews) and rows.via_search) or any(r.via_search for r in rows):
+        if rows.filtered:
+            meta["data_quality"] = "partial"
+    if (isinstance(rows, NewsPage) and rows.via_search) or any(r.via_search for r in rows):
         meta.update(news_route="yahoo_search", fallback_used=True)
     return meta

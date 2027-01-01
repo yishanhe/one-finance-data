@@ -220,7 +220,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "industry": ["ofclient industry semiconductors"],
     "ivrank": ["ofclient ivrank AAPL"],
     "maxpain": ["ofclient maxpain AAPL --expiration 2027-01-15"],
-    "news": ["ofclient news AAPL", "ofclient news AAPL --since 2026-12-23 --until 2026-12-30"],
+    "news": [
+        "ofclient news AAPL",
+        "ofclient news --keyword earnings",
+        "ofclient news AAPL --history --since 2026-12-23 --until 2026-12-30",
+    ],
     "options-analytics": ["ofclient options-analytics AAPL"],
     "peers": ["ofclient peers AAPL"],
     "ratings": ["ofclient ratings AAPL"],
@@ -1041,6 +1045,12 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["revision_fields"] = describe(Revision)["fields"]
             base["change_fields"] = describe(Change)["fields"]
             base["snapshot_fields"] = describe(EstimateSnapshot)["fields"]
+        if name == "news":
+            base["topic_fields"] = describe(m.NewsTopic)["fields"]
+            base["ticker_sentiment_fields"] = describe(m.TickerSentiment)["fields"]
+            base["pagination"] = (
+                "Repeat filters with --cursor metadata.next_cursor. History may be incomplete."
+            )
         if name == "earnings-preview":
             base["quarter_fields"] = describe(QuarterPrint)["fields"]
             base["event_risk_fields"] = describe(EventRisk)["fields"]

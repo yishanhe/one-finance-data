@@ -30,7 +30,6 @@ from onefinance.core.models import (
     IpoCalendarEntry,
     MarketSentiment,
     MarketStatus,
-    NewsArticle,
     OptionChain,
     OptionsAnalytics,
     PeerCompany,
@@ -46,6 +45,7 @@ from onefinance.core.models import (
     SymbolMatch,
     TreasuryRate,
 )
+from onefinance.core.news import NewsPage
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
@@ -754,21 +754,27 @@ class AsyncOneFinanceClient:
 
     async def get_news(
         self,
-        symbol: str,
+        symbol: str | None = None,
         limit: int = 20,
         *,
         since: str | None = None,
         until: str | None = None,
+        keyword: str | None = None,
+        history: bool = False,
+        cursor: str | None = None,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
-    ) -> list[NewsArticle]:
+    ) -> NewsPage:
         return await asyncio.to_thread(
             self._client.get_news,
             symbol,
             limit=limit,
             since=since,
             until=until,
+            keyword=keyword,
+            history=history,
+            cursor=cursor,
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,

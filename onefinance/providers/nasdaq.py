@@ -172,9 +172,21 @@ class NasdaqProvider(BaseProvider):
 
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news tagged with *symbol*, newest first."""
+        return self.query_news(symbol, limit)
+
+    def query_news(
+        self,
+        symbol: str | None,
+        limit: int,
+        *,
+        start: datetime | None = None,
+        stop: datetime | None = None,
+    ) -> list[NewsArticle]:
+        if start or stop:
+            raise NotSupportedError(self.name, "news")
         now = utc_now()
-        sym = normalize_symbol(symbol)
-        response = self._get(self._rss_url, {"symbol": sym})
+        sym = normalize_symbol(symbol) if symbol else None
+        response = self._get(self._rss_url, {"symbol": sym} if sym else {})
         try:
             root = ElementTree.fromstring(response.content)
         except ElementTree.ParseError as exc:
@@ -189,7 +201,11 @@ class NasdaqProvider(BaseProvider):
         articles: list[NewsArticle] = []
         for item in root.iter("item"):
             tickers = {t.strip().upper() for t in (item.findtext(_TICKERS) or "").split(",")}
-            article = _article(item, sym, now) if sym in tickers else None
+            article = (
+                _article(item, sym, now, sorted(tickers - {""}))
+                if not sym or sym in tickers
+                else None
+            )
             if article is not None:
                 articles.append(article)
         articles.sort(
@@ -291,7 +307,9 @@ def _bars(
     return bars
 
 
-def _article(item: ElementTree.Element, symbol: str, now: datetime) -> NewsArticle | None:
+def _article(
+    item: ElementTree.Element, symbol: str | None, now: datetime, tickers: list[str]
+) -> NewsArticle | None:
     title = _text(item.findtext("title"))
     link = _text(item.findtext("link"))
     published = item.findtext("pubDate")
@@ -305,6 +323,9 @@ def _article(item: ElementTree.Element, symbol: str, now: datetime) -> NewsArtic
         return None
     return NewsArticle(
         symbol=symbol,
+        provider_id=_text(item.findtext("guid")) or None,
+        related_symbols=tickers,
+        category=_text(item.findtext("category")) or None,
         title=title,
         publisher=_text(item.findtext(_DC_CREATOR)) or "Nasdaq",
         link=link,

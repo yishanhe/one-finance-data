@@ -1203,6 +1203,38 @@ session cutoff, use an offset such as `--until 2026-12-30T16:00:00-05:00`.
 Only verified publication times qualify. Inspect `feed_rows` and
 `excluded_undated`. An empty page cannot establish a news-free period.
 
+Omit the symbol for market news from Nasdaq, Finnhub, Alpha Vantage or
+Massive. `--keyword` matches a case-insensitive literal in titles, summaries,
+keywords and topic names within that feed. Use `--history` to send a bounded
+date request to Finnhub (ticker only), Alpha Vantage or Massive. Provider
+access and row caps apply. An incompatible forced provider returns
+`INVALID_ARGUMENT`. Python, Async and MCP use the same `get_news` arguments.
+
+```bash
+ofclient news --keyword earnings --limit 5
+ofclient news AAPL --history --since 2026-12-24 --until 2026-12-30T16:00:00-05:00
+ofclient news --keyword earnings --limit 5 --cursor "$NEXT_CURSOR"
+```
+
+Copy `metadata.next_cursor` into `NEXT_CURSOR` to continue. Keep the symbol,
+provider, dates, keyword and history mode fixed. If the sequence changes,
+restart from the first page. Cursors page through one response, up to 50
+recent rows or 1,000 archive rows. `coverage` is `recent_feed` or
+`provider_window`. Filtered results have partial quality and
+`history_complete` is always false. `matched_rows` counts all matches after
+deduplication and before paging. `duplicates_removed` counts repeated article
+IDs or IDs from the same provider. `article_id` uses a normalized publisher
+URL when available, then a provider ID, then publisher, title and publication
+time. Different URLs for syndicated copies may survive.
+
+`related_symbols` lists provider tags. A tag alone does not establish that
+the article is about the issuer. Alpha Vantage ticker queries require a
+matching sentiment tag. Inspect `ticker_sentiment` for per-symbol scores,
+relevance or reasoning. Article sentiment and topic relevance are separate.
+`event_type` and `impact` remain null without explicit source evidence.
+Multi-row tables show publication time, publisher and title by default.
+Use JSON for pagination and the full record.
+
 ## Reusing comparison inputs
 
 Use `ofclient comps AAPL --peers MSFT --include-research` to return the

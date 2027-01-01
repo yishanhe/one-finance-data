@@ -39,6 +39,7 @@ from onefinance.core.models import (
     PriceBar,
     Quote,
     ScreenerResult,
+    TickerSentiment,
     option_quote_quality,
 )
 from onefinance.providers._http import HttpProviderMixin
@@ -362,13 +363,26 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
 
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news via the Massive Reference News endpoint."""
-        now = utc_now()
-        sym = normalize_symbol(symbol)
+        return self.query_news(symbol, limit)
 
-        data = self._get(
-            "/v2/reference/news",
-            params={"ticker": sym, "limit": limit, "sort": "published_utc", "order": "desc"},
-        )
+    def query_news(
+        self,
+        symbol: str | None,
+        limit: int,
+        *,
+        start: datetime | None = None,
+        stop: datetime | None = None,
+    ) -> list[NewsArticle]:
+        now = utc_now()
+        sym = normalize_symbol(symbol) if symbol else None
+        params: dict[str, Any] = {"limit": limit, "sort": "published_utc", "order": "desc"}
+        if sym:
+            params["ticker"] = sym
+        if start and stop:
+            params.update(
+                {"published_utc.gte": start.isoformat(), "published_utc.lte": stop.isoformat()}
+            )
+        data = self._get("/v2/reference/news", params=params)
 
         articles: list[NewsArticle] = []
         for item in data.get("results") or []:
@@ -388,6 +402,18 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
                         link=url,
                         published_at=published_at,
                         summary=item.get("description"),
+                        provider_id=item.get("id"),
+                        related_symbols=item.get("tickers") or [],
+                        keywords=item.get("keywords") or [],
+                        ticker_sentiment=[
+                            TickerSentiment(
+                                symbol=insight["ticker"],
+                                label=insight.get("sentiment"),
+                                reasoning=insight.get("sentiment_reasoning"),
+                            )
+                            for insight in (item.get("insights") or [])
+                            if isinstance(insight, dict) and insight.get("ticker")
+                        ],
                         source=_SOURCE,
                         fetched_at=now,
                     )

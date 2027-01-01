@@ -484,7 +484,17 @@ _NEWS_PAYLOAD = {
             "summary": "Apple Inc. reported record revenue for Q1 2024.",
             "source": "Reuters",
             "overall_sentiment_label": "Bullish",
-            "ticker_sentiment": [{"ticker": "AAPL", "relevance_score": "0.9"}],
+            "overall_sentiment_score": "0.45",
+            "topics": [{"topic": "Earnings", "relevance_score": "0.82"}],
+            "ticker_sentiment": [
+                {
+                    "ticker": "AAPL",
+                    "relevance_score": "0.9",
+                    "ticker_sentiment_score": "-0.3",
+                    "ticker_sentiment_label": "Somewhat-Bearish",
+                },
+                {"ticker": "MSFT", "ticker_sentiment_label": "Neutral"},
+            ],
         },
         {
             "title": "Tech Sector Update",
@@ -526,6 +536,11 @@ class TestGetNews:
         assert a.title == "Apple Reports Record Revenue"
         assert a.publisher == "Reuters"
         assert a.link == "https://example.com/apple-revenue"
+        assert a.topics[0].name == "Earnings" and a.topics[0].relevance == 0.82
+        assert a.overall_sentiment_score == 0.45 and a.overall_sentiment_label == "Bullish"
+        assert a.ticker_sentiment[0].score == -0.3 and a.ticker_sentiment[0].relevance == 0.9
+        assert a.ticker_sentiment[1].symbol == "MSFT" and a.ticker_sentiment[1].score is None
+        assert a.impact is None
         assert a.source == "alpha_vantage"
 
     def test_empty_feed_returns_empty(self, provider: AlphaVantageProvider) -> None:

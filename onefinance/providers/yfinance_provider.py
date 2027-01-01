@@ -830,6 +830,8 @@ class YFinanceProvider(BaseProvider):
                 title = c.get("title", "").strip()
                 if not title:
                     continue
+                finance = c.get("finance")
+                tickers = finance.get("stockTickers") if isinstance(finance, dict) else None
                 summary = c.get("summary") or c.get("description")
                 link = (
                     (c.get("canonicalUrl") or {}).get("url")
@@ -850,6 +852,13 @@ class YFinanceProvider(BaseProvider):
                         summary=summary,
                         listed_at=news_timestamp(c.get("displayTime")),
                         via_search=search_fallback,
+                        provider_id=c.get("id") or n.get("uuid") or n.get("id"),
+                        related_symbols=n.get("relatedTickers")
+                        or [
+                            entry["symbol"]
+                            for entry in (tickers or [])
+                            if isinstance(entry, dict) and entry.get("symbol")
+                        ],
                         source=_SOURCE,
                         fetched_at=now,
                     )

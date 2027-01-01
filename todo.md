@@ -263,7 +263,7 @@ existing ofclient commands and sharing inputs across analyses.
   nine-month operating cash flow ending on the same date. Prefer explicit
   quarterly values. Derive Q3 from nine months only with a comparable first
   half. Avoid duplicates across amendments and later 10-Qs.
-- [ ] R118 **Searchable news feed** (Adapter)
+- [x] R118 **Searchable news feed** (Adapter)
   Extend `news` to market-wide, symbol and keyword searches with inclusive UTC
   windows, durable article IDs, newest-first ordering and filter-bound cursors.
   Deduplicate across pages and flag incomplete history. Preserve source topics,
@@ -336,7 +336,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [ ] R068 **Morning brief** (Reuse)
   Combine changes since prior session close, timestamped extended quotes, sector
   ETFs, overnight news, ratings, filings, earnings and today’s macro calendar.
-  Deduplicate syndicated articles.
+  Reuse R114 and R118. Deduplicate syndicated articles across publishers.
   Expose selectable views with session and coverage for indices, sectors,
   breadth, gainers, losers and most active. Reuse R085, R087 and R088 for
   rates and macro. Map supported volatility, credit, FX, commodity and crypto
@@ -419,6 +419,12 @@ existing ofclient commands and sharing inputs across analyses.
   Extend `actions` with effective ex-session, currency per share after later
   splits, split ratio direction, revision evidence, coverage through date and
   staleness. Distinguish empty coverage from a verified absence of actions.
+- [ ] R134 **News archive coverage** (Adapter)
+  Follow provider continuations or partition time windows beyond R118's
+  single response. Track holes, caps, revisions, boundary duplicates and
+  unverified issuer tags. Preserve explicitly sourced event types and impact
+  scores with their units when a provider supplies them. Keep article counts
+  distinct from verified issuer events.
 - [ ] R123 **Article evidence by ID** (Source)
   Resolve R118 IDs to authorized detail with source URL, related listings,
   dated figures, attributed quotes and explicit missing fields. Retain the

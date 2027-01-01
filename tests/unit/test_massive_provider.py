@@ -440,6 +440,10 @@ _NEWS_PAYLOAD = {
             "author": "Jane Smith",
             "published_utc": "2024-01-05T14:30:00Z",
             "article_url": "https://reuters.com/apple-revenue",
+            "keywords": ["revenue"],
+            "insights": [
+                {"ticker": "AAPL", "sentiment": "positive", "sentiment_reasoning": "Growth"}
+            ],
             "tickers": ["AAPL"],
             "description": "Apple Inc. reported record revenue for Q1 2024.",
         },
@@ -471,6 +475,9 @@ class TestGetNews:
         assert a.title == "Apple Reports Record Revenue"
         assert a.publisher == "Reuters"
         assert a.link == "https://reuters.com/apple-revenue"
+        assert a.related_symbols == ["AAPL"] and a.provider_id == "abc123"
+        assert a.keywords == ["revenue"] and a.ticker_sentiment[0].reasoning == "Growth"
+        assert a.ticker_sentiment[0].label == "positive" and a.overall_sentiment_label is None
         assert a.summary == "Apple Inc. reported record revenue for Q1 2024."
         assert a.source == "massive"
 

@@ -110,6 +110,7 @@ from onefinance.core.models import (
     SymbolMatch,
     TreasuryRate,
 )
+from onefinance.core.news import NewsPage
 from onefinance.core.quality import usable_ratios, usable_statement
 from onefinance.core.router import ProviderRouter
 from onefinance.options.core import IVRankResult
@@ -2122,29 +2123,42 @@ class OneFinanceClient:
 
     def get_news(
         self,
-        symbol: str,
+        symbol: str | None = None,
         limit: int = 20,
         *,
         since: str | None = None,
         until: str | None = None,
+        keyword: str | None = None,
+        history: bool = False,
+        cursor: str | None = None,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
-    ) -> list[NewsArticle]:
-        """Filter the recent feed by inclusive UTC date or offset-aware publication time."""
-        from onefinance.core.news import WindowedNews, news_key, publication_window
+    ) -> NewsPage:
+        """Search market or ticker news. Pass next_cursor with identical filters.
 
-        if limit < 1:
-            raise InvalidArgumentError("News limit must be positive.")
-        start, stop = publication_window(since, until)
-        sym = normalize_symbol(symbol)
+        Dates and offset-aware timestamps are inclusive. Use history=True with
+        both bounds for a provider date query. No feed guarantees completeness.
+        """
+        from onefinance.core.news import NewsQuery, ordered_feed
+
+        query = NewsQuery.parse(symbol, since, until, keyword, history, provider, limit, cursor)
+        sym = query.symbol
 
         def fetch_news(current_provider: BaseProvider) -> list[NewsArticle]:
-            return _require_rows(
-                current_provider.get_news(sym, limit=_NEWS_FETCH_MAX),
-                forced=provider is not None,
-                provider=current_provider,
-                what=f"news articles for {sym}",
+            if history:
+                rows = current_provider.query_news(sym, 1000, start=query.start, stop=query.stop)
+            elif sym is None:
+                rows = current_provider.query_news(None, _NEWS_FETCH_MAX)
+            else:
+                rows = current_provider.get_news(sym, limit=_NEWS_FETCH_MAX)
+            return ordered_feed(
+                _require_rows(
+                    rows,
+                    forced=provider is not None,
+                    provider=current_provider,
+                    what=f"news articles for {sym or 'the market'}",
+                )
             )
 
         def remember_source(rows: list[NewsArticle]) -> None:
@@ -2153,12 +2167,14 @@ class OneFinanceClient:
             seconds = stale.ttl_for("news")
             if rows and stale.enabled and seconds and all(r.source == rows[0].source for r in rows):
                 self._cache.set_last_known_good(
-                    news_key(sym, rows[0].source), rows, seconds, tag="news"
+                    query.key(rows[0].source), rows, seconds, tag="news"
                 )
 
         articles: list[NewsArticle] = self._cached_fetch(
-            cache_key=news_key(sym, provider),
-            symbol=sym,
+            cache_key=query.key(provider),
+            # Recent-only sources must not be negative-cached for the ticker
+            # when an archive lookup is unsupported.
+            symbol=f"{sym or ''}:history" if history else sym,
             endpoint="news",
             ttl=ttl,
             no_cache=no_cache,
@@ -2166,9 +2182,7 @@ class OneFinanceClient:
             fetch_fn=fetch_news,
             on_store=remember_source if provider is None else None,
         )
-        if start or stop:
-            return WindowedNews(articles, start, stop, limit)
-        return articles[:limit]
+        return NewsPage(articles, query)
 
     def get_corporate_actions(
         self,

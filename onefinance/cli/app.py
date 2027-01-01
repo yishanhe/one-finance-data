@@ -328,6 +328,9 @@ def _emit(
     data = envelope.get("data", [])
     if fmt == "table":
         rows = data if isinstance(data, list) else [data]
+        if envelope.get("command") == "news" and not fields and len(rows) > 1:
+            columns = ("published_at", "publisher", "title")
+            rows = [{key: row.get(key) for key in columns} for row in rows]
         print_table(rows, envelope.get("command", ""))
     elif fmt == "csv":
         rows = data if isinstance(data, list) else [data]
@@ -2406,13 +2409,22 @@ def indicators(
 
 @app.command()
 def news(
-    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    symbol: str | None = typer.Argument(None, help="Ticker, or omit for market-wide news."),
     limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of entries to return."),
     since: str | None = typer.Option(
         None, "--since", help="Earliest publication, UTC date or ISO timestamp with offset."
     ),
     until: str | None = typer.Option(
         None, "--until", help="Latest publication, inclusive UTC date or ISO timestamp with offset."
+    ),
+    keyword: str | None = typer.Option(
+        None, "--keyword", help="Case-insensitive literal in title, summary, topics or keywords."
+    ),
+    history: bool = typer.Option(
+        False, "--history", help="Request a bounded archive window. Requires --since and --until."
+    ),
+    cursor: str | None = typer.Option(
+        None, "--cursor", help="Use metadata.next_cursor with the same filters."
     ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
@@ -2422,26 +2434,40 @@ def news(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Filter a recent news feed by publication time. Coverage is limited.
+    """Search ticker or market news, newest first. Coverage is limited.
+
+    Recent queries search one cached feed. --history queries provider dates
+    with Finnhub (ticker only), Massive or Alpha Vantage. Repeat the query
+    with --cursor to continue. Restart if the article sequence changes.
 
     EXAMPLES
-      ofclient news AAPL --since 2026-12-23 --until 2026-12-30
+      ofclient news --keyword earnings
+      ofclient news AAPL --history --since 2026-12-23 --until 2026-12-30
     """
-    from onefinance.core.news import news_key, news_metadata
+    from onefinance.core.news import NewsQuery, news_metadata
 
     try:
         client = _make_client(config)
         if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
-            _dry_run_response("news", news_key(symbol, provider), client, no_cache=no_cache)
+            query = NewsQuery.parse(symbol, since, until, keyword, history, provider, limit, cursor)
+            _dry_run_response("news", query.key(provider), client, no_cache=no_cache)
             return
         with capture_cache_activity() as activity:
             results = client.get_news(
-                symbol, limit=limit, since=since, until=until, no_cache=no_cache, provider=provider
+                symbol,
+                limit=limit,
+                since=since,
+                until=until,
+                keyword=keyword,
+                history=history,
+                cursor=cursor,
+                no_cache=no_cache,
+                provider=provider,
             )
         data = [r.model_dump(mode="json") for r in results]
         metadata = {
             **activity.metadata,
-            **news_metadata(results, filtered=since is not None or until is not None),
+            **news_metadata(results),
         }
         _emit(make_envelope("news", data, metadata), fmt)
     except FinanceError as exc:

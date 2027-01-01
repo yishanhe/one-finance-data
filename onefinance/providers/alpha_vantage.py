@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -32,8 +32,10 @@ from onefinance.core.models import (
     IncomeStatement,
     InsiderTrade,
     NewsArticle,
+    NewsTopic,
     PriceBar,
     Quote,
+    TickerSentiment,
 )
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._consensus import breadth, covered
@@ -655,10 +657,27 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         Alpha Vantage returns articles across all tickers; we filter to
         those where the requested symbol appears in ``ticker_sentiment``.
         """
-        now = utc_now()
-        sym = normalize_symbol(symbol)
+        return self.query_news(symbol, limit)
 
-        data = self._get("NEWS_SENTIMENT", {"tickers": sym, "limit": str(limit)})
+    def query_news(
+        self,
+        symbol: str | None,
+        limit: int,
+        *,
+        start: datetime | None = None,
+        stop: datetime | None = None,
+    ) -> list[NewsArticle]:
+        now = utc_now()
+        sym = normalize_symbol(symbol) if symbol else None
+        params = {"limit": str(limit)}
+        if sym:
+            params["tickers"] = sym
+        if start and stop:
+            # Provider precision is one minute. Recheck exact bounds in NewsPage.
+            params["time_from"] = start.strftime("%Y%m%dT%H%M")
+            if stop < datetime.max.replace(tzinfo=stop.tzinfo) - timedelta(minutes=1):
+                params["time_to"] = (stop + timedelta(minutes=1)).strftime("%Y%m%dT%H%M")
+        data = self._get("NEWS_SENTIMENT", params)
 
         articles: list[NewsArticle] = []
         for item in data.get("feed", []):
@@ -666,11 +685,18 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                 break
             if not isinstance(item, dict):
                 continue
-            tags = item.get("ticker_sentiment")
-            if not isinstance(tags, list) or not any(
-                isinstance(tag, dict) and str(tag.get("ticker", "")).strip().upper() == sym
-                for tag in tags
-            ):
+            raw_tags = item.get("ticker_sentiment")
+            tags = [
+                TickerSentiment(
+                    symbol=ticker.upper(),
+                    label=_av_str(tag.get("ticker_sentiment_label")),
+                    score=_av_float(tag.get("ticker_sentiment_score")),
+                    relevance=_av_float(tag.get("relevance_score")),
+                )
+                for tag in (raw_tags if isinstance(raw_tags, list) else [])
+                if isinstance(tag, dict) and (ticker := _av_str(tag.get("ticker")))
+            ]
+            if sym and not any(t.symbol == sym for t in tags):
                 continue
             try:
                 published_at = _parse_av_datetime(item.get("time_published", ""))
@@ -692,6 +718,15 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                     link=url,
                     published_at=published_at,
                     summary=_av_str(item.get("summary")),
+                    related_symbols=[t.symbol for t in tags],
+                    ticker_sentiment=tags,
+                    overall_sentiment_label=_av_str(item.get("overall_sentiment_label")),
+                    overall_sentiment_score=_av_float(item.get("overall_sentiment_score")),
+                    topics=[
+                        NewsTopic(name=name, relevance=_av_float(topic.get("relevance_score")))
+                        for topic in (item.get("topics") or [])
+                        if isinstance(topic, dict) and (name := _av_str(topic.get("topic")))
+                    ],
                     source=_SOURCE,
                     fetched_at=now,
                 )

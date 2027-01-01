@@ -505,10 +505,34 @@ class DCFValuation(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
-class NewsArticle(FinanceModel):
-    """A financial news article or press release."""
+class NewsTopic(FinanceModel):
+    name: str
+    relevance: float | None = None
 
-    symbol: Symbol
+
+class TickerSentiment(FinanceModel):
+    symbol: str
+    label: str | None = None
+    score: float | None = None
+    relevance: float | None = None
+    reasoning: str | None = None
+
+
+class NewsArticle(FinanceModel):
+    """A financial news article. Market-wide queries have no requested symbol."""
+
+    symbol: Symbol | None
+    article_id: str | None = None
+    provider_id: str | None = None
+    related_symbols: list[str] = Field(default_factory=list)
+    topics: list[NewsTopic] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+    category: str | None = None
+    event_type: str | None = None
+    overall_sentiment_label: str | None = None
+    overall_sentiment_score: float | None = None
+    ticker_sentiment: list[TickerSentiment] = Field(default_factory=list)
+    impact: float | None = None
     title: str
     publisher: str
     link: str

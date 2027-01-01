@@ -684,12 +684,28 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
 
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news articles from Finnhub."""
-        now = utc_now()
-        sym = normalize_symbol(symbol)
-        to_date = now.strftime("%Y-%m-%d")
-        from_date = (now - timedelta(days=30)).date().isoformat()
+        return self.query_news(symbol, limit)
 
-        data = self._get("/company-news", params={"symbol": sym, "from": from_date, "to": to_date})
+    def query_news(
+        self,
+        symbol: str | None,
+        limit: int,
+        *,
+        start: datetime | None = None,
+        stop: datetime | None = None,
+    ) -> list[NewsArticle]:
+        now = utc_now()
+        sym = normalize_symbol(symbol) if symbol else None
+        if sym:
+            to_date = (stop or now).date().isoformat()
+            from_date = (start or now - timedelta(days=30)).date().isoformat()
+            data = self._get(
+                "/company-news", params={"symbol": sym, "from": from_date, "to": to_date}
+            )
+        elif start or stop:
+            raise NotSupportedError(self.name, "news")
+        else:
+            data = self._get("/news", params={"category": "general"})
         if not data or not isinstance(data, list):
             return []
 
@@ -700,6 +716,13 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                 articles.append(
                     NewsArticle(
                         symbol=sym,
+                        provider_id=str(n["id"]) if n.get("id") is not None else None,
+                        related_symbols=[
+                            t.strip().upper()
+                            for t in str(n.get("related") or "").split(",")
+                            if t.strip()
+                        ],
+                        category=n.get("category") or None,
                         title=n.get("headline", ""),
                         publisher=n.get("source", ""),
                         link=n.get("url", ""),

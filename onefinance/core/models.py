@@ -55,6 +55,12 @@ class PriceBar(FinanceModel):
     # None means event coverage or adjustment basis is unavailable. Zero means no split.
     split_ratio: Annotated[float, Field(ge=0)] | None = None
     split_adjusted: bool | None = None
+    # Raw chart metadata. Quotation units are case sensitive (GBp vs GBP).
+    provider_symbol: str | None = None
+    quote_unit: str | None = None
+    exchange: str | None = None
+    exchange_timezone: str | None = None
+    adj_close_basis: Literal["split_dividend", "close_fallback", "inferred"] | None = None
     # Local events in a gap before this bar. Preserve the actual ex-date.
     splits_before: tuple[SplitEvent, ...] = Field(default=(), exclude=True)
     splits_after: tuple[SplitEvent, ...] = Field(default=(), exclude=True)

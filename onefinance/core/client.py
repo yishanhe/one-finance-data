@@ -442,7 +442,7 @@ class OneFinanceClient:
 
         sym = normalize_symbol(symbol)
         splits = self._cache.price_splits(sym) if interval == "1d" else {}
-        scope = self._cache.price_scope(interval, splits)
+        scope = self._cache.price_scope(interval, splits, provider)
 
         def key_for(scope: str) -> str:
             return make_key("price_history", symbol=sym, start=start_d, end=end_d, interval=scope)
@@ -468,7 +468,7 @@ class OneFinanceClient:
             # basis. Older exact keys, memo entries and range indexes are unreachable.
             if any(b.split_ratio not in (None, 0, 1) for b in bars):
                 splits = self._cache.price_splits(sym, bars)
-            new_scope = self._cache.price_scope(interval, splits)
+            new_scope = self._cache.price_scope(interval, splits, provider)
             key = key_for(new_scope)
             if key != cache_key:
                 self._cache.set(
@@ -552,6 +552,8 @@ class OneFinanceClient:
         end: date | str | None = None,
         *,
         adjusted: bool = False,
+        adjusted_ohlc: bool = False,
+        strict: bool = False,
         cross_check: bool = False,
         no_cache: bool = False,
         provider: str | None = None,
@@ -564,13 +566,16 @@ class OneFinanceClient:
         ``onefinance.pandas.series_to_df`` for a DataFrame, ``metadata`` for series facts.
         ``adjusted=True`` puts ``adj_close`` in ``close``. ``cross_check=True`` also
         fetches the window from a second provider (``get_reference_price_history``)
-        and compares the closes.
+        and compares the closes. adjusted_ohlc rescales all four prices in records().
+        strict requires one complete, verified USD history, defaulting to yfinance.
         """
-        from onefinance.core.series import build_price_series
+        from onefinance.core.series import build_price_series, require_comparable
 
         start_d = _parse_date(start)
         end_d = _parse_date(end)
         sym = normalize_symbol(symbol)
+        if strict and provider is None:
+            provider = "yfinance"
         bars = self.get_price_history(
             sym, start_d, end_d, no_cache=no_cache, provider=provider, ttl=ttl
         )
@@ -581,7 +586,18 @@ class OneFinanceClient:
             if cross_check and bars
             else None
         )
-        return build_price_series(sym, bars, start_d, end_d, adjusted=adjusted, reference=reference)
+        series = build_price_series(
+            sym,
+            bars,
+            start_d,
+            end_d,
+            adjusted=adjusted,
+            adjusted_ohlc=adjusted_ohlc,
+            reference=reference,
+        )
+        if strict:
+            require_comparable(series, provider or "yfinance")
+        return series
 
     def get_reference_price_history(
         self,
@@ -645,6 +661,8 @@ class OneFinanceClient:
         reference = self.get_reference_price_history(
             symbol, gaps[0], gaps[-1], exclude={b.source for b in bars}, no_cache=no_cache
         )
+        from onefinance.core.series import price_conflict
+
         by_date = {b.date: b for b in reference.bars}
         result = list(bars)
         for day in gaps:
@@ -653,12 +671,17 @@ class OneFinanceClient:
                 continue
             i = next(j for j, b in enumerate(result) if b.date > day)
             before, after = result[i - 1], result[i]
-            if before.close <= 0 or after.close <= 0:
+            if price_conflict(before, fill) or price_conflict(after, fill):
                 continue
             factor = before.adj_close / before.close
             if abs(after.adj_close / after.close - factor) > 1e-6 * factor:
                 continue
-            result.insert(i, fill.model_copy(update={"adj_close": fill.close * factor}))
+            result.insert(
+                i,
+                fill.model_copy(
+                    update={"adj_close": fill.close * factor, "adj_close_basis": "inferred"}
+                ),
+            )
         filled = len(result) - len(bars)
         if filled:
             logger.info(
@@ -1632,8 +1655,10 @@ class OneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        strict: bool = False,
     ) -> dict[str, Any]:
-        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        """Compare pairwise close ratios and momentum. Include the benchmark once.
+        strict requires a shared USD split-adjusted feed for the whole window."""
         from onefinance.indicators.universe import scan_universe
 
         return scan_universe(
@@ -1646,6 +1671,7 @@ class OneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            strict=strict,
         )
 
     def get_profile(

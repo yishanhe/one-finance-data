@@ -333,6 +333,10 @@ def build_server(
         interval: str = "1d",
         adjusted: bool = False,
         cross_check: bool = False,
+        adjusted_ohlc: bool = False,
+        strict: bool = False,
+        provider: str | None = None,
+        no_cache: bool = False,
     ) -> dict[str, Any]:
         """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
 
@@ -341,14 +345,39 @@ def build_server(
         filled_sessions (days taken from a second provider) and the split basis.
         adjusted=true puts adj_close in close (daily only). cross_check=true
         compares each settled close with a second provider (metadata.cross_check).
+        adjusted_ohlc scales all prices but keeps provider volume. strict requires
+        complete verified USD daily histories from one source (default yfinance).
         """
         if interval != "1d":
-            return _call("price", lambda: c().get_price_history(symbol, start, end, interval))
+            if strict or adjusted_ohlc:
+                raise ToolError(
+                    json.dumps(
+                        InvalidArgumentError(
+                            "Strict and adjusted OHLC require daily bars."
+                        ).to_dict()
+                    )
+                )
+            return _call(
+                "price",
+                lambda: c().get_price_history(
+                    symbol, start, end, interval, provider=provider, no_cache=no_cache
+                ),
+            )
         series: list[PriceSeries] = []
 
         def fetch() -> list[dict[str, Any]]:
             series.append(
-                c().get_price_series(symbol, start, end, adjusted=adjusted, cross_check=cross_check)
+                c().get_price_series(
+                    symbol,
+                    start,
+                    end,
+                    adjusted=adjusted,
+                    adjusted_ohlc=adjusted_ohlc,
+                    strict=strict,
+                    provider=provider,
+                    no_cache=no_cache,
+                    cross_check=cross_check,
+                )
             )
             return series[0].records()
 
@@ -981,8 +1010,10 @@ def build_server(
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        strict: bool = False,
     ) -> dict[str, Any]:
-        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        """Compare pairwise close ratios and momentum. Include the benchmark once.
+        strict requires a shared USD split-adjusted feed for the whole window."""
         return _technical(
             "matrix",
             lambda: c().get_matrix(
@@ -993,6 +1024,7 @@ def build_server(
                 as_of=as_of,
                 provider=provider,
                 no_cache=no_cache,
+                strict=strict,
             ),
         )
 

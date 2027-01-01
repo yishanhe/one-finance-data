@@ -11,9 +11,9 @@ from typing import Any
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient, _in_context
-from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import PriceBar
-from onefinance.core.series import PriceSeries, daily_prices, daily_window
+from onefinance.core.series import PriceSeries, daily_prices, daily_window, require_comparable
 from onefinance.indicators.structure import change
 
 SECTORS = "XLB XLC XLE XLF XLI XLK XLP XLRE XLU XLV XLY".split()
@@ -153,12 +153,15 @@ def scan_universe(
     benchmark: str | None,
     max_workers: int = 2,
     min_interval_ms: int = 0,
+    strict: bool = False,
 ) -> Row:
     if symbols is None and command in ("rotation", "regime"):
         symbols = SECTORS
     names = read_symbols(symbols if symbols is not None else [], None)
     if benchmark is not None:
         benchmark = normalize_symbol(benchmark)
+    if strict and provider is None:
+        provider = "yfinance"
     histories, errors = load_histories(
         client,
         names,
@@ -174,7 +177,21 @@ def scan_universe(
     rows = {s: histories[s].bars for s in names if s in histories}
     ref = histories[benchmark].bars if benchmark else []
     if command == "matrix" and benchmark:
-        data = matrix({**rows, benchmark: ref})
+        if strict:
+            if errors:
+                raise InsufficientDataError("Missing comparison histories: " + ", ".join(errors))
+            for name, series in histories.items():
+                require_comparable(series, provider or "yfinance")
+                if [b.date for b in series.bars] != [b.date for b in ref]:
+                    raise InsufficientDataError(f"{name} does not match the benchmark sessions.")
+        data = matrix({**rows, benchmark: ref}, histories)
+        data["strict"] = strict
+        data["price_basis"] = (
+            "split_adjusted_close"
+            if all(v.metadata["split_adjusted"] is True for v in histories.values())
+            else "provider_close"
+        )
+        data["sources"] = sorted({b.source for v in histories.values() for b in v.bars})
     elif command == "regime":
         data = regime(rows, ref)
     elif command == "rotation":
@@ -186,7 +203,12 @@ def scan_universe(
     data.update(as_of=end, errors=errors)
     if benchmark:
         data["benchmark"] = benchmark
-    return dict(data=data, metadata=universe_metadata(names, histories, bool(errors)))
+    partial = bool(errors)
+    if command == "matrix":
+        partial |= any(
+            "state" in pair for pairs in data["pairs"].values() for pair in pairs.values()
+        )
+    return dict(data=data, metadata=universe_metadata(names, histories, partial))
 
 
 def universe_metadata(names: list[str], histories: dict[str, PriceSeries], partial: bool) -> Row:
@@ -342,11 +364,33 @@ def regime(rows: History, ref: list[PriceBar]) -> Row:
     )
 
 
-def matrix(rows: History) -> Row:
+def _incompatibility(a: Row, b: Row) -> str | None:
+    conflicts = {
+        "listing_mismatch",
+        "mixed_quote_unit",
+        "mixed_exchange",
+        "mixed_provider_symbol",
+        "mixed_exchange_timezone",
+    }
+    if any(conflicts.intersection(m["comparison_issues"]) for m in (a, b)):
+        return "incompatible_listing_or_unit"
+    if a["quote_unit"] and b["quote_unit"] and a["quote_unit"] != b["quote_unit"]:
+        return "incompatible_listing_or_unit"
+    if {a["split_adjusted"], b["split_adjusted"]} == {True, False}:
+        return "incompatible_split_basis"
+    return None
+
+
+def matrix(rows: History, histories: dict[str, PriceSeries] | None = None) -> Row:
     """Ratio momentum uses aligned closes, excluding the current ROC from its baseline."""
     from statistics import pstdev
 
-    def pair(a: list[PriceBar], b: list[PriceBar]) -> Row:
+    def pair(left: str, right: str) -> Row:
+        if histories and (
+            reason := _incompatibility(histories[left].metadata, histories[right].metadata)
+        ):
+            return dict(state=reason)
+        a, b = rows[left], rows[right]
         n = min(len(a), len(b), 273)
         ratios = [
             x.close / y.close for x, y in zip(a[-n:], b[-n:], strict=True) if x.date == y.date
@@ -368,5 +412,5 @@ def matrix(rows: History) -> Row:
 
     return dict(
         symbols=list(rows),
-        pairs={x: {y: pair(a, b) for y, b in rows.items() if x != y} for x, a in rows.items()},
+        pairs={x: {y: pair(x, y) for y in rows if x != y} for x in rows},
     )

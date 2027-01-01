@@ -100,7 +100,11 @@ _FRESHNESS: dict[str, str] = {
 }
 
 _EXAMPLES: dict[str, list[str]] = {
-    "price": ["ofclient price AAPL --range 1y", "ofclient price NVDA,AMD --max-workers 2"],
+    "price": [
+        "ofclient price AAPL --range 1y",
+        "ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc",
+        "ofclient price NVDA,AMD --max-workers 2",
+    ],
     "indicators": [
         "ofclient indicators AAPL --range 1y",
         "ofclient indicators NVDA,AMD --no-quote",
@@ -128,7 +132,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
     "regime": ["ofclient regime XLK XLF XLE --benchmark SPY"],
-    "matrix": ["ofclient matrix QQQ SMH XLF --benchmark SPY"],
+    "matrix": ["ofclient matrix QQQ SMH XLF --benchmark SPY", "ofclient matrix AAPL MSFT --strict"],
     "profile": ["ofclient profile AAPL --window 60 --bins 24 --value-area 70"],
     "frames": ["ofclient frames AAPL --as-of 2026-06-30"],
     "rotation": ["ofclient rotation XLK XLF XLE --benchmark SPY"],
@@ -971,6 +975,36 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["fields"].append("price_age_seconds")
         if name == "indicators":
             base["fields"].insert(0, "symbol")
+        if name == "price":
+            base["fields"].extend(
+                [
+                    "missing_before",
+                    "stale",
+                    "split_safe",
+                    "close_basis",
+                    "cross_check",
+                    "adjustment_mode",
+                    "volume_basis",
+                ]
+            )
+            base["nullable_fields"].extend(["missing_before", "stale", "cross_check"])
+            base["comparison_metadata"] = [
+                "provider_symbol",
+                "exchange",
+                "exchange_timezone",
+                "currency",
+                "quote_unit",
+                "quote_scale",
+                "missing_leading_sessions",
+                "missing_sessions",
+                "missing_trailing_sessions",
+                "expected_last_session",
+                "last_bar_final",
+                "comparison_issues",
+                "adjustment_mode",
+                "adj_close_basis",
+                "volume_basis",
+            ]
         if name in {"price", "indicators"}:
             base["batch"] = {
                 "syntax": "comma-separated symbols",
@@ -1088,7 +1122,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
         "regime": "as_of errors benchmark ftd breadth rotation universe",
-        "matrix": "as_of errors benchmark symbols pairs",
+        "matrix": "as_of errors benchmark symbols pairs price_basis sources strict",
         "profile": "symbol as_of method bars_used bins poc vah val total_volume "
         + "value_area_pct covered_pct",
         "frames": "symbol as_of frames trend_alignment aligned_patterns",

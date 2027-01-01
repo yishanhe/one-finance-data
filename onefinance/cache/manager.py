@@ -218,6 +218,16 @@ def uses_nyse_calendar(symbol: str) -> bool:
     return "." not in sym and "=" not in sym and not sym.endswith(("-USD", "-USDT"))
 
 
+def expected_sessions(symbol: str, start: date, end: date) -> list[date] | None:
+    """Completed XNYS sessions requested, or None outside supported coverage."""
+    if not uses_nyse_calendar(symbol) or not _calendar_covers(start, end):
+        return None
+    last = last_expected_session(end)
+    return [
+        d for i in range((last - start).days + 1) if _is_trading_day(d := start + timedelta(days=i))
+    ]
+
+
 def missing_sessions(bars: Sequence[PriceBar]) -> list[date] | None:
     """NYSE sessions absent between a daily series' first and last bar.
 
@@ -891,8 +901,12 @@ class CacheManager:
         return known
 
     @staticmethod
-    def price_scope(interval: str, splits: Mapping[date, float]) -> str:
-        """Scope exact keys and range indexes to the same known split history."""
+    def price_scope(
+        interval: str, splits: Mapping[date, float], provider: str | None = None
+    ) -> str:
+        """Keep exact, stale and overlapping histories on the same provider and split basis."""
+        if provider is not None:
+            interval = make_key(interval, provider=provider)
         if not splits:
             return interval
         # Announcements may be cached days before prices change basis.
@@ -902,7 +916,7 @@ class CacheManager:
 
     @staticmethod
     def _range_index_key(symbol: str, interval: str) -> str:
-        return f"price_index:v3:{symbol.upper()}:{interval}"
+        return f"price_index:v4:{symbol.upper()}:{interval}"
 
     def find_covering_price_range(
         self, symbol: str, interval: str, start: date, end: date

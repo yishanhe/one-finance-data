@@ -574,6 +574,23 @@ class YFinanceProvider(BaseProvider):
                 retry_safe=True,
             )
 
+        # Read the chart response after history(). Missing metadata is not
+        # evidence of a USD listing. Never infer units from the ticker text.
+        try:
+            chart = ticker.history_metadata
+        except Exception:
+            chart = {}
+
+        def label(key: str) -> str | None:
+            value = chart.get(key) if hasattr(chart, "get") else None
+            return value.strip() if isinstance(value, str) and value.strip() else None
+
+        listing = label("symbol")
+        exchange = label("exchangeName")
+        timezone = label("exchangeTimezoneName")
+        unit = label("currency")
+        basis = "split_dividend" if "Adj Close" in df.columns else "close_fallback"
+
         bars: list[PriceBar] = []
         skipped: list[str] = []
         for idx, row in df.iterrows():
@@ -594,6 +611,11 @@ class YFinanceProvider(BaseProvider):
                         timestamp=bar_ts,
                         split_ratio=_safe_float(row.get("Stock Splits")),
                         split_adjusted=True,
+                        provider_symbol=listing,
+                        exchange=exchange,
+                        exchange_timezone=timezone,
+                        quote_unit=unit,
+                        adj_close_basis=basis,
                         open=float(row["Open"]),
                         high=float(row["High"]),
                         low=float(row["Low"]),

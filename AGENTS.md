@@ -45,9 +45,9 @@ Python 3.12+ (3.14 in `.python-version`). CI runs `scripts/check.sh` on 3.12–3
   either benches a healthy provider or retries a hopeless call.
 - When one provider's empty answer must not hide another provider's data, wrap
   the fetch in `_require_rows` (client.py) so the router tries the next one.
-- The `price_history` cache key has no provider in it. A forced-provider fetch
-  that must not reuse another provider's bars needs its own key (see
-  `price_reference` in `get_reference_price_history`).
+- `CacheManager.price_scope` includes the forced price provider and known
+  splits. Use this same scope for exact keys, overlapping ranges and dry
+  runs. Independent cross-checks use `price_reference` keys.
 - Session settlement uses the 16:00 US/Eastern close for every symbol. The US/
   Eastern date, not the UTC date, is the trading date: UTC rolls over at 20:00 ET.
 - NYSE sessions come from `exchange_calendars` (XNYS). Upgrade it when the NYSE

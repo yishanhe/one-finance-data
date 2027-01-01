@@ -315,11 +315,13 @@ Each row has the bar fields plus:
 | `stale` | The bar was fetched before its session closed, or it is the last bar and later completed sessions are missing (`null` when unknown) |
 | `split_safe` | `false` for bars before an unverified split: they are on a different price basis |
 | `close_basis` | `adj_close` when `close` holds the adjusted close (`--adjusted` / `adjusted=True`), else `close` |
-| `cross_check` | With `--cross-check` / `cross_check=True`: `match`, `mismatch` (close differs from a second provider by more than 0.1%), `missing` (no bar at the reference), or `null` (not compared: outside the reference's range or not yet settled) |
+| `adjustment_mode` | `none`, `close_only` or `ohlc` |
+| `volume_basis` | `provider_reported` |
+| `cross_check` | With `--cross-check` / `cross_check=True`: `match`, `mismatch` (close differs from a second provider by more than 0.1%), `incompatible` (listing, units, split basis or invalid price), `missing` (no bar at the reference), or `null` (not compared: outside the reference's range or not yet settled) |
 
 **Cross-check.** `cross_check=True` (CLI `--cross-check`, MCP `cross_check`) fetches the
 same window from the next configured price provider that did not serve the bars (Nasdaq
-when no key is set) and compares each settled close. `metadata.cross_check` has `status`
+when no key is set) and compares original settled closes before display adjustments. Known conflicts are skipped and recorded under `incompatible`. `metadata.cross_check` has `status`
 (`agree` / `disagree` / `unavailable`), `reference_source`, `compared`, `mismatches`
 (date, both closes, difference in %), `missing_in_reference`, `unchecked` and
 `reference_failures`. The reference is cached under its own key, so a repeat costs no
@@ -331,6 +333,41 @@ gives one row per symbol and date. In CSV mode, stdout has only the rows. Each f
 symbol goes to stderr as one JSON line. Series facts (`missing_sessions`,
 `missing_trailing_sessions`, `unsettled_bars`, the split events) are in the JSON
 `metadata`, in `series.metadata`, and in the MCP `get_price_history` metadata.
+
+### Comparing daily prices
+
+```bash
+ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc
+ofclient price VOD.L --range 1m
+```
+
+`--adjusted` replaces only close. `--adjusted-ohlc` multiplies open,
+high and low by each bar's positive `adj_close / close` factor and uses
+`adj_close` as close. The second flag takes precedence. Python
+`get_price_series` and MCP `get_price_history` accept `adjusted_ohlc=True`.
+Python `series.bars` keeps original prices. The transformation applies to
+`series.records()` and DataFrame exports. `volume_basis=provider_reported`
+means no volume rescaling here. The feed's own volume split treatment
+may be unknown. Check `adj_close_basis` for Yahoo's split and dividend
+adjustment, a fallback to close, an inferred gap factor or null when
+unverified. A provider can use identical close and adjusted close fields.
+
+`--strict` or `strict=True` pins yfinance by default. Each requested
+series must have one source, matching ticker, exchange and Eastern timezone
+evidence, USD quotes at unit scale, a split-adjusted price basis and every
+completed NYSE session in order. Adjusted output additionally requires a
+verified adjusted close. Other providers can lack the listing or adjustment
+evidence for strict mode. Explicit providers use isolated exact, range and
+last-known-good caches. Automatic routing may fill gaps across feeds.
+
+Inspect `comparison_issues`, `missing_leading_sessions`, `missing_sessions`,
+`missing_trailing_sessions` and `last_bar_final`. A bar fetched after the
+16:00 Eastern cutoff can be final even when later sessions are absent.
+The flag stays null outside the supported session calendar. A leading
+gap can predate the listing. Yahoo's chart metadata preserves the original
+`quote_unit`. Multiply a price by `quote_scale` for units of `currency`.
+For example, `GBp` is 0.01 GBP. Prices remain in the original quotation
+unit. No FX conversion is performed.
 
 ### Per-call overrides
 
@@ -2750,6 +2787,18 @@ reports percentage changes in this ratio across 1/5/20/60/126/252 sessions.
 z20 standardizes the latest 20-session change against the preceding 252
 changes using population deviation. Short history or zero deviation gives
 null. Nonmatching dates return unaligned. Output grows quadratically.
+
+Use `ofclient matrix AAPL MSFT --strict` or
+`get_matrix(["AAPL", "MSFT"], strict=True)` to require one provider,
+verified USD listings, split-adjusted closes and identical completed NYSE
+sessions across every leg, including the benchmark. The check covers the
+full 460-calendar-day input window. A new listing can have enough history
+for a short ROC while failing the full-window check. Inspect ordinary
+`matrix` output for shorter comparisons. Known listing, quotation or split
+conflicts suppress the affected pair. Check `data.sources`, `price_basis`
+and `metadata.by_symbol[SYMBOL].comparison_issues` for unverified inputs.
+The check uses chart metadata and the US session convention. It cannot
+prove historical ticker ownership or guarantee exchange settlement.
 
 ## Estimated volume profile
 

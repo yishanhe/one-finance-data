@@ -11,10 +11,10 @@ from onefinance.cache.manager import CacheManager, price_bar_is_settled
 from onefinance.cli.format import make_batch_error, make_dry_run_envelope, make_envelope
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
-from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.core.router import respect_cooldowns
-from onefinance.core.series import build_price_series
+from onefinance.core.series import build_price_series, require_comparable
 
 
 def history_response(
@@ -30,17 +30,23 @@ def history_response(
     max_workers: int,
     dry_run: bool,
     adjusted: bool = False,
+    adjusted_ohlc: bool = False,
+    strict: bool = False,
     cross_check: bool = False,
     with_quote: bool = True,
 ) -> dict[str, Any]:
     """Run each distinct ticker once, preserving first-seen order and partial results."""
     batch = "," in symbol
     symbols = list(dict.fromkeys(part.strip().upper() for part in symbol.split(",")))
+    if strict and provider is None:
+        provider = "yfinance"
     if dry_run:
         plans = []
         for sym in symbols:
             normalize_symbol(sym)
-            scope = CacheManager.price_scope("1d", client.cache.price_splits(sym, persist=False))
+            scope = CacheManager.price_scope(
+                "1d", client.cache.price_splits(sym, persist=False), provider
+            )
             key = make_key("price_history", symbol=sym, start=start, end=end, interval=scope)
             bars = None if no_cache else client.cache.get(key)
             if bars is None and not no_cache:
@@ -87,8 +93,16 @@ def history_response(
                 else None
             )
             series = build_price_series(
-                sym, bars, start, end, adjusted=adjusted, reference=reference
+                sym,
+                bars,
+                start,
+                end,
+                adjusted=adjusted,
+                adjusted_ohlc=adjusted_ohlc,
+                reference=reference,
             )
+            if strict:
+                require_comparable(series, provider or "yfinance")
             if batch and not series.bars:
                 raise FinanceError("DATA_NOT_FOUND", f"No price bars for {sym} in this window")
             rows = series.records()
@@ -144,4 +158,7 @@ def history_response(
     if failed == len(ordered):
         errors = {row["symbol"]: row["error"] for row in ordered}
         return make_batch_error(command, errors, summary)
+    if strict and failed:
+        rejected = [row["symbol"] for row in ordered if row["status"] == "error"]
+        raise InsufficientDataError("Strict comparison failed for " + ", ".join(rejected))
     return make_envelope(command, ordered, summary)

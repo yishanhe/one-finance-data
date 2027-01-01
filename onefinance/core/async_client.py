@@ -164,6 +164,8 @@ class AsyncOneFinanceClient:
         end: date | str | None = None,
         *,
         adjusted: bool = False,
+        adjusted_ohlc: bool = False,
+        strict: bool = False,
         cross_check: bool = False,
         no_cache: bool = False,
         provider: str | None = None,
@@ -175,6 +177,8 @@ class AsyncOneFinanceClient:
             start,
             end,
             adjusted=adjusted,
+            adjusted_ohlc=adjusted_ohlc,
+            strict=strict,
             cross_check=cross_check,
             no_cache=no_cache,
             provider=provider,
@@ -1439,8 +1443,10 @@ class AsyncOneFinanceClient:
         as_of: str | None = None,
         provider: str | None = None,
         no_cache: bool = False,
+        strict: bool = False,
     ) -> dict[str, Any]:
-        """Compare pairwise close ratios and momentum. Include the benchmark once."""
+        """Compare pairwise close ratios and momentum. Include the benchmark once.
+        strict requires a shared USD split-adjusted feed for the whole window."""
         return await asyncio.to_thread(
             self._client.get_matrix,
             symbols,
@@ -1450,6 +1456,7 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             provider=provider,
             no_cache=no_cache,
+            strict=strict,
         )
 
     async def get_profile(

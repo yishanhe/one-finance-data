@@ -436,6 +436,14 @@ def price(
         ),
     ),
     adjusted: bool = typer.Option(False, "--adjusted", help="Replace close with adj_close"),
+    adjusted_ohlc: bool = typer.Option(
+        False, "--adjusted-ohlc", help="Scale OHLC by adj_close/close. Keep provider volume."
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Require complete comparable USD histories from one source (default yfinance).",
+    ),
     cross_check: bool = typer.Option(
         False,
         "--cross-check",
@@ -466,6 +474,7 @@ def price(
       ofclient price AAPL --start 2024-01-01 --end 2024-12-31
       ofclient price AAPL --range 1y --adjusted   # close = dividend-adjusted close
       ofclient price AAPL,MSFT --range 5y --adjusted --format csv
+      ofclient price AAPL,MSFT --range 1m --adjusted-ohlc --strict
       ofclient price AAPL --range 1y --cross-check   # yfinance closes vs Nasdaq
 
     QUALITY COLUMNS (every row, also in CSV)
@@ -473,9 +482,10 @@ def price(
       stale           fetched before the session closed, or last bar with later
                       completed sessions missing (null when unknown)
       split_safe      false before an unverified split (different price basis)
-      close_basis     adj_close when --adjusted, else close
-      cross_check     with --cross-check: match | mismatch | missing (no bar at the
-                      reference), null when not compared
+      close_basis     adj_close with either adjustment flag, else close
+      adjustment_mode none, close_only, or ohlc
+      volume_basis    provider_reported (unscaled)
+      cross_check     match, mismatch, incompatible, missing or null when unchecked
     A multi-symbol CSV has one row per symbol and date; failed symbols go to
     stderr as JSON lines. Series facts are in the JSON metadata.
     """
@@ -499,6 +509,8 @@ def price(
             max_workers=max_workers,
             dry_run=effective_dry_run,
             adjusted=adjusted,
+            adjusted_ohlc=adjusted_ohlc,
+            strict=strict,
             cross_check=cross_check,
         )
         if range_ in _SESSION_RANGES and response["status"] == "success":
@@ -3086,6 +3098,11 @@ def matrix(
     benchmark: str = typer.Option("SPY", help="Relative performance benchmark."),
     as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Require all legs on one complete USD split-adjusted feed (default yfinance).",
+    ),
     no_cache: bool = no_cache_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
     fields: str | None = fields_option(),
@@ -3096,7 +3113,7 @@ def matrix(
 
     The benchmark is included once. Each pair divides the row close by the column close.
 
-    Example: ofclient matrix QQQ SMH XLF --benchmark SPY
+    Example: ofclient matrix QQQ SMH XLF --benchmark SPY --strict
     """
     from onefinance.indicators.universe import read_symbols
 
@@ -3109,6 +3126,7 @@ def matrix(
         as_of=as_of,
         provider=provider,
         no_cache=no_cache,
+        strict=strict,
     )
     _emit(
         make_envelope("matrix", result["data"], result["metadata"]),

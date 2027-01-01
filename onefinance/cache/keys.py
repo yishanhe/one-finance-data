@@ -1,7 +1,7 @@
 """Cache key generation and parameter hashing.
 
-Keys are provider-agnostic: the same ``(symbol, date range)`` from
-FMP and yfinance share one cache key.  The ``source`` field on the
+Automatic routing shares keys. Forced price histories include the provider
+in their range scope. The ``source`` field on the
 returned model tells the caller which provider answered.
 
 Key format::
@@ -40,9 +40,9 @@ def make_key(data_type: str, **params: Any) -> str:
         A deterministic cache key like ``"price_history:a3f9c2e8b1d4f6a0"``.
     """
     normalised = {k: _normalise_value(v) for k, v in params.items() if v is not None}
-    if data_type == "price_history":
-        # Split coverage travels with each bar. Match the range index version.
-        normalised["cache_version"] = 3
+    if data_type in {"price_history", "price_reference"}:
+        # Listing and adjustment evidence travels with each bar.
+        normalised["cache_version"] = 4
     elif data_type == "ratios":
         # Old automatic keys could contain a forced provider response.
         normalised["cache_version"] = 6

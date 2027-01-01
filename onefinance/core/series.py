@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from onefinance._clock import get_clock
 from onefinance.cache.manager import (
+    expected_sessions,
     last_expected_session,
     price_bar_is_settled,
     trailing_missing_sessions,
@@ -59,8 +61,10 @@ class PriceSeries(BaseModel):
     - ``split_safe``: False for bars before an unverified split (``unsafe_split_index``);
       they are on a different price basis than the last bar.
     - ``close_basis``: ``adj_close`` when ``close`` holds the adjusted close.
+    - ``adjustment_mode``: none, close_only, or ohlc. Volume is never scaled.
     - ``cross_check``: ``match`` / ``mismatch`` against a second provider's close,
-      ``missing`` when the reference has no bar for that date, None when not checked
+      ``incompatible`` on conflicting basis, ``missing`` when the reference has no bar.
+      None when not checked
       (not requested, no reference, outside its range, or a bar not yet settled).
     """
 
@@ -70,6 +74,7 @@ class PriceSeries(BaseModel):
     start: date
     end: date
     adjusted: bool = False
+    adjusted_ohlc: bool = False
     bars: list[PriceBar]
     metadata: dict[str, Any]
 
@@ -84,6 +89,10 @@ class PriceSeries(BaseModel):
         rows = []
         for i, bar in enumerate(self.bars):
             row = bar.model_dump(mode=mode)
+            if self.adjusted_ohlc:
+                factor = bar.adj_close / bar.close
+                for name in ("open", "high", "low"):
+                    row[name] *= factor
             if self.adjusted:
                 row["close"] = row["adj_close"]
             missing_before: int | None = None
@@ -100,10 +109,104 @@ class PriceSeries(BaseModel):
                 stale=stale,
                 split_safe=unsafe is None or i >= unsafe,
                 close_basis=meta["close_field"],
+                adjustment_mode=meta["adjustment_mode"],
+                volume_basis=meta["volume_basis"],
                 cross_check=_row_check(check, bar),
             )
             rows.append(row)
         return rows
+
+
+def quotation(unit: str | None) -> tuple[str | None, float | None]:
+    """Currency units per quoted unit. Preserve case on subunit feeds."""
+    if unit in ("GBp", "GBX"):
+        return "GBP", 0.01
+    if unit and len(unit) == 3 and unit.isascii() and unit.isalpha() and unit.isupper():
+        return unit, 1.0
+    return None, None
+
+
+def _listing_matches(bar: PriceBar) -> bool | None:
+    if not bar.provider_symbol:
+        return None
+    if bar.source == "yfinance":
+        from onefinance.providers.yfinance_provider import _yf_symbol
+
+        return bar.provider_symbol == _yf_symbol(bar.symbol)
+    return bar.provider_symbol == bar.symbol
+
+
+def _comparison_metadata(
+    symbol: str, bars: list[PriceBar], start: date, end: date, meta: dict[str, Any]
+) -> dict[str, Any]:
+    sessions = expected_sessions(symbol, start, end)
+    days = [bar.date for bar in bars]
+    flags = []
+    if meta["source"] == "mixed":
+        flags.append("mixed_sources")
+    if not bars:
+        flags.append("missing_bars")
+    if days != sorted(set(days)):
+        flags.append("duplicate_or_unordered_sessions")
+    if sessions is None:
+        flags.append("unknown_calendar")
+    elif sessions != days:
+        flags.append("incomplete_or_unexpected_sessions")
+    if meta["unsettled_bars"]:
+        flags.append("unsettled_bars")
+    if meta["split_adjusted"] is not True:
+        flags.append("unverified_split_basis")
+    if any(b.symbol != symbol or _listing_matches(b) is False for b in bars):
+        flags.append("listing_mismatch")
+
+    def common(key: str) -> str | None:
+        values = {getattr(b, key) for b in bars}
+        if len(values - {None}) > 1:
+            flags.append("mixed_" + key)
+        elif len(values) > 1:
+            flags.append("incomplete_" + key)
+        return next(iter(values)) if len(values) == 1 else None
+
+    ticker = common("provider_symbol")
+    exchange = common("exchange")
+    zone = common("exchange_timezone")
+    unit = common("quote_unit")
+    basis = common("adj_close_basis")
+    currency, scale = quotation(unit)
+    if not ticker or not exchange or zone != "America/New_York":
+        flags.append("unverified_us_listing")
+    if currency != "USD" or scale != 1:
+        flags.append("unverified_usd_units")
+    if meta["adjusted"] and any(b.adj_close <= 0 for b in bars):
+        flags.append("invalid_adjusted_close")
+    if meta["adjusted"] and basis != "split_dividend":
+        flags.append("unverified_adjusted_close")
+    return dict(
+        provider_symbol=ticker,
+        exchange=exchange,
+        exchange_timezone=zone,
+        quote_unit=unit,
+        currency=currency,
+        quote_scale=scale,
+        adj_close_basis=basis,
+        volume_basis="provider_reported",
+        last_bar_final=price_bar_is_settled(bars[-1]) if bars and sessions is not None else None,
+        expected_last_session=sessions[-1].isoformat() if sessions else None,
+        missing_leading_sessions=[d.isoformat() for d in sessions if not days or d < days[0]]
+        if sessions is not None
+        else None,
+        comparison_issues=flags,
+    )
+
+
+def require_comparable(series: PriceSeries, provider: str) -> None:
+    """Enforce a complete, settled USD series from the requested source."""
+    issues = list(series.metadata["comparison_issues"])
+    if series.metadata["source"] != provider:
+        issues.append("provider_mismatch")
+    if issues:
+        raise InsufficientDataError(f"{series.symbol} cannot be compared: {', '.join(issues)}")
+    _validate_daily_series(series, series.bars[-1].date)
 
 
 def build_price_series(
@@ -113,10 +216,24 @@ def build_price_series(
     end: date,
     *,
     adjusted: bool = False,
+    adjusted_ohlc: bool = False,
     reference: PriceReference | None = None,
 ) -> PriceSeries:
     """Annotate daily *bars* requested for ``[start, end]``."""
+    if adjusted_ohlc:
+        if any(
+            b.close <= 0
+            or b.adj_close <= 0
+            or not isfinite(b.adj_close / b.close)
+            or any(not isfinite(v * (b.adj_close / b.close)) for v in (b.open, b.high, b.low))
+            for b in bars
+        ):
+            raise InsufficientDataError(
+                "Adjusted OHLC requires a finite positive adjustment factor."
+            )
+        adjusted = True
     metadata = price_metadata(bars, adjusted=adjusted)
+    metadata["adjustment_mode"] = "ohlc" if adjusted_ohlc else "close_only" if adjusted else "none"
     trailing = trailing_missing_sessions(bars, end)
     unsettled = [b.date.isoformat() for b in bars if not price_bar_is_settled(b)]
     metadata.update(
@@ -127,13 +244,45 @@ def build_price_series(
         stale=True if unsettled or trailing else None if trailing is None else False,
         cross_check=cross_check_closes(bars, reference) if reference is not None else None,
     )
-    if trailing:
-        # A completed session the window asks for has no bar: the series is
-        # truncated, not complete. Holidays and an open session never count.
+    metadata.update(_comparison_metadata(symbol, bars, start, end, metadata))
+    if (
+        trailing
+        or "listing_mismatch" in metadata["comparison_issues"]
+        or metadata["missing_leading_sessions"]
+    ):
+        # A requested session may predate a listing. Keep that gap separate
+        # from interior gaps and stale bars.
         metadata["data_quality"] = "partial"
     return PriceSeries(
-        symbol=symbol, start=start, end=end, adjusted=adjusted, bars=bars, metadata=metadata
+        symbol=symbol,
+        start=start,
+        end=end,
+        adjusted=adjusted,
+        adjusted_ohlc=adjusted_ohlc,
+        bars=bars,
+        metadata=metadata,
     )
+
+
+def price_conflict(bar: PriceBar, other: PriceBar) -> str | None:
+    """Reject known incompatible listings before joining two feeds."""
+    if (
+        bar.symbol != other.symbol
+        or _listing_matches(bar) is False
+        or _listing_matches(other) is False
+    ):
+        return "listing_mismatch"
+    if bar.quote_unit and other.quote_unit and bar.quote_unit != other.quote_unit:
+        return "quotation_mismatch"
+    if (
+        bar.split_adjusted is not None
+        and other.split_adjusted is not None
+        and bar.split_adjusted != other.split_adjusted
+    ):
+        return "split_basis_mismatch"
+    if min(bar.close, other.close) <= 0:
+        return "invalid_close"
+    return None
 
 
 def cross_check_closes(
@@ -150,6 +299,7 @@ def cross_check_closes(
     first, last = (min(ref), max(ref)) if ref else (None, None)
     matched = 0
     mismatches: list[dict[str, Any]] = []
+    incompatible: dict[str, str] = {}
     missing: list[str] = []
     unchecked = 0
     for bar in bars:
@@ -163,7 +313,11 @@ def cross_check_closes(
         if other is None:
             missing.append(bar.date.isoformat())
             continue
-        diff = abs(bar.close - other.close) / other.close if other.close else float("inf")
+        if reason := price_conflict(bar, other):
+            incompatible[bar.date.isoformat()] = reason
+            unchecked += 1
+            continue
+        diff = abs(bar.close - other.close) / other.close
         if diff > tolerance:
             mismatches.append(
                 {
@@ -188,6 +342,7 @@ def cross_check_closes(
         "mismatches": mismatches,
         "missing_in_reference": missing,
         "unchecked": unchecked,
+        "incompatible": incompatible,
         "reference_failures": reference.failures,
     }
 
@@ -198,6 +353,8 @@ def _row_check(result: dict[str, Any] | None, bar: PriceBar) -> str | None:
     day = bar.date.isoformat()
     if not result["reference_range"]["start"] <= day <= result["reference_range"]["end"]:
         return None
+    if day in result["incompatible"]:
+        return "incompatible"
     if day in result["missing_in_reference"]:
         return "missing"
     if any(m["date"] == day for m in result["mismatches"]):

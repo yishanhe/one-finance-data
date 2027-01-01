@@ -695,6 +695,41 @@ including distribution_pressure. breadth and rotation use the same cutoff
 and member pool. Check errors and metadata.partial before comparing dates.
 No combined trading score is assigned.
 
+## Comparing daily prices
+
+```bash
+ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc
+ofclient price VOD.L --range 1m
+```
+
+`--adjusted` replaces only close. `--adjusted-ohlc` multiplies open,
+high and low by each bar's positive `adj_close / close` factor and uses
+`adj_close` as close. The second flag takes precedence. Python
+`get_price_series` and MCP `get_price_history` accept `adjusted_ohlc=True`.
+Python `series.bars` keeps original prices. The transformation applies to
+`series.records()` and DataFrame exports. `volume_basis=provider_reported`
+means no volume rescaling here. The feed's own volume split treatment
+may be unknown. Check `adj_close_basis` for Yahoo's split and dividend
+adjustment, a fallback to close, an inferred gap factor or null when
+unverified. A provider can use identical close and adjusted close fields.
+
+`--strict` or `strict=True` pins yfinance by default. Each requested
+series must have one source, matching ticker, exchange and Eastern timezone
+evidence, USD quotes at unit scale, a split-adjusted price basis and every
+completed NYSE session in order. Adjusted output additionally requires a
+verified adjusted close. Other providers can lack the listing or adjustment
+evidence for strict mode. Explicit providers use isolated exact, range and
+last-known-good caches. Automatic routing may fill gaps across feeds.
+
+Inspect `comparison_issues`, `missing_leading_sessions`, `missing_sessions`,
+`missing_trailing_sessions` and `last_bar_final`. A bar fetched after the
+16:00 Eastern cutoff can be final even when later sessions are absent.
+The flag stays null outside the supported session calendar. A leading
+gap can predate the listing. Yahoo's chart metadata preserves the original
+`quote_unit`. Multiply a price by `quote_scale` for units of `currency`.
+For example, `GBp` is 0.01 GBP. Prices remain in the original quotation
+unit. No FX conversion is performed.
+
 ## Pairwise strength matrix
 
 ```bash
@@ -707,6 +742,18 @@ reports percentage changes in this ratio across 1/5/20/60/126/252 sessions.
 z20 standardizes the latest 20-session change against the preceding 252
 changes using population deviation. Short history or zero deviation gives
 null. Nonmatching dates return unaligned. Output grows quadratically.
+
+Use `ofclient matrix AAPL MSFT --strict` or
+`get_matrix(["AAPL", "MSFT"], strict=True)` to require one provider,
+verified USD listings, split-adjusted closes and identical completed NYSE
+sessions across every leg, including the benchmark. The check covers the
+full 460-calendar-day input window. A new listing can have enough history
+for a short ROC while failing the full-window check. Inspect ordinary
+`matrix` output for shorter comparisons. Known listing, quotation or split
+conflicts suppress the affected pair. Check `data.sources`, `price_basis`
+and `metadata.by_symbol[SYMBOL].comparison_issues` for unverified inputs.
+The check uses chart metadata and the US session convention. It cannot
+prove historical ticker ownership or guarantee exchange settlement.
 
 ## Estimated volume profile
 

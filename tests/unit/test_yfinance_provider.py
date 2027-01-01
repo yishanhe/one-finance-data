@@ -126,6 +126,12 @@ class TestGetPriceHistory:
 
         mock_ticker = MagicMock()
         mock_ticker.history.return_value = df
+        mock_ticker.history_metadata = {
+            "symbol": "285A.T",
+            "exchangeName": "JPX",
+            "currency": "JPY",
+            "exchangeTimezoneName": "Asia/Tokyo",
+        }
 
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
             bars = provider.get_price_history("285A.T", date(2024, 1, 2), date(2024, 1, 3))
@@ -134,6 +140,9 @@ class TestGetPriceHistory:
         assert mock_ticker.history.call_args.kwargs["auto_adjust"] is False
         assert bars[0].close == 1210.0
         assert bars[0].adj_close == 1080.0
+        assert bars[0].adj_close_basis == "split_dividend"
+        assert bars[0].provider_symbol == "285A.T" and bars[0].quote_unit == "JPY"
+        assert bars[0].exchange == "JPX" and bars[0].exchange_timezone == "Asia/Tokyo"
 
     def test_empty_dataframe_during_sessions_is_unavailable(
         self, provider: YFinanceProvider
@@ -191,6 +200,7 @@ class TestGetPriceHistory:
             bars = provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 3))
 
         assert len(bars) == 1
+        assert bars[0].adj_close_basis == "close_fallback"
         assert bars[0].adj_close == 185.64  # fell back to Close
 
     def test_symbol_uppercased(self, provider: YFinanceProvider) -> None:

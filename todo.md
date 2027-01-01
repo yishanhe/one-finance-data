@@ -242,7 +242,7 @@ existing ofclient commands and sharing inputs across analyses.
   inputs only for comparisons. Reuse the research inputs already fetched by
   comps. Keep raw evidence accessible and existing tool names compatible.
   Measure schema bytes, calls, duplicate reads and answer correctness.
-- [ ] R116 **Comparable price histories** (Adapter)
+- [x] R116 **Comparable price histories** (Adapter)
   Extend price comparisons to check listing, currency, quotation scale and
   session dates. Report missing sessions and whether the last bar is final.
   Distinguish close-only adjustment from consistent OHLC adjustment and label
@@ -403,6 +403,13 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R131 **Additional comparable price feeds** (Adapter)
+  Extend R116 beyond Yahoo where chart responses identify the listing,
+  exchange, time zone and quotation unit. Verify adjusted close and volume
+  treatment around known splits and dividends per source. Preserve unknown
+  volume split basis when only the provider's original count is available.
+  Test cross-listed securities, subunits and symbol changes without inferring
+  historical listing identity from the current company profile.
 - [ ] R121 **Intraday price windows** (Adapter)
   Verify existing interval support end to end and expose 15m and 1h bars in
   `price` with UTC start, local session date, revision, coverage and truncation

@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
+    from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
@@ -273,6 +274,7 @@ class AsyncOneFinanceClient:
         symbol: str,
         *,
         limit: int = 3,
+        period: str = "annual",
         disclosures: list[dict[str, Any]] | None = None,
         no_cache: bool = False,
     ) -> AdjustmentBridge:
@@ -280,6 +282,7 @@ class AsyncOneFinanceClient:
             self._client.get_adjustments,
             symbol,
             limit=limit,
+            period=period,
             disclosures=disclosures,
             no_cache=no_cache,
         )
@@ -486,6 +489,25 @@ class AsyncOneFinanceClient:
             exhibit=exhibit,
             offset=offset,
             max_chars=max_chars,
+            no_cache=no_cache,
+        )
+
+    async def get_reconciliations(
+        self,
+        symbol: str,
+        *,
+        accession: str | None = None,
+        exhibit: str = "EX-99.1",
+        period: str = "quarterly",
+        no_cache: bool = False,
+    ) -> IssuerBridge:
+        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        return await asyncio.to_thread(
+            self._client.get_reconciliations,
+            symbol,
+            accession=accession,
+            exhibit=exhibit,
+            period=period,
             no_cache=no_cache,
         )
 

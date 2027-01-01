@@ -191,7 +191,7 @@ within a priority. Check each item in its implementation commit.
   Index material items and attachments, especially earnings releases. Return
   item, URL, acceptance time and paginated evidence. Full primary documents
   already exist.
-- [ ] R106 **Extract issuer reconciliations from release exhibits** (Adapter)
+- [x] R106 **Extract issuer reconciliations from release exhibits** (Adapter)
   Populate R021 disclosure inputs from R047 exhibits with table coordinates.
   Keep ambiguous definitions and units unverified.
 - [ ] R109 **Locate guidance in release exhibits** (Adapter)

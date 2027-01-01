@@ -78,6 +78,7 @@ _FRESHNESS: dict[str, str] = {
     "model-diff": "A",
     "guidance": "A",
     "exhibits": "A",
+    "reconciliations": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -235,6 +236,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "model-diff": ["ofclient model-diff ABC --baseline before.json --current after.json"],
     "guidance": ["ofclient guidance ABC --input guidance.json"],
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
+    "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -843,6 +845,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
+    from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.review import EarningsReview, Reading, Variance
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
@@ -911,6 +914,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "model-diff": ModelDiff,
         "guidance": GuidanceHistory,
         "exhibits": ExhibitPage,
+        "reconciliations": IssuerBridge,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,

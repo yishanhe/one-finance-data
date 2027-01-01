@@ -76,10 +76,13 @@ def build_adjustments(
     limit: int,
     no_cache: bool,
     disclosures: list[dict[str, Any]] | None,
+    period: str = "annual",
 ) -> AdjustmentBridge:
     symbol = normalize_symbol(symbol)
+    if period not in ("annual", "quarterly"):
+        raise InvalidArgumentError("Choose annual or quarterly.")
     if not 1 <= limit <= 20:
-        raise InvalidArgumentError("Choose 1–20 annual periods.")
+        raise InvalidArgumentError("Choose 1–20 periods.")
     try:
         supplied = TypeAdapter(list[Disclosure]).validate_python(disclosures or [])
     except ValidationError as exc:
@@ -95,12 +98,12 @@ def build_adjustments(
     income = [
         r
         for r in client.get_financials(
-            symbol, "income", "annual", provider="yfinance", no_cache=no_cache
+            symbol, "income", period, provider="yfinance", no_cache=no_cache
         )
-        if isinstance(r, IncomeStatement) and r.period_kind == "annual"
+        if isinstance(r, IncomeStatement) and r.period_kind == period
     ][:limit]
     if not income:
-        raise InsufficientDataError("No annual income statements.")
+        raise InsufficientDataError("No matching income statements.")
     if any(d.fiscal_date not in {r.fiscal_date for r in income} for d in supplied):
         raise InvalidArgumentError("Disclosure must match an included fiscal end exactly.")
     errors = {}
@@ -108,9 +111,9 @@ def build_adjustments(
         cash = {
             r.fiscal_date: r
             for r in client.get_financials(
-                symbol, "cashflow", "annual", provider="yfinance", no_cache=no_cache
+                symbol, "cashflow", period, provider="yfinance", no_cache=no_cache
             )
-            if isinstance(r, CashFlow) and r.period_kind == "annual"
+            if isinstance(r, CashFlow) and r.period_kind == period
         }
     except FinanceError as exc:
         cash = {}

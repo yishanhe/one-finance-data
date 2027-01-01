@@ -1631,6 +1631,24 @@ Pass `next_offset` to `--offset` with the same selectors until null.
 Pages default to 4,000 characters, maximum 50,000. Python, async and MCP
 use `get_exhibits("NVDA", item="2.02", exhibit="EX-99.1")`.
 
+**Release reconciliations.** `ofclient reconciliations CRM --period quarterly`
+or `get_reconciliations("CRM")` reads EX-99.1 of the latest Item 2.02
+filing. Pin the accession and exhibit when comparing releases. The
+extractor accepts explicit, vertical GAAP-to-adjusted diluted EPS, EBIT
+and EBITDA bridges with dated columns, dollar units and signed lines that
+sum to the endpoint. Coordinates are zero-based table, row and logical
+column positions. Review `unverified` for ambiguous layouts and missing
+evidence. Unsupported layouts can yield no disclosure.
+
+```bash
+ofclient reconciliations CRM > crm.json
+ofclient adjustments CRM --period quarterly --limit 5 --disclosures crm.json
+```
+
+`get_adjustments` accepts the extracted `disclosures` array. It defaults
+to annual statements. Match the period, currency and exact fiscal ends,
+including prior-year comparatives. Yahoo coverage can limit verification.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

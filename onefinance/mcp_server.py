@@ -322,16 +322,17 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_adjustments(
         symbol: str,
         limit: int = 3,
+        period: str = "annual",
         disclosures: list[dict[str, Any]] | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+        """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
         Supply signed adjustments in whole currency units or per diluted share.
         Inspect exclusions, citations and residuals. Vendor normalization is separate."""
         return _call(
             "adjustments",
             lambda: c().get_adjustments(
-                symbol, limit=limit, disclosures=disclosures, no_cache=no_cache
+                symbol, limit=limit, period=period, disclosures=disclosures, no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -551,6 +552,23 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 offset=offset,
                 max_chars=max_chars,
                 no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_reconciliations(
+        symbol: str,
+        accession: str | None = None,
+        exhibit: str = "EX-99.1",
+        period: str = "quarterly",
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        return _call(
+            "reconciliations",
+            lambda: c().get_reconciliations(
+                symbol, accession=accession, exhibit=exhibit, period=period, no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )

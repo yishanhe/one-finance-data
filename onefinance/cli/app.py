@@ -751,7 +751,8 @@ def identity(
 @app.command()
 def adjustments(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
-    limit: int = typer.Option(3, min=1, max=20, help="Latest regular fiscal years."),
+    limit: int = typer.Option(3, min=1, max=20, help="Number of recent fiscal periods."),
+    period: str = typer.Option("annual", "--period", help="Annual or quarterly."),
     disclosure_file: str | None = typer.Option(
         None, "--disclosures", help="JSON file with signed, cited issuer reconciliations."
     ),
@@ -762,7 +763,7 @@ def adjustments(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+    """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
     Supply signed adjustments in whole currency units or per diluted share.
     Inspect exclusions, citations and residuals. Vendor normalization is separate.
 
@@ -778,12 +779,17 @@ def adjustments(
                 disclosures = json.loads(Path(disclosure_file).read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise InvalidArgumentError("Cannot read disclosure JSON.") from exc
+            if isinstance(disclosures, dict):
+                payload = disclosures.get("data", disclosures)
+                if not isinstance(payload, dict) or payload.get("period") != period:
+                    raise InvalidArgumentError("Match --period to reconciliations.")
+                disclosures = payload.get("disclosures")
             if not isinstance(disclosures, list):
                 raise InvalidArgumentError("Supply a JSON array of disclosures.")
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_adjustments(
-                symbol, limit=limit, disclosures=disclosures, no_cache=no_cache
+                symbol, limit=limit, period=period, disclosures=disclosures, no_cache=no_cache
             )
         _emit(
             make_envelope(
@@ -1413,6 +1419,47 @@ def exhibits(
         )
     except FinanceError as exc:
         _error_exit("exhibits", exc)
+
+
+@app.command()
+def reconciliations(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    accession: str | None = typer.Option(
+        None, "--accession", help="EDGAR accession, with or without dashes."
+    ),
+    exhibit: str = typer.Option(
+        "EX-99.1", "--exhibit", help="Release exhibit type in an Item 2.02 filing."
+    ),
+    period: str = typer.Option("quarterly", "--period", help="Select quarterly or annual columns."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables.
+
+    EXAMPLES
+      ofclient reconciliations CRM --period quarterly
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_reconciliations(
+                symbol, accession=accession, exhibit=exhibit, period=period, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "reconciliations",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("reconciliations", exc)
 
 
 @app.command()

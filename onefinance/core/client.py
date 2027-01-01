@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
+    from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
@@ -793,13 +794,14 @@ class OneFinanceClient:
         symbol: str,
         *,
         limit: int = 3,
+        period: str = "annual",
         disclosures: list[dict[str, Any]] | None = None,
         no_cache: bool = False,
     ) -> AdjustmentBridge:
-        """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures."""
+        """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures."""
         from onefinance.core.adjustments import build_adjustments
 
-        return build_adjustments(self, symbol, limit, no_cache, disclosures)
+        return build_adjustments(self, symbol, limit, no_cache, disclosures, period)
 
     def get_trends(self, symbol: str, *, limit: int = 3, no_cache: bool = False) -> TrendHistory:
         """Measure annual and quarterly growth, margins, returns and cash conversion."""
@@ -1003,6 +1005,22 @@ class OneFinanceClient:
             offset=offset,
             max_chars=max_chars,
             no_cache=no_cache,
+        )
+
+    def get_reconciliations(
+        self,
+        symbol: str,
+        *,
+        accession: str | None = None,
+        exhibit: str = "EX-99.1",
+        period: str = "quarterly",
+        no_cache: bool = False,
+    ) -> IssuerBridge:
+        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        from onefinance.core.reconciliations import build_reconciliations
+
+        return build_reconciliations(
+            self, symbol, accession=accession, exhibit=exhibit, period=period, no_cache=no_cache
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

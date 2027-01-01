@@ -1166,6 +1166,41 @@ def revisions(
 
 
 @app.command()
+def earnings_preview(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    peers: list[str] | None = typer.Option(
+        None, "--peer", help="Repeat for up to eight peers. Defaults to three suggestions."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Preview the report date, consensus, eight quarters, peer prints and ATM risk.
+
+    EXAMPLES
+      ofclient earnings-preview MSFT --peer AAPL
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_earnings_preview(symbol, peers=peers, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "earnings-preview",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("earnings-preview", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

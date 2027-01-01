@@ -167,7 +167,7 @@ within a priority. Check each item in its implementation commit.
   Archive immutable daily and pre-release snapshots. Compare the same fiscal
   period over 7, 30 and 90 days. Distinguish estimate changes from a horizon
   rolling forward.
-- [ ] R039 **Earnings preview** (Reuse)
+- [x] R039 **Earnings preview** (Reuse)
   Combine next date, confirmation, session, consensus, prior surprises, eight-
   quarter trends, peer prints and event-risk inputs. Show how much history
   exists.

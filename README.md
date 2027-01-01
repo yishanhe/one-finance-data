@@ -1528,6 +1528,20 @@ is installed. Python, async and read-only MCP `get_revisions` accept
 `history` as a list of prior `snapshot` objects. Python callers can use
 `read_archive` and `save_snapshot` from `onefinance.core.revisions`.
 
+**Earnings preview.** `ofclient earnings-preview MSFT --peer AAPL`
+and `get_earnings_preview("MSFT", peers=["AAPL"])` combine the next
+report date and confirmation flag, session if known, current consensus,
+up to eight previous prints, eight EDGAR discrete quarters and the latest
+print per peer. Repeat `--peer` up to eight times or use the default
+three suggested peers. Coverage counts are independent across metrics.
+Earnings history and EDGAR EPS can use different definitions.
+
+Event risk uses the nearest common strike's two-sided call and put
+midpoints divided by spot, expressed as a percentage. Only before-open
+reports can use same-day expiry. Otherwise the first later expiry is used.
+The straddle includes time value through expiration. Inspect timestamps,
+session source, missing inputs and the report's estimated status.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

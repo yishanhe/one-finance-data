@@ -72,6 +72,7 @@ _FRESHNESS: dict[str, str] = {
     "bands": "A",
     "ntm": "A",
     "revisions": "A",
+    "earnings-preview": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -223,6 +224,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "bands": ["ofclient bands MSFT --months 12"],
     "ntm": ["ofclient ntm MSFT"],
     "revisions": ["ofclient revisions MSFT --provider alpha_vantage"],
+    "earnings-preview": ["ofclient earnings-preview MSFT --peer AAPL"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -826,6 +828,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
+    from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
     from onefinance.core.scenarios import Scenarios
@@ -887,6 +890,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
         "revisions": Revisions,
+        "earnings-preview": EarningsPreview,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -935,6 +939,9 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["revision_fields"] = describe(Revision)["fields"]
             base["change_fields"] = describe(Change)["fields"]
             base["snapshot_fields"] = describe(EstimateSnapshot)["fields"]
+        if name == "earnings-preview":
+            base["quarter_fields"] = describe(QuarterPrint)["fields"]
+            base["event_risk_fields"] = describe(EventRisk)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

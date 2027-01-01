@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.ntm import NextTwelveMonths
+    from onefinance.core.preview import EarningsPreview
     from onefinance.core.research import ResearchBatch
     from onefinance.core.revisions import Revisions
     from onefinance.core.scenarios import Scenarios
@@ -409,6 +410,14 @@ class AsyncOneFinanceClient:
             history=history,
             release_at=release_at,
             no_cache=no_cache,
+        )
+
+    async def get_earnings_preview(
+        self, symbol: str, *, peers: list[str] | None = None, no_cache: bool = False
+    ) -> EarningsPreview:
+        """Preview the report date, consensus, eight quarters, peer prints and ATM risk."""
+        return await asyncio.to_thread(
+            self._client.get_earnings_preview, symbol, peers=peers, no_cache=no_cache
         )
 
     async def get_drivers(

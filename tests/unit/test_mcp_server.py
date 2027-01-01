@@ -642,3 +642,25 @@ async def test_compact_comps_keep_exclusions_and_failures(tmp_path: Path) -> Non
         full = await server.call_tool("get_comps", {**args, "evidence_id": row["evidence_id"]})
         assert isinstance(full, CallToolResult) and full.structured_content
         assert full.structured_content["data"]["rows"][0]["symbol"] == "ABC"
+
+
+@pytest.mark.asyncio
+async def test_documented_agent_workflows(server: MCPServer) -> None:
+    import re
+
+    path = Path(__file__).resolve().parents[2] / "docs" / "agent-workflows.md"
+    examples = re.findall(r"```json\n(.*?)\n```", path.read_text(), re.S)
+    assert len(examples) == 3
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    for block in examples:
+        calls = json.loads(block)
+        assert calls
+        for call in calls:
+            tool = tools[call["tool"]]
+            schema = tool.input_schema
+            assert (
+                set(schema.get("required", []))
+                <= set(call["arguments"])
+                <= set(schema["properties"])
+            )
+            assert tool.annotations and tool.annotations.read_only_hint

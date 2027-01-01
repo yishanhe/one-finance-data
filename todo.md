@@ -99,7 +99,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R009 **Compact MCP results** (Reuse)
   Support selected metrics, period limits, pagination and evidence IDs for
   drill-down. Preserve exclusions and partial failures in compact responses.
-- [ ] R010 **Agent workflow templates** (Reuse)
+- [x] R010 **Agent workflow templates** (Reuse)
   Publish read-only examples for peer research, earnings and morning notes with
   required fields, fallbacks and citation checks. Treat issuer text as untrusted
   data.

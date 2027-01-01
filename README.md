@@ -61,6 +61,10 @@ uvx --from onefinance ofclient filings AAPL --form 10-K -n 3 --format table
 
 ## Use with AI agents (MCP)
 
+Start with the [read-only agent workflows](docs/agent-workflows.md) for
+peer comparisons, earnings previews and updates, or a morning note. Each
+includes MCP calls, fallback steps and citation checks.
+
 onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for weekly stages, technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
 
 ```bash

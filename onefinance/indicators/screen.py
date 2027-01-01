@@ -1,7 +1,7 @@
 """Technical screens over one common, settled price universe."""
 
 from datetime import date, timedelta
-from math import isfinite
+from math import isclose, isfinite
 from typing import Any
 
 from onefinance.core._symbols import normalize_symbol
@@ -27,6 +27,82 @@ def _all(values: list[bool | None]) -> bool | None:
     return False if False in values else None if None in values else True
 
 
+_TREND_FIELDS = {"revenue_yoy", "roic"}
+
+
+def _live_fundamentals(
+    client: OneFinanceClient, name: str, fields: set[str], provider: str | None, no_cache: bool
+) -> tuple[Row | None, Row]:
+    """Keep vendor, fiscal-year and short settlement dates independent."""
+    from onefinance.core.quality import ratio_metadata
+
+    values: Row = dict.fromkeys(sorted(fields))
+    metrics: Row = {}
+    result: Row = dict(values=values, metadata={"metrics": metrics})
+    errors: Row = {}
+    ratios = fields - _TREND_FIELDS - {"short_float_pct"}
+    if ratios:
+        try:
+            rows = client.get_ratios(name, period="annual", provider=provider, no_cache=no_cache)
+        except FinanceError as exc:
+            if ratios == fields:
+                return None, exc.to_dict()
+            errors["ratios"] = exc.to_dict()
+        else:
+            if rows:
+                row = max(rows, key=lambda r: r.fiscal_date or date.min)
+                result.update(
+                    source=row.source,
+                    period=row.period,
+                    fiscal_date=row.fiscal_date,
+                    fetched_at=row.fetched_at.isoformat(),
+                )
+                values.update({k: getattr(row, k) for k in ratios})
+                for key, metric in ratio_metadata([row])["metrics"].items():
+                    if key in ratios or ratios == fields:
+                        metrics[key] = metric
+            elif ratios == fields:
+                return None, errors
+    if trend_fields := fields & _TREND_FIELDS:
+        try:
+            trends = client.get_trends(name, limit=1, no_cache=no_cache)
+        except FinanceError as exc:
+            errors["trends"] = exc.to_dict()
+        else:
+            fy = next((p for p in trends.periods if p.period_kind == "annual"), None)
+            relevant = {"income_annual", "annual"}
+            if "roic" in trend_fields:
+                relevant.add("balance_annual")
+            if failures := {k: v for k, v in trends.errors.items() if k in relevant}:
+                errors["trends"] = failures
+            for key in sorted(trend_fields):
+                values[key] = fy.metrics[key] if fy else None
+                metrics[key] = dict(
+                    unit="fraction",
+                    basis="annual",
+                    source="edgar",
+                    fetched_at=trends.fetched_at.isoformat(),
+                    fiscal_date=fy.fiscal_date if fy else None,
+                    prior_fiscal_date=fy.comparisons.get("yoy") if fy else None,
+                    exclusion=fy.exclusions.get(key) if fy else "missing_annual_period",
+                )
+    if "short_float_pct" in fields:
+        try:
+            short = client.get_short_interest(name, provider=provider, no_cache=no_cache)
+        except FinanceError as exc:
+            errors["short_interest"] = exc.to_dict()
+        else:
+            values["short_float_pct"] = short.short_float_pct
+            metrics["short_float_pct"] = dict(
+                unit="percentage_points",
+                basis="short_interest",
+                source=short.source,
+                settlement_date=short.settlement_date,
+                fetched_at=short.fetched_at.isoformat(),
+            )
+    return result, errors
+
+
 def screen(
     client: OneFinanceClient,
     symbols: list[str],
@@ -50,14 +126,17 @@ def screen(
     min_roe_pct: float | None,
     min_net_margin_pct: float | None,
     max_debt_equity: float | None,
+    max_pb: float | None,
+    min_roic_pct: float | None,
+    min_revenue_growth_pct: float | None,
+    min_dividend_yield_pct: float | None,
+    min_short_float_pct: float | None,
     diff: int | None,
     matched_only: bool,
     provider: str | None,
     no_cache: bool,
     explain: bool = False,
 ) -> Row:
-    from onefinance.core.quality import ratio_metadata
-
     explain_filters = dict(
         stage=stage,
         rs_min=rs_min,
@@ -68,6 +147,11 @@ def screen(
         min_roe_pct=min_roe_pct,
         min_net_margin_pct=min_net_margin_pct,
         max_debt_equity=max_debt_equity,
+        max_pb=max_pb,
+        min_roic_pct=min_roic_pct,
+        min_revenue_growth_pct=min_revenue_growth_pct,
+        min_dividend_yield_pct=min_dividend_yield_pct,
+        min_short_float_pct=min_short_float_pct,
     )
     explain_fn = None
     if explain:
@@ -75,23 +159,40 @@ def screen(
 
         explain_fn = explain_scan_row
 
+    live_only = {
+        "roic": min_roic_pct,
+        "revenue_yoy": min_revenue_growth_pct,
+        "dividend_yield": min_dividend_yield_pct,
+        "short_float_pct": min_short_float_pct,
+    }
     limits = {
         "pe_ratio": max_pe,
+        "pb_ratio": max_pb,
         "return_on_equity": min_roe_pct,
         "net_margin": min_net_margin_pct,
         "debt_to_equity": max_debt_equity,
+        **live_only,
     }
     active = {k: v for k, v in limits.items() if v is not None}
     historical = bool(active) and any(v is not None for v in (as_of, diff, replay))
+    if historical and active.keys() & live_only.keys():
+        raise InvalidArgumentError(
+            "ROIC, revenue growth, dividend yield and short float require a live scan."
+        )
     if (
         any(not isfinite(v) for v in active.values())
         or (max_pe is not None and max_pe <= 0)
+        or (max_pb is not None and max_pb <= 0)
+        or (min_dividend_yield_pct is not None and min_dividend_yield_pct < 0)
+        or (min_short_float_pct is not None and min_short_float_pct < 0)
         or (max_debt_equity is not None and max_debt_equity < 0)
     ):
         raise InvalidArgumentError(
-            "Use finite thresholds, positive max PE and nonnegative max debt/equity."
+            "Use finite thresholds, positive P/E and P/B limits and nonnegative "
+            "debt/equity, dividend yield and short float limits."
         )
     fundamental_errors: Row = {}
+    live_sources: set[str] = set()
     unknown: dict[str, list[str]] = {}
     names = read_symbols(symbols, None)
     benchmark = normalize_symbol(benchmark)
@@ -251,33 +352,34 @@ def screen(
                             "errors"
                         ]
                 else:
-                    ratios = []
-                    try:
-                        ratios = client.get_ratios(
-                            name, period="annual", provider=provider, no_cache=no_cache
-                        )
-                    except FinanceError as exc:
-                        fundamental_errors[name] = exc.to_dict()
-                    if ratios:
-                        row = max(ratios, key=lambda r: r.fiscal_date or date.min)
-                        fundamentals = dict(
-                            source=row.source,
-                            period=row.period,
-                            fiscal_date=row.fiscal_date,
-                            fetched_at=row.fetched_at.isoformat(),
-                            values={k: getattr(row, k) for k in active},
-                            metadata=ratio_metadata([row]),
-                        )
+                    fundamentals, failures = _live_fundamentals(
+                        client, name, set(active), provider, no_cache
+                    )
+                    if failures:
+                        fundamental_errors[name] = failures
+                    if fundamentals:
+                        if source := fundamentals.get("source"):
+                            live_sources.add(source)
+                        for metric in fundamentals["metadata"]["metrics"].values():
+                            if source := metric.get("source"):
+                                live_sources.add(source)
                 for field, limit in active.items():
                     value = fundamentals["values"][field] if fundamentals else None
-                    if value is None:
+                    if value is None or not isfinite(value):
                         checks[field] = None
                         if field not in unknown.setdefault(name, []):
                             unknown[name].append(field)
-                    elif field == "pe_ratio":
+                    elif field in ("pe_ratio", "pb_ratio"):
                         checks[field] = 0 < value <= limit
                     elif field == "debt_to_equity":
                         checks[field] = 0 <= value <= limit
+                    elif field == "short_float_pct":
+                        checks[field] = value >= limit
+                    elif field == "revenue_yoy":
+                        # A growth rate such as 120 / 100 - 1 rounds just below 20%.
+                        checks[field] = value >= limit / 100 or isclose(
+                            value, limit / 100, rel_tol=1e-14
+                        )
                     else:
                         checks[field] = value >= limit / 100
             matched = _all(list(checks.values()))
@@ -466,7 +568,13 @@ def screen(
             row["explanation"] = explain_fn(row, explain_filters)
     metadata = universe_metadata(names, series, bool(errors or unknown))
     if active:
-        metadata["fundamental_basis"] = "edgar_as_of_fy" if historical else "vendor"
+        basis = "edgar_as_of_fy" if historical else "vendor"
+        if active.keys() & _TREND_FIELDS:
+            basis = "edgar_fy" if active.keys() <= _TREND_FIELDS else "mixed"
+        metadata["fundamental_basis"] = basis
+        if not historical:
+            live_sources.update(b.source for item in series.values() for b in item.bars)
+            metadata["sources"] = sorted(live_sources)
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
     return dict(data=data, metadata=metadata)
 

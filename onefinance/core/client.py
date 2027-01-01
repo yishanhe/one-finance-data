@@ -1786,6 +1786,11 @@ class OneFinanceClient:
         min_roe_pct: float | None = None,
         min_net_margin_pct: float | None = None,
         max_debt_equity: float | None = None,
+        max_pb: float | None = None,
+        min_roic_pct: float | None = None,
+        min_revenue_growth_pct: float | None = None,
+        min_dividend_yield_pct: float | None = None,
+        min_short_float_pct: float | None = None,
         diff: int | None = None,
         matched_only: bool = False,
         provider: str | None = None,
@@ -1796,6 +1801,8 @@ class OneFinanceClient:
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
+        P/B also works at historical cutoffs. Live scans add FY ROIC, revenue growth,
+        dividend yield and short interest as a percent of float.
         Historical ratios use annual EDGAR facts available at each cutoff.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
@@ -1826,6 +1833,11 @@ class OneFinanceClient:
             min_roe_pct=min_roe_pct,
             min_net_margin_pct=min_net_margin_pct,
             max_debt_equity=max_debt_equity,
+            max_pb=max_pb,
+            min_roic_pct=min_roic_pct,
+            min_revenue_growth_pct=min_revenue_growth_pct,
+            min_dividend_yield_pct=min_dividend_yield_pct,
+            min_short_float_pct=min_short_float_pct,
             diff=diff,
             matched_only=matched_only,
             provider=provider,

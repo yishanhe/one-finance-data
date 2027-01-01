@@ -1571,23 +1571,45 @@ periods are unsupported.
 
 ```bash
 ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2
+ofclient scan WMT KO --min-roic-pct 10 --min-revenue-growth-pct 0 --explain
+ofclient scan AAPL MSFT --min-dividend-yield-pct 1 --min-short-float-pct 2 --explain
+ofclient scan AAPL --as-of 2026-11-05 --diff 5 --max-pb 50 --explain
 ```
 
-Add --max-pe (positive P/E), --max-debt-equity (nonnegative multiple),
---min-roe-pct or --min-net-margin-pct to scans. Bounds are inclusive.
-ROE and margin inputs are percentages, returned ratios are fractions.
-Live scans use the latest fiscal row from the annual ratios request.
-Some providers return TTM or snapshot fields. Inspect fundamentals for
-period, source, values, units and basis. Missing fields yield null checks
-and are listed in metadata.unknown_fundamentals even with --matched-only.
-Provider failures appear in metadata.fundamental_errors.
+Bounds are inclusive. Combine any technical and fundamental filters with AND.
+`--explain` shows each check, actual and threshold. A failed check makes
+`matched` false. If none fail and a value is missing, `matched` is null.
+
+| Filters | Live input | Historical support |
+|---|---|---|
+| `--max-pe`, `--max-pb` | Positive P/E and P/B multiples | Yes |
+| `--max-debt-equity`, `--min-roe-pct`, `--min-net-margin-pct` | Nonnegative leverage multiple, ROE and net margin | Yes |
+| `--min-dividend-yield-pct` | Vendor dividend yield | Live only |
+| `--min-roic-pct`, `--min-revenue-growth-pct` | Latest regular EDGAR fiscal-year ROIC and year-over-year revenue growth from `trends` | Live only |
+| `--min-short-float-pct` | Short interest as a percent of float, with the provider's settlement date when available | Live only |
+
+Enter percentage bounds in percentage points. In `fundamentals.values`,
+`short_float_pct` is in percentage points. ROE, margin, yield, ROIC and
+`revenue_yoy` are fractions. Vendor ratios use the latest fiscal row of the
+annual request, which can contain TTM or snapshot fields. The vendor period
+and source apply to those ratios. Check `fundamentals.metadata.metrics`
+for field units, fiscal comparisons, exclusions and short settlement dates.
+EDGAR trends use their own filing inputs even with a forced price provider.
+Missing capital inputs leave ROIC unknown. A missing or nonpositive base
+year leaves growth unknown. No live-only filter accepts `--as-of`, `--diff`
+or `--replay`.
+
+Missing fields remain in `metadata.unknown_fundamentals` even with
+`--matched-only`. Check `metadata.fundamental_errors` for source failures.
+Other sources can still contribute.
 
 `ofclient scan AAPL --as-of 2026-11-05 --diff 5 --min-net-margin-pct 10`
 uses annual USD EDGAR facts public by each 16:00 ET cutoff. Date-only
 filings qualify from the next session. Historical ROE uses average parent
 equity, margin uses parent income and leverage uses ending parent equity.
-For US shares, P/E uses the cutoff close and positive diluted EPS. Yahoo
-actions undo later split adjustments. Missing actions or a split between
-year-end and cutoff leave P/E unknown. Inspect inputs and exclusions in
+For US shares, P/E uses the cutoff close and positive diluted EPS. P/B uses
+the cutoff close times fiscal year-end shares divided by positive parent
+equity. Yahoo actions undo later split adjustments. Missing actions or a split between
+year-end and cutoff leave P/E and P/B unknown. Inspect inputs and exclusions in
 `results.SYMBOL.fundamentals`, `diff.previous_fundamentals` and
 `replay.cohorts[].fundamentals`. Python, async and MCP get_scan accept snake_case names.

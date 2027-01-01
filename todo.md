@@ -315,7 +315,7 @@ existing ofclient commands and sharing inputs across analyses.
   Distinguish MACD line divergence from histogram divergence. Report dated
   price and indicator pivots, confirmation dates and insufficient history.
   Compare ATR as a percentage of price with its own historical percentile.
-- [ ] R061 **Fundamental screens** (Reuse)
+- [x] R061 **Fundamental screens** (Reuse)
   Extend live scan with value, quality, growth, income and short filters.
   Combine with existing technical checks and explain each pass, fail or unknown.
 - [ ] R062 **Earnings quality** (Reuse)
@@ -410,6 +410,12 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R143 **Debt evidence for fiscal-year ROIC** (Adapter)
+  Identify which opening or closing debt component is missing in `trends`
+  and `scan`. Check issuer-specific short borrowings and commercial paper
+  against reported totals and overlapping maturities. Keep ROIC unknown
+  when the filing cannot establish a complete debt balance. Verify AAPL
+  and MSFT, where the current mapping gives only part of the debt balance.
 - [ ] R142 **Exchange calendars for indicator history** (Adapter)
   Use verified listing calendars and local closing times for instruments
   outside XNYS coverage. Check holidays and missing sessions before reporting

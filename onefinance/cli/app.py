@@ -3069,6 +3069,19 @@ def scan(
     max_debt_equity: float | None = typer.Option(
         None, help="Maximum nonnegative debt/equity multiple."
     ),
+    max_pb: float | None = typer.Option(None, help="Maximum positive P/B."),
+    min_roic_pct: float | None = typer.Option(
+        None, help="Minimum EDGAR fiscal-year ROIC in percent. Live only."
+    ),
+    min_revenue_growth_pct: float | None = typer.Option(
+        None, help="Minimum EDGAR fiscal-year revenue growth in percent vs prior year. Live only."
+    ),
+    min_dividend_yield_pct: float | None = typer.Option(
+        None, help="Minimum dividend yield in percent. Live only."
+    ),
+    min_short_float_pct: float | None = typer.Option(
+        None, help="Minimum short interest as a percent of float. Live only."
+    ),
     diff: int | None = typer.Option(None, help="Compare with the close 1–252 sessions earlier."),
     matched_only: bool = typer.Option(False, help="Show only tickers passing all filters."),
     provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
@@ -3078,6 +3091,8 @@ def scan(
 
     Rank the entire list before filtering. Combine filters with AND.
     Use patterns for detailed evidence or screen to discover tickers by FMP query.
+    P/B also works at historical cutoffs. Live scans add FY ROIC, revenue growth,
+    dividend yield and short interest as a percent of float.
     Historical ratios use annual EDGAR facts available at each cutoff.
 
     Example: ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only
@@ -3105,6 +3120,11 @@ def scan(
         min_roe_pct=min_roe_pct,
         min_net_margin_pct=min_net_margin_pct,
         max_debt_equity=max_debt_equity,
+        max_pb=max_pb,
+        min_roic_pct=min_roic_pct,
+        min_revenue_growth_pct=min_revenue_growth_pct,
+        min_dividend_yield_pct=min_dividend_yield_pct,
+        min_short_float_pct=min_short_float_pct,
         diff=diff,
         matched_only=matched_only,
         provider=provider,
@@ -3127,6 +3147,11 @@ def scan(
             min_roe_pct=min_roe_pct,
             min_net_margin_pct=min_net_margin_pct,
             max_debt_equity=max_debt_equity,
+            max_pb=max_pb,
+            min_roic_pct=min_roic_pct,
+            min_revenue_growth_pct=min_revenue_growth_pct,
+            min_dividend_yield_pct=min_dividend_yield_pct,
+            min_short_float_pct=min_short_float_pct,
         ),
     )
 

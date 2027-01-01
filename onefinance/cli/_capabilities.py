@@ -126,6 +126,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "scan": [
         "ofclient scan NVDA AMD --include vcp",
         "ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2",
+        "ofclient scan AAPL --max-pb 40 --min-roic-pct 10 --min-revenue-growth-pct 5 --explain",
+        "ofclient scan AAPL MSFT --min-dividend-yield-pct 1 --min-short-float-pct 2",
         "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
         "ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only",
@@ -318,6 +320,9 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--max-pivot-distance"): {"minimum": 0, "requires": ["--patterns"]},
     ("scan", "--exclude-earnings-days"): {"minimum": 0},
     ("scan", "--max-pe"): {"exclusive_minimum": 0},
+    ("scan", "--max-pb"): {"exclusive_minimum": 0},
+    ("scan", "--min-dividend-yield-pct"): {"minimum": 0},
+    ("scan", "--min-short-float-pct"): {"minimum": 0},
     ("scan", "--max-debt-equity"): {"minimum": 0},
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
@@ -527,11 +532,27 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
     if name == "scan":
+        live_filters = [
+            "--min-roic-pct",
+            "--min-revenue-growth-pct",
+            "--min-dividend-yield-pct",
+            "--min-short-float-pct",
+        ]
         capability["fundamentals"] = dict(
             live_only=False,
             historical_basis="annual EDGAR facts public by cutoff close",
             field="results.SYMBOL.fundamentals",
-            filters=["--max-pe", "--min-roe-pct", "--min-net-margin-pct", "--max-debt-equity"],
+            filters=[
+                "--max-pe",
+                "--max-pb",
+                "--min-roe-pct",
+                "--min-net-margin-pct",
+                "--max-debt-equity",
+                *live_filters,
+            ],
+            live_only_filters=live_filters,
+            live_fields=["pb_ratio", "roic", "revenue_yoy", "dividend_yield", "short_float_pct"],
+            live_basis="Vendor ratios, EDGAR FY ROIC and growth, short float in percent.",
             metadata=["fundamental_errors", "unknown_fundamentals", "fundamental_basis"],
         )
     if name in {

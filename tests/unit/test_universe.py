@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from onefinance.cli.app import app
@@ -372,10 +373,11 @@ def test_live_ratio_screen_and_replay_guard() -> None:
     client.get_ratios.return_value = [row]
     client.get_financials.return_value = []
     client.get_corporate_actions.return_value = []
-    historical = OneFinanceClient.get_scan(client, ["SPY"], max_pe=30, replay=10)
+    historical = OneFinanceClient.get_scan(client, ["SPY"], max_pe=30, max_pb=5, replay=10)
     client.get_ratios.assert_not_called()
     assert historical["metadata"]["fundamental_basis"] == "edgar_as_of_fy"
     assert historical["data"]["results"]["SPY"]["matched"] is None
+    assert historical["data"]["results"]["SPY"]["checks"]["pb_ratio"] is None
     assert all(c["unavailable"] == ["SPY"] for c in historical["data"]["replay"]["cohorts"])
     payload = OneFinanceClient.get_scan(
         client, ["SPY"], max_pe=30, min_net_margin_pct=15, min_roe_pct=5, max_debt_equity=1
@@ -386,6 +388,117 @@ def test_live_ratio_screen_and_replay_guard() -> None:
     )
     assert item["fundamentals"]["source"] == "test"
     assert payload["metadata"]["unknown_fundamentals"] == {"SPY": ["return_on_equity"]}
+
+
+def test_live_scan_combines_independent_periods_and_keeps_partial_evidence() -> None:
+    from onefinance.cache.manager import completed_sessions
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InsufficientDataError
+    from onefinance.core.models import FinancialRatios, ShortInterest
+    from onefinance.core.trends import TrendHistory, trend_period
+    from tests.unit.test_trends import income
+
+    now = datetime.now(UTC)
+    rows = [
+        b.model_copy(update={"symbol": "ABC", "date": d, "fetched_at": now})
+        for b, d in zip(series(1), completed_sessions(280), strict=True)
+    ]
+    client = Mock()
+    client.get_price_series.return_value = build_price_series(
+        "ABC", rows, rows[0].date, rows[-1].date
+    )
+    client.get_ratios.return_value = [
+        FinancialRatios(
+            symbol="ABC",
+            period="TTM",
+            source="test",
+            pb_ratio=2,
+            dividend_yield=0.03,
+            roic=0.9,
+            fetched_at=now,
+        )
+    ]
+    fy = trend_period([income(2025, 120), income(2024, 100)], {}, {})
+    client.get_trends.return_value = TrendHistory(
+        symbol="ABC",
+        periods=[fy],
+        errors={},
+        sources=["edgar"],
+        fetched_at=now,
+    )
+    client.get_short_interest.return_value = ShortInterest(
+        symbol="ABC",
+        source="test",
+        short_float_pct=2.5,
+        settlement_date=date(2025, 12, 15),
+        fetched_at=now,
+    )
+    result = OneFinanceClient.get_scan(
+        client,
+        ["ABC"],
+        benchmark="ABC",
+        min_rvol=1,
+        max_pb=2,
+        min_dividend_yield_pct=3,
+        min_short_float_pct=3,
+        min_revenue_growth_pct=20.0,
+        min_roic_pct=10,
+        explain=True,
+    )
+    item = result["data"]["results"]["ABC"]
+    assert item["checks"] == dict(
+        rvol=True,
+        pb_ratio=True,
+        roic=None,
+        revenue_yoy=True,
+        dividend_yield=True,
+        short_float_pct=False,
+    )
+    assert item["matched"] is False and result["metadata"]["unknown_fundamentals"] == {
+        "ABC": ["roic"]
+    }
+    metrics = item["fundamentals"]["metadata"]["metrics"]
+    assert metrics["short_float_pct"]["settlement_date"] == date(2025, 12, 15)
+    assert metrics["revenue_yoy"]["prior_fiscal_date"] == date(2024, 12, 31)
+    assert metrics["roic"]["exclusion"]
+    checks = {c["name"]: c for c in item["explanation"]["checks"]}
+    assert checks["FY revenue growth"]["actual"] == "20%"
+    assert checks["FY revenue growth"]["threshold"] == "x >= 20%"
+    assert checks["Short interest / float"]["actual"] == "2.5%"
+    assert checks["FY ROIC"]["passed"] is None
+
+    client.get_ratios.side_effect = InsufficientDataError("No ratios")
+    mixed = OneFinanceClient.get_scan(
+        client,
+        ["ABC"],
+        benchmark="ABC",
+        max_pb=2,
+        min_short_float_pct=2.5,
+    )
+    item = mixed["data"]["results"]["ABC"]
+    assert item["checks"] == {"pb_ratio": None, "short_float_pct": True}
+    assert item["matched"] is None
+    assert mixed["metadata"]["fundamental_errors"]["ABC"]["ratios"]["code"] == "INSUFFICIENT_DATA"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"max_pb": 0},
+        {"min_short_float_pct": -1},
+        {"min_dividend_yield_pct": -1},
+        {"min_roic_pct": float("nan")},
+        {"as_of": "2025-01-02", "min_revenue_growth_pct": 0},
+        {"replay": 20, "min_short_float_pct": 3},
+        {"diff": 1, "min_dividend_yield_pct": 2},
+    ],
+)
+def test_invalid_live_scan_bounds_and_historical_lookahead(options: dict[str, Any]) -> None:
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
+
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(Mock(), ["ABC"], **options)
 
 
 def test_earnings_exclusion_live_and_historical() -> None:

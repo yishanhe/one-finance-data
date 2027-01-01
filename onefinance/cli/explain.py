@@ -707,6 +707,11 @@ _FILTER_LABELS = dict(
     return_on_equity="ROE",
     net_margin="Net margin",
     debt_to_equity="Debt/equity",
+    pb_ratio="P/B",
+    roic="FY ROIC",
+    revenue_yoy="FY revenue growth",
+    dividend_yield="Dividend yield",
+    short_float_pct="Short interest / float",
 )
 
 
@@ -732,12 +737,27 @@ def _scan_actual(name: str, row: Row, filters: Row) -> tuple[Any, Any]:
     if name == "earnings":
         report = (row.get("earnings") or {}).get("report_date")
         return report, f"> {filters.get('exclude_earnings_days')} days away"
+
+    def bound(key: str) -> str:
+        # Python accepts integer inputs where CLI and MCP supply floats.
+        return str(filters.get(key)).removesuffix(".0")
+
     limits = dict(
         pe_ratio=f"0 < x <= {filters.get('max_pe')}",
         return_on_equity=f"x >= {filters.get('min_roe_pct')}%",
         net_margin=f"x >= {filters.get('min_net_margin_pct')}%",
         debt_to_equity=f"0 <= x <= {filters.get('max_debt_equity')}",
+        pb_ratio=f"0 < x <= {bound('max_pb')}",
+        roic=f"x >= {bound('min_roic_pct')}%",
+        revenue_yoy=f"x >= {bound('min_revenue_growth_pct')}%",
+        dividend_yield=f"x >= {bound('min_dividend_yield_pct')}%",
+        short_float_pct=f"x >= {bound('min_short_float_pct')}%",
     )
+    if name in ("roic", "revenue_yoy", "dividend_yield", "short_float_pct"):
+        value = values.get(name)
+        if value is not None:
+            pct = value if name == "short_float_pct" else value * 100
+            return f"{pct:.10g}%", limits[name]
     return values.get(name), limits.get(name)
 
 

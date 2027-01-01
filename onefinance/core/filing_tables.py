@@ -14,6 +14,7 @@ from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Cell, grids
 from onefinance.core.filing_history import filing_history, form_types, predecessor_excerpt
 from onefinance.core.models import FinanceModel
+from onefinance.core.segments import SegmentPeriod, segment_periods
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -63,12 +64,15 @@ class FilingTables(FinanceModel):
     next_offset: int | None
     cells: list[TableCell]
     snippets: list[TextHit]
+    segments: list[SegmentPeriod]
 
     def metadata(self) -> dict[str, Any]:
         return dict(
             sources=["edgar"],
             data_quality="complete"
-            if self.total_matches and not self.filing_history["warnings"]
+            if self.scope != "segments"
+            and self.total_matches
+            and not self.filing_history["warnings"]
             else "partial",
         )
 
@@ -138,9 +142,10 @@ def build_filing_tables(
     if not set(forms) <= {"10-K", "10-Q", "8-K", "S-1", "S-1/A", "424B4"} or scope not in (
         "tables",
         "text",
+        "segments",
     ):
         raise InvalidArgumentError(
-            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables or text."
+            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables, text or segments."
         )
     if not 1 <= filings <= 5 or (accession is not None and filings != 1):
         raise InvalidArgumentError("Search 1 to 5 filings or give one accession.")
@@ -166,11 +171,25 @@ def build_filing_tables(
     sources = []
     cells: list[TableCell] = []
     snippets = []
+    segments = []
     total = 0
     for f in reports[:filings]:
         assert f.url and f.accession
         doc = document(client, f, f.url, no_cache)
-        if scope == "text":
+        if scope == "segments":
+            count = 0
+            for group in segment_periods(doc.html or "<html/>", f.accession, f.cik):
+                if table is not None and group.table != table:
+                    continue
+                if query and not any(
+                    query.casefold() in term.casefold()
+                    for term in (group.axis, group.metric, *(m.member or "" for m in group.members))
+                ):
+                    continue
+                if offset <= total + count < offset + limit:
+                    segments.append(group)
+                count += 1
+        elif scope == "text":
             assert query
             count = 0
             for m in re.finditer(re.escape(query), doc.text, re.I):
@@ -223,4 +242,5 @@ def build_filing_tables(
         next_offset=offset + limit if total > offset + limit else None,
         cells=cells,
         snippets=snippets,
+        segments=segments,
     )

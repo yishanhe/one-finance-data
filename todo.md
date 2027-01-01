@@ -269,7 +269,7 @@ existing ofclient commands and sharing inputs across analyses.
   Deduplicate across pages and flag incomplete history. Preserve source topics,
   event types, ticker-specific versus overall sentiment, relevance and impact
   separately. Reject unavailable filters explicitly. Reuse R114 in R068.
-- [ ] R050 **Segment and geography series** (Adapter)
+- [x] R050 **Segment and geography series** (Adapter)
   Track sales, profit, mix and growth by disclosed division and geography.
   Preserve recasts and reconcile eliminations to consolidated figures.
 - [ ] R051 **Sector operating metrics** (Adapter)
@@ -410,6 +410,13 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R136 **Segment reconciliation detail** (Adapter)
+  Extend R050 to separate expense schedules with issuer-specific tags.
+  For example, NVDA's segment operating income reconciles through unallocated
+  stock compensation and other costs before nonoperating items. Require
+  matching periods, cited signed adjustments and a verified subtotal. Keep
+  unexplained differences visible. Link repeated presentations to avoid
+  counting the same breakdown twice.
 - [ ] R131 **Additional comparable price feeds** (Adapter)
   Extend R116 beyond Yahoo where chart responses identify the listing,
   exchange, time zone and quotation unit. Verify adjusted close and volume

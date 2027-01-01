@@ -68,3 +68,90 @@ def test_search(tmp_path: Path) -> None:
             client.get_filing_tables("ABC", filings=6)
         with pytest.raises(InvalidArgumentError):
             client.get_filing_tables("ABC", scope="text")
+
+
+def _segments(prior: int, total: int = 100) -> str:
+    contexts = []
+    cells = []
+
+    def amount(
+        ref: str,
+        value: int,
+        business: str = "",
+        consolidation: str = "",
+        region: str = "",
+        year: int = 2025,
+        month: int = 1,
+        metric: str = "Revenues",
+    ) -> None:
+        dims = "".join(
+            f'<xbrldi:explicitMember dimension="us-gaap:{axis}Axis">'
+            f"abc:{member}Member</xbrldi:explicitMember>"
+            for axis, member in (
+                ("StatementBusinessSegments", business),
+                ("ConsolidationItems", consolidation),
+                ("StatementGeographical", region),
+            )
+            if member
+        )
+        contexts.append(
+            f'<xbrli:context id="{ref}">{dims}<xbrli:period>'
+            f"<xbrli:startDate>{year}-{month:02}-01</xbrli:startDate>"
+            f"<xbrli:endDate>{year}-12-31</xbrli:endDate></xbrli:period></xbrli:context>"
+        )
+        sign = 'sign="-"' if value < 0 else ""
+        cells.append(
+            f'<td><ix:nonFraction contextRef="{ref}" name="us-gaap:{metric}" '
+            f'unitRef="usd" scale="6" {sign}>{abs(value)}</ix:nonFraction></td>'
+        )
+
+    amount("west", 60, "West", "OperatingSegments")
+    amount("external", 55, "West", "OperatingSegmentsExcludingIntersegmentElimination")
+    amount("east", 50, "East", "OperatingSegments")
+    amount("corp", -4, consolidation="CorporateNonSegment")
+    amount("elim", -6, consolidation="IntersegmentElimination")
+    amount("both", -10, consolidation="EliminationsAndReconcilingItems")
+    amount("geo", 100, region="US")
+    amount("intersection", 45, "West", region="US")
+    amount("total", total)
+    amount("old", prior, "West", "OperatingSegments", year=2024)
+    amount("q4", 7, "West", "OperatingSegments", year=2024, month=10)
+    amount("income", -2, "West", metric="OperatingIncomeLoss")
+    return (
+        '<html><ix:header><xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure>'
+        "</xbrli:unit>"
+        + "".join(contexts)
+        + "</ix:header><table><tr>"
+        + "".join(cells)
+        + "</tr></table></html>"
+    )
+
+
+def test_segment_vintages_and_reconciliation(tmp_path: Path) -> None:
+    other = FILING.model_copy(update={"accession": "0000000123-25-000002"})
+    with (
+        research_client(tmp_path) as client,
+        patch.object(client, "get_sec_filings", return_value=[FILING, other]),
+        patch(
+            "onefinance.core.filing_tables.document",
+            side_effect=[
+                doc(HOME + "doc.htm", _segments(40)),
+                doc(HOME + "old.htm", _segments(50, 98)),
+            ],
+        ),
+    ):
+        page = client.get_filing_tables("ABC", form="8-K", scope="segments", filings=2)
+    current, geo, income, q4, old, earlier, *_ = page.segments
+    assert current.accession == FILING.accession and earlier.accession == other.accession
+    assert current.member_sum == 110_000_000 and current.reconciled
+    assert [m.value for m in current.adjustments] == [-10_000_000]
+    west, east = current.members
+    assert west.mix_pct == 60 and west.growth_pct == 50 and west.prior_context == "old"
+    assert west.prior_value == old.members[0].value and q4.start.month == 10
+    assert east.growth_pct is None and (east.table, east.row, east.column) == (0, 0, 2)
+    assert earlier.members[0].growth_pct == pytest.approx(20)
+    assert earlier.residual == -2_000_000 and not earlier.reconciled
+    assert geo.axis == "geography" and geo.member_sum == 100_000_000 and not geo.adjustments
+    assert income.metric == "operating_income" and income.member_sum == -2_000_000
+    assert income.reconciled is None and income.members[0].mix_pct is None
+    assert "missing_total" in income.issues and page.metadata()["data_quality"] == "partial"

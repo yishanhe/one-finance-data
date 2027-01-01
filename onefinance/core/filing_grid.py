@@ -89,6 +89,8 @@ def _references(root: Any) -> dict[str, dict[str, str]]:
             for child in node.iterdescendants():
                 if child.tag in ("xbrli:startdate", "xbrli:enddate", "xbrli:instant"):
                     details[child.tag.split(":")[1]] = _text(child)
+                elif child.tag == "xbrli:identifier":
+                    details["identifier"] = _text(child)
                 elif child.get("dimension"):
                     details["dimension:" + child.get("dimension")] = _text(child)
             refs[key] = details
@@ -178,10 +180,13 @@ def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
                         occupied[j] = r + rs
                 value = _text(td) if not td.xpath(".//table") else ""
                 if value:
-                    facts = [
-                        {
-                            k: n.get(k)
+                    facts = []
+                    for node in td.xpath(".//*[@contextref]"):
+                        fact = {
+                            k: node.get(k)
                             for k in (
+                                "format",
+                                "xsi:nil",
                                 "name",
                                 "contextref",
                                 "unitref",
@@ -190,13 +195,13 @@ def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
                                 "sign",
                                 "id",
                             )
-                            if n.get(k)
+                            if node.get(k)
                         }
-                        for n in td.xpath(".//*[@contextref]")
-                    ]
-                    for fact in facts:
+                        if node.tag == "ix:nonfraction":
+                            fact["numeric_text"] = _text(node)
                         for attr in ("contextref", "unitref", "id"):
                             fact.update(refs.get(fact.get(attr, ""), {}))
+                        facts.append(fact)
                     cells.append(
                         Cell(row=r, column=col, rowspan=rs, colspan=cs, text=value, facts=facts)
                     )

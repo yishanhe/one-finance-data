@@ -1188,12 +1188,46 @@ returns snippets with half-open character offsets in the full filing text.
 `ofclient filing-tables ANT --form 424B4,S-1/A,S-1 --query revenue --filings 2`.
 Supported forms are 10-K, 10-Q, 8-K, S-1, S-1/A and 424B4. Check the form,
 CIK and accession of each match. Searches are literal and case-insensitive.
-Page with `--offset` and `--limit` (up to 200 cells or snippets).
+Page with `--offset` and `--limit` (up to 200 cells, snippets or segment groups).
 Table, row and column numbers start at zero and account for merged cells.
 Titles, notes, headers and unit labels use nearby text and may be incomplete.
 Inline XBRL facts retain source scale, sign, dimensions, dates, units and
 linked footnotes when available. Cell text is displayed as filed, without
 applying numeric scaling.
+
+## Segment results
+
+```bash
+ofclient filing-tables AAPL --scope segments --filings 2
+ofclient filing-tables MSFT --scope segments --form 10-Q --query geography
+ofclient filing-tables DIS --scope segments --query revenue --limit 1
+```
+
+Each `segments` group covers one accession, table, business or geographic
+axis, metric, currency and exact date range. The query matches an axis,
+metric or member and returns the entire group for reconciliation. Offset
+and limit count groups. To inspect an amount, use its accession and
+zero-based table, row and column with the default tables scope.
+
+- Amounts use base currency units after applying the tagged sign and scale.
+  Supported metrics include revenue, revenue net of interest, operating
+  income and net income. Geography and reportable business segments are
+  separate even when both use geographic names.
+- `mix_pct` divides by a positive consolidated amount. Gross sales can
+  include intersegment sales. `growth_pct` uses a positive prior-year base
+  for the same member, measure, consolidation basis and currency within
+  that filing. Both period boundaries must be about a year apart and
+  durations must agree within seven days. Compare accessions to inspect
+  recasts. Do not add repeated presentations across tables or filings.
+- `residual` is the consolidated amount less the member sum and signed
+  adjustments. A combined elimination and reconciliation line takes
+  precedence over its components. A separate reconciliation table must
+  include the matching total. A nonzero residual is left unexplained.
+  Conflicting values or missing totals can leave `reconciled` null.
+- Coverage is partial. Extraction uses visible inline US GAAP facts with
+  dated monetary contexts. Product breakdowns, cross-tab intersections,
+  unsupported tags and untagged cells can be absent. An empty page does
+  not establish that the issuer has only one segment.
 
 ## Publication windows
 

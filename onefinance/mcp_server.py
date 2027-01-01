@@ -750,7 +750,7 @@ def build_server(
         limit: int = 30,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Search SEC filing tables or text with citations.
+        """Search SEC tables or text. Use scope=segments for business and geographic results.
 
         Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4.
         """

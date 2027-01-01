@@ -1828,12 +1828,22 @@ returns snippets with half-open character offsets in the full filing text.
 `ofclient filing-tables ANT --form 424B4,S-1/A,S-1 --query revenue --filings 2`.
 Supported forms are 10-K, 10-Q, 8-K, S-1, S-1/A and 424B4. Check the form,
 CIK and accession of each match. Searches are literal and case-insensitive.
-Page with `--offset` and `--limit` (up to 200 cells or snippets).
+Page with `--offset` and `--limit` (up to 200 cells, snippets or segment groups).
 Table, row and column numbers start at zero and account for merged cells.
 Titles, notes, headers and unit labels use nearby text and may be incomplete.
 Inline XBRL facts retain source scale, sign, dimensions, dates, units and
 linked footnotes when available. Cell text is displayed as filed, without
 applying numeric scaling.
+
+**Business segments and geography.** Run
+`ofclient filing-tables AAPL --scope segments --filings 2` or use
+`get_filing_tables("AAPL", scope="segments", filings=2)` in Python, Async
+or MCP. Inspect `segments` for revenue and profit by filed XBRL member,
+share of the consolidated amount, year-over-year growth and reconciliation.
+Check the accession, period dates, currency, adjustments and residual before
+comparing. The same breakdown can appear in more than one table.
+[Segment coverage and examples](docs/cli-usage.md#segment-results) explain
+how to interpret partial coverage and recast comparative figures.
 
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`

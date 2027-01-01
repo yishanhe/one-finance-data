@@ -287,6 +287,13 @@ existing ofclient commands and sharing inputs across analyses.
   Aggregate net dollars, distinct insiders and clusters over selectable windows.
   Preserve transaction codes, owner, derivative terms, shares after trade,
   filing acceptance and accession. Support date and code filters with paging.
+- [ ] R135 **Prospectus evidence in dated snapshots** (Reuse)
+  Allow R126 callers to include R130 statements at the same cutoff when
+  periodic filings are missing. Verify issuer, acceptance time and cell
+  citations. Keep cumulative flows under separate evidence IDs. If the
+  only cash flow covers nine months, return unknown for a Q3 claim and
+  explain which comparable first half is missing. Test simultaneous Q3
+  revenue, nine-month operating cash and conflicting session prices.
 - [ ] R060 **Research snapshot** (Reuse)
   Add opt-in financial history, valuation, consensus, ownership, earnings and
   catalyst sections to the current snapshot. Allow partial results and report

@@ -487,6 +487,17 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_earnings_review(
+        symbol: str, inputs: dict[str, Any] | None = None, no_cache: bool = False
+    ) -> dict[str, Any]:
+        """Compare results to cited pre-release consensus, guidance and model inputs."""
+        return _call(
+            "earnings-review",
+            lambda: c().get_earnings_review(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

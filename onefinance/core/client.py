@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.research import ResearchBatch
+    from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.series import PriceReference, PriceSeries
@@ -937,6 +938,14 @@ class OneFinanceClient:
         from onefinance.core.preview import build_preview
 
         return build_preview(self, symbol, peers=peers, no_cache=no_cache)
+
+    def get_earnings_review(
+        self, symbol: str, *, inputs: dict[str, Any] | None = None, no_cache: bool = False
+    ) -> EarningsReview:
+        """Compare results to cited pre-release consensus, guidance and model inputs."""
+        from onefinance.core.review import build_review
+
+        return build_review(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""

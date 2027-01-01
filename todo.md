@@ -171,7 +171,7 @@ within a priority. Check each item in its implementation commit.
   Combine next date, confirmation, session, consensus, prior surprises, eight-
   quarter trends, peer prints and event-risk inputs. Show how much history
   exists.
-- [ ] R040 **Earnings review** (Reuse)
+- [x] R040 **Earnings review** (Reuse)
   Return actual versus pre-print consensus, prior company range and supplied
   analyst model. Compute signed and percentage variance only on comparable
   definitions.

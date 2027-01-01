@@ -1201,6 +1201,49 @@ def earnings_preview(
 
 
 @app.command()
+def earnings_review(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    path: str | None = typer.Option(None, "--input", help="JSON file of dated, cited inputs."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare results to cited pre-release consensus, guidance and model inputs.
+
+    EXAMPLES
+      ofclient earnings-review ABC --input release.json
+    """
+    try:
+        from pathlib import Path
+
+        try:
+            inputs = (
+                json.loads(Path(path).read_text(encoding="utf-8")) if path is not None else None
+            )
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read input JSON.") from exc
+        if path is not None and not isinstance(inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_earnings_review(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "earnings-review",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("earnings-review", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

@@ -917,6 +917,27 @@ reports can use same-day expiry. Otherwise the first later expiry is used.
 The straddle includes time value through expiration. Inspect timestamps,
 session source, missing inputs and the report's estimated status.
 
+**Earnings review.** `ofclient earnings-review MSFT` shows the latest
+provider print. It leaves comparisons empty when consensus timing or
+definitions are unknown. For a full comparison, pass a quarterly release
+to `ofclient earnings-review ABC --input release.json` or
+`get_earnings_review("ABC", inputs=packet)`. Example with fictional inputs
+
+```json
+{"symbol":"ABC","fiscal_date":"2026-09-30","release_at":"2026-10-20T16:05:00-04:00","items":[
+  {"metric":"eps","kind":"actual","value":2,"unit":"USD/share","basis":"gaap","as_of":"2026-10-20T16:05:00-04:00","citation":"Q3 release p1"},
+  {"metric":"eps","kind":"guidance","low":1.6,"high":1.8,"unit":"USD/share","basis":"gaap","as_of":"2026-07-20T16:05:00-04:00","citation":"Q2 release p3"}
+]}
+```
+
+Use the same point format for `model` and `consensus`. Optional `snapshot`
+accepts the snapshot object from revisions. Match issuer and fiscal end,
+and ensure the unit and basis capture share class and adjustments. Only
+pre-release references qualify. Guidance uses the midpoint and additionally
+reports position versus both bounds. Percent variance divides actual minus
+reference by absolute reference, returning null at zero. Unknown definitions
+leave the raw observations visible without calculating a variance.
+
 ## Combined technical and fundamental screens
 
 ```bash

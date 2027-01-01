@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
+    from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.valuation import EnterpriseValue
@@ -251,6 +252,13 @@ class AsyncOneFinanceClient:
 
     async def get_identity(self, symbols: list[str], *, no_cache: bool = False) -> IdentityCheck:
         return await asyncio.to_thread(self._client.get_identity, symbols, no_cache=no_cache)
+
+    async def get_share_bridge(
+        self, symbol: str, *, limit: int = 3, no_cache: bool = False
+    ) -> ShareBridge:
+        return await asyncio.to_thread(
+            self._client.get_share_bridge, symbol, limit=limit, no_cache=no_cache
+        )
 
     async def get_statement_check(
         self,

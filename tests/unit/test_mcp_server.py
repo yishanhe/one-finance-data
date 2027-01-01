@@ -664,3 +664,24 @@ async def test_documented_agent_workflows(server: MCPServer) -> None:
                 <= set(schema["properties"])
             )
             assert tool.annotations and tool.annotations.read_only_hint
+
+
+@pytest.mark.asyncio
+async def test_shares_cli_and_mcp(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_comps import row_fixture
+    from tests.unit.test_research import research_client
+    from tests.unit.test_valuation import SHEET
+
+    with research_client(tmp_path) as client:
+        assert isinstance(client.get_financials, Mock)
+        client.get_financials.side_effect = [row_fixture().income, [SHEET]] * 2
+        client.get_corporate_actions = Mock(return_value=[])  # type: ignore[method-assign]
+        cli = invoke(client, ["shares", "ABC", "--limit", "1"])
+        response = await build_server(client).call_tool(
+            "get_share_bridge", {"symbol": "ABC", "limit": 1}
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert response.structured_content["data"] == cli["data"]

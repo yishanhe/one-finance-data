@@ -70,6 +70,20 @@ _DEFAULT_UA = "onefinance (https://pypi.org/project/onefinance; contact via proj
 
 # XBRL us-gaap tag fallbacks per normalised field. First tag with data for a
 # period wins. Anchor field (first key) gates whether a period is emitted.
+_SHARE_ACTIVITY = {
+    "shares_repurchased": ["StockRepurchasedDuringPeriodShares"],
+    "shares_repurchased_and_retired": ["StockRepurchasedAndRetiredDuringPeriodShares"],
+    "shares_new_issues": ["StockIssuedDuringPeriodSharesNewIssues"],
+    "shares_employee_purchase_plan": ["StockIssuedDuringPeriodSharesEmployeeStockPurchasePlans"],
+    "shares_options_and_warrants_dilution": [
+        "IncrementalCommonSharesAttributableToCallOptionsAndWarrants"
+    ],
+    "shares_nonoption_awards_vested": [
+        "ShareBasedCompensationArrangementByShareBasedPaymentAward"
+        "EquityInstrumentsOtherThanOptionsVestedInPeriod"
+    ],
+}
+
 _INCOME_TAGS: dict[str, list[str]] = {
     "revenue": [
         "RevenueFromContractWithCustomerExcludingAssessedTax",
@@ -102,6 +116,7 @@ _INCOME_TAGS: dict[str, list[str]] = {
         "NetIncomeLossAvailableToCommonStockholdersDiluted",
         "NetIncomeLoss",
     ],
+    **_SHARE_ACTIVITY,
     "weighted_avg_shares_basic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
     "weighted_avg_shares_diluted": ["WeightedAverageNumberOfDilutedSharesOutstanding"],
 }
@@ -632,6 +647,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         preferred_dividends=val("preferred_dividends"),
                         net_income_attributable=val("net_income_attributable"),
                         net_income_common=val("net_income_common"),
+                        **{field: val(field) for field in _SHARE_ACTIVITY},
                         weighted_avg_shares_basic=val("weighted_avg_shares_basic"),
                         weighted_avg_shares_diluted=val("weighted_avg_shares_diluted"),
                     )

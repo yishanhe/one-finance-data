@@ -64,6 +64,7 @@ _FRESHNESS: dict[str, str] = {
     "options-analytics": "B",
     "gex": "B",
     "identity": "A",
+    "shares": "A",
     "statement-check": "A",
     "comps": "B",
     "research": "B",
@@ -202,6 +203,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
     "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
+    "shares": [
+        "ofclient shares MSFT --limit 1",
+        "ofclient shares NVDA --fields periods.0.dilution_pct",
+    ],
     "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
     "comps-replay": ["ofclient comps-replay comparison.json"],
     "comps": [
@@ -795,6 +800,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
+    from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
     from onefinance.core.valuation import EnterpriseValue
@@ -842,6 +848,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "market-status": m.MarketStatus,
         "industry": m.SectorInfo,
         "identity": IdentityCheck,
+        "shares": ShareBridge,
         "statement-check": StatementCheck,
         "comps-replay": PeerComparison,
         "comps": PeerComparison,
@@ -873,6 +880,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "identity":
             base["row_fields"] = describe(Listing)["fields"]
+        if name == "shares":
+            base["period_fields"] = describe(SharePeriod)["fields"]
         if name == "statement-check":
             base["period_fields"] = describe(PeriodCheck)["fields"]
         if name in {"comps", "comps-replay"}:

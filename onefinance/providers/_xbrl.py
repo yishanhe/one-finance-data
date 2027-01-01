@@ -3,6 +3,8 @@
 # DebtCurrent includes current maturities. ShortTermBorrowings may include
 # CommercialPaper. Neither breakdown is additive with its parent.
 CAPITAL_TAGS = {
+    "shares_outstanding_end": ["CommonStockSharesOutstanding"],
+    "shares_issued_end": ["CommonStockSharesIssued"],
     "accounts_receivable": ["AccountsReceivableNetCurrent"],
     "accounts_payable": ["AccountsPayableCurrent"],
     "operating_lease_rou_asset": ["OperatingLeaseRightOfUseAsset"],

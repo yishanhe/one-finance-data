@@ -356,6 +356,7 @@ ofclient financials AAPL --statement cashflow --period discrete --citations --li
 ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
+ofclient shares NVDA --limit 3              # EDGAR dilution and split evidence
 ofclient identity GOOG GOOGL                 # share classes and common issuer
 ofclient identity BABA TSM                  # ordinary shares per ADS
 ofclient infos AAPL MSFT
@@ -1355,6 +1356,24 @@ Income rows include `net_income_attributable` (parent), `net_income_common`
 `eps_diluted` stay the reported values. Check EPS against `net_income_common`
 and the matching weighted share count. Alpha Vantage income statements have
 neither common income nor weighted-share fields.
+
+**Share bridge.** `ofclient shares NVDA --limit 3` and
+`get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
+`shares_outstanding_end` and `shares_issued_end` are ending balances.
+Weighted basic and diluted shares cover the fiscal year. With matching
+units and a common filing accession, `incremental_diluted_shares` equals
+diluted minus basic and `dilution_pct` divides that difference by basic
+shares and multiplies by 100. These measures describe EPS dilution.
+
+`share_activity` lists available counts from the filing, including new
+issues, employee purchases, repurchases, retirements, vested awards and
+incremental dilution from options and warrants. Categories can overlap.
+Inspect individual citations and split bases. Missing activity is unknown.
+Splits are dated events from corporate actions. They are never automatically
+reapplied to filed share counts. `eps_using_common` compares common net
+income divided by weighted shares with reported EPS. A gap over half a cent
+flags a possible numerator adjustment or rounding. Reported EPS is preserved.
+The balance sheet share fields also appear in Finnhub when available.
 
 **Income statement detail.** Inspect `pretax_income`, `income_tax_expense`,
 `operating_expenses`, `interest_income`, `interest_expense` and

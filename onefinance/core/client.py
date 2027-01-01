@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
+    from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.valuation import EnterpriseValue
@@ -771,6 +772,14 @@ class OneFinanceClient:
         from onefinance.core.identity import identity_check
 
         return identity_check(self, symbols, no_cache)
+
+    def get_share_bridge(
+        self, symbol: str, *, limit: int = 3, no_cache: bool = False
+    ) -> ShareBridge:
+        """Compare EDGAR annual ending and weighted shares with issuance and split evidence."""
+        from onefinance.core.shares import build_shares
+
+        return build_shares(self, symbol, limit, no_cache)
 
     def get_statement_check(
         self,

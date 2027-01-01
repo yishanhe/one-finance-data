@@ -198,6 +198,13 @@ class IncomeStatement(_FinancialStatement):
     net_income_common: float | None = None
     weighted_avg_shares_basic: float | None = None
     weighted_avg_shares_diluted: float | None = None
+    # Supplemental share activity from the filing, potentially overlapping.
+    shares_repurchased: float | None = None
+    shares_repurchased_and_retired: float | None = None
+    shares_new_issues: float | None = None
+    shares_employee_purchase_plan: float | None = None
+    shares_options_and_warrants_dilution: float | None = None
+    shares_nonoption_awards_vested: float | None = None
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
@@ -222,6 +229,8 @@ class BalanceSheet(_FinancialStatement):
     # Broader totals overlap individual components. Preserve source scope.
     accounts_receivable: float | None = None
     accounts_payable: float | None = None
+    shares_outstanding_end: float | None = None
+    shares_issued_end: float | None = None
     operating_lease_rou_asset: float | None = None
     net_ppe: float | None = None
     gross_ppe: float | None = None

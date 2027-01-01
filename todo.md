@@ -122,7 +122,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R102 **Broader capital expenditure disclosures** (Adapter)
   Check NVDA's PaymentsToAcquireProductiveAssets against the filed cash-flow
   line and separate broader productive assets from PP&E before deriving FCF.
-- [ ] R020 **Dilution and share bridge** (Adapter)
+- [x] R020 **Dilution and share bridge** (Adapter)
   Separate period-end, basic and diluted weighted shares. Trace buybacks,
   issuance, options, awards and splits. Flag potential EPS numerator
   adjustments.

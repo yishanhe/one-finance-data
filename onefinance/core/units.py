@@ -11,7 +11,7 @@ type Statement = IncomeStatement | BalanceSheet | CashFlow
 
 
 def statement_unit(field: str, currency: str) -> str:
-    if field.startswith("weighted_avg_shares_"):
+    if field.startswith(("weighted_avg_shares_", "shares_")):
         return "shares"
     if field.startswith("eps_"):
         return f"{currency}/shares"

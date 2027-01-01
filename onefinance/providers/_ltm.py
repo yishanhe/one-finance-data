@@ -141,7 +141,7 @@ def latest_ltm(
     history: dict[str, list[StatementCitation]] = {}
     values: dict[str, Any] = {name: None for name in fields}
     for name in fields:
-        if name.startswith(("eps_", "weighted_avg_shares_")):
+        if name.startswith(("eps_", "weighted_avg_shares_", "shares_")):
             coverage[name] = StatementCoverage(gaps=["non_additive"])
             continue
         gaps = []

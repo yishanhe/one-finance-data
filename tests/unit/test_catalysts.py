@@ -63,7 +63,13 @@ def feeds() -> Mock:
             fetched_at=NOW,
         ),
         EconomicEvent(
-            event="Prices", event_date=TOMORROW, event_time="08:30", source="other", fetched_at=NOW
+            event="Prices",
+            event_date=TOMORROW,
+            event_time="08:30",
+            previous_original=2,
+            previous_revised=2,
+            source="other",
+            fetched_at=NOW,
         ),
     ]
     client.get_ipo_calendar.return_value = [
@@ -149,6 +155,8 @@ def test_calendar_combines_matching_dates_and_keeps_previous_values(
     future = {e["kind"]: e for e in data["upcoming"]}
     assert len(data["upcoming"]) == 3
     assert future["macro"]["timezone"] is None
+    assert future["macro"]["revisions"] == []
+    assert future["macro"]["details"]["prior_revision"] == 0
     assert future["dividend"]["details"] == {"basis": "quote_ex_date"}
     report = future["earnings"]
     assert report["confirmation"] == "confirmed" and report["timing"] == "amc"

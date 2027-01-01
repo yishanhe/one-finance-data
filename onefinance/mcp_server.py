@@ -1976,9 +1976,11 @@ def build_server(
     def get_economic_calendar(
         start: date | None = None, end: date | None = None, country: str | None = None
     ) -> dict[str, Any]:
-        """Scheduled macro releases (CPI, PPI, GDP, jobs, central banks) with
-        estimate, actual, and previous values. Dates and times are UTC. Defaults to
-        the next 7 days; country is an ISO code such as "US". Works with no API key.
+        """Macro releases for the next seven days by default. Filter by ISO
+        country code such as US. Signed actual_minus_estimate and
+        actual_minus_prior use the reported unit. Check unit_basis, prior_basis,
+        prior_revision and prior_revision_status. Only verified times populate
+        scheduled_at. Missing inputs give null. Works without an API key.
         """
         return _call("macro", lambda: c().get_economic_calendar(start, end, country=country))
 

@@ -181,6 +181,7 @@ app = typer.Typer(
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
+      Use macro --country US for scheduled releases, signed surprises and prior revisions.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
@@ -5464,13 +5465,15 @@ def macro(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Fetch the macro economic calendar for a date range. Returns scheduled
-    releases: CPI, GDP, FOMC, NFP, PMI, retail sales, and more. Type A
-    endpoint — cached 4 hours.
+    Fetch macro releases such as CPI, GDP and payrolls. Signed differences
+    actual_minus_estimate and actual_minus_prior use the reported unit.
+    Check prior_basis, prior_revision, unit_basis and timezone_basis.
+    Only verified timestamps populate scheduled_at. Missing inputs give
+    null. Cached for four hours.
 
     WHEN TO USE
       Anticipating market-moving events, macro-overlay analysis, event-driven
-      strategies.
+      strategies, reviewing signed macro surprises and prior revisions.
 
     WHEN NOT TO USE
       For earnings events use `ofclient calendar`. For per-symbol historical

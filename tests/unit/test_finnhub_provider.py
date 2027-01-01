@@ -1263,6 +1263,16 @@ class TestGetEconomicCalendar:
         assert results[0].country == "US"
         assert results[0].impact == "high"
         assert results[0].previous == 234.0
+        assert (results[0].timezone, results[0].timezone_basis, results[0].scheduled_at) == (
+            None,
+            "unknown",
+            None,
+        )
+        assert (
+            results[0].unit_basis,
+            results[0].prior_basis,
+            results[0].prior_revision_status,
+        ) == ("provider", "provider_unspecified", "unknown")
         assert results[0].source == "finnhub"
 
     def test_date_without_time(self, provider: FinnhubProvider) -> None:
@@ -1270,6 +1280,7 @@ class TestGetEconomicCalendar:
             results = provider.get_economic_calendar()
         assert results[1].event_time is None
         assert results[1].event_date.isoformat() == "2025-07-30"
+        assert (results[1].timezone_basis, results[1].scheduled_at) == ("date_only", None)
 
     def test_with_date_range(self, provider: FinnhubProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(self._payload)):

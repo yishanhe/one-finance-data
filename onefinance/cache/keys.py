@@ -51,6 +51,9 @@ def make_key(data_type: str, **params: Any) -> str:
         normalised["cache_version"] = 14
     elif data_type == "sec_filings":
         normalised["cache_version"] = 8
+    elif data_type == "economic_calendar":
+        # Yahoo's "Revised from" is the original prior, not the current prior.
+        normalised["cache_version"] = 2
     elif data_type == "earnings":
         # Fiscal labels, period spans and SEC acceptance timestamps.
         normalised["cache_version"] = 7

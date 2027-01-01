@@ -408,7 +408,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R085 **Treasury curve summary** (Reuse)
   Show latest maturities, 10Y less 2Y and 10Y less 3M in basis points, changes
   over dated windows and curve shape.
-- [ ] R086 **Macro surprises** (Reuse)
+- [x] R086 **Macro surprises** (Reuse)
   Compute actual versus consensus and prior by release, with units, timestamps,
   country and revision flags. Leave direction interpretation to the agent.
 

@@ -271,6 +271,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient brief --views indices,rates,credit",
         "ofclient brief --watchlist growth --views quotes,news,filings",
     ],
+    "macro": [
+        "ofclient macro",
+        "ofclient macro --country US",
+        "ofclient macro --start 2026-12-01 --end 2026-12-31 --country US",
+    ],
     "calendar": [
         "ofclient calendar --symbol AAPL",
         "ofclient calendar --catalysts AAPL MSFT --country US",
@@ -644,6 +649,19 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 "spreads_bp": "basis points",
                 "changes": "basis points",
             },
+        )
+    if name == "macro":
+        capability["surprises"] = dict(
+            signed_differences=["actual_minus_estimate", "actual_minus_prior", "prior_revision"],
+            prior_basis=["revised", "original", "provider_unspecified", "missing"],
+            prior_revision_status=["revised", "unchanged", "unreported", "unknown"],
+            timezone_basis=["adapter_utc", "provider", "unknown", "date_only"],
+            unit_basis=["provider", "unknown"],
+            direction_interpretation="caller",
+            zero_vs_null=(
+                "null marks missing numbers, unknown units or unknown/unreported revisions. "
+                "0.0 is an exact zero difference or revision"
+            ),
         )
     if name == "calendar":
         from onefinance.core.catalysts import Catalyst, CatalystCalendar

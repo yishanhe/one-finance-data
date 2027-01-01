@@ -11,10 +11,13 @@ response) for full audit trail.
 
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Annotated, Literal
+import math
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
+from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 # ---------------------------------------------------------------------------
 # Base model & common annotated types
@@ -765,24 +768,123 @@ class EarningsCalendarEntry(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
+def _signed_diff(left: float | None, right: float | None) -> float | None:
+    """Return ``left - right`` without binary float noise, or ``None`` if unavailable."""
+    if left is None or right is None:
+        return None
+    diff = float(Decimal(str(left)) - Decimal(str(right)))
+    if not math.isfinite(diff):
+        return None
+    return 0.0 if diff == 0.0 else diff
+
+
+def _combine_scheduled_at(event_date: date, event_time: str, timezone: str) -> datetime | None:
+    """Combine a date, HH:MM clock time and verified timezone into an aware datetime."""
+    try:
+        parsed_time = time.fromisoformat(event_time)
+        tz = UTC if timezone == "UTC" else ZoneInfo(timezone)
+    except (ValueError, ZoneInfoNotFoundError, KeyError):
+        return None
+    return datetime.combine(event_date, parsed_time, tz)
+
+
 class EconomicEvent(FinanceModel):
     """A scheduled macroeconomic data release or central bank event."""
 
     event: str
     event_date: date
-    event_time: str | None = None  # HH:MM UTC when known
+    event_time: str | None = None  # HH:MM when known; check timezone and timezone_basis
+    timezone: str | None = None  # IANA or "UTC" only when verified; else None
+    timezone_basis: Literal["adapter_utc", "provider", "unknown", "date_only"] = "unknown"
+    scheduled_at: AwareDatetime | None = None  # Aware timestamp only when timezone is verified
     country: str | None = None  # ISO 3166-1 alpha-2 (e.g. "US", "EU")
     currency: str | None = None  # currency affected (e.g. "USD")
-    unit: str | None = None  # e.g. "%", "K", "B"
+    unit: str | None = None  # provider unit (e.g. "%", "K", "B"), or None when unknown
+    unit_basis: Literal["provider", "unknown"] = "unknown"
     estimate: float | None = None
     actual: float | None = None
     previous: float | None = None
     previous_original: float | None = None
     previous_revised: float | None = None
+    prior_basis: Literal["revised", "original", "provider_unspecified", "missing"] = "missing"
+    # True when provider evidence shows a revised prior, False when original
+    # and revised are both reported equal (zero revision), None when unreported
+    # or unknown.
+    previous_is_revised: bool | None = None
+    prior_revision_status: Literal["revised", "unchanged", "unreported", "unknown"] = "unknown"
+    prior_revision: float | None = None  # signed previous_revised - previous_original
+    actual_minus_estimate: float | None = None  # signed actual - estimate in reported unit
+    actual_minus_prior: float | None = None  # signed actual - previous (see prior_basis)
     reference_period: str | None = None
     impact: str | None = None  # "high", "medium", "low", or None
     source: str
     fetched_at: datetime
+
+    @model_validator(mode="after")
+    def _populate_macro_fields(self) -> Self:
+        def _set(name: str, value: object) -> None:
+            object.__setattr__(self, name, value)
+
+        for field in ("event_time", "timezone", "country", "currency", "unit", "reference_period"):
+            if getattr(self, field) == "":
+                _set(field, None)
+        for field in ("estimate", "actual", "previous", "previous_original", "previous_revised"):
+            value = getattr(self, field)
+            if value is not None and not math.isfinite(value):
+                _set(field, None)
+
+        _set("unit_basis", "provider" if self.unit is not None else "unknown")
+
+        tz = self.timezone
+        if self.event_time is None:
+            tz, tz_basis, scheduled = None, "date_only", None
+        elif self.source == "yfinance" and (
+            tz == "UTC" or not {"timezone", "timezone_basis"}.intersection(self.model_fields_set)
+        ):
+            # The Yahoo adapter converts each aware event timestamp to UTC.
+            tz, tz_basis = "UTC", "adapter_utc"
+            scheduled = _combine_scheduled_at(self.event_date, self.event_time, tz)
+        elif tz:
+            tz_basis = "provider"
+            scheduled = _combine_scheduled_at(self.event_date, self.event_time, tz)
+        else:
+            tz_basis, scheduled = "unknown", None
+        _set("timezone", tz)
+        _set("timezone_basis", tz_basis)
+        _set("scheduled_at", scheduled)
+
+        orig, rev = self.previous_original, self.previous_revised
+        prev = self.previous
+        if prev is None and rev is not None:
+            prev = rev
+        if prev is None:
+            prior_basis = "missing"
+        elif prev == rev:
+            prior_basis = "revised"
+        elif prev == orig:
+            prior_basis = "original"
+        else:
+            prior_basis = "provider_unspecified"
+        prior_revision = _signed_diff(rev, orig)
+        if prior_revision is not None:
+            is_revised: bool | None = prior_revision != 0.0
+            rev_status: Literal["revised", "unchanged", "unreported", "unknown"] = (
+                "revised" if is_revised else "unchanged"
+            )
+        elif rev is not None:
+            is_revised, rev_status = True, "revised"
+        else:
+            is_revised = None
+            rev_status = "unreported" if orig is not None and prev is not None else "unknown"
+
+        _set("previous", prev)
+        _set("prior_basis", prior_basis)
+        _set("previous_is_revised", is_revised)
+        _set("prior_revision_status", rev_status)
+        _set("prior_revision", prior_revision)
+        _set("actual_minus_estimate", _signed_diff(self.actual, self.estimate))
+        _set("actual_minus_prior", _signed_diff(self.actual, prev))
+        return self
 
 
 class TreasuryRate(FinanceModel):

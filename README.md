@@ -487,7 +487,7 @@ ofclient industry semiconductors
 ofclient market-status                      # is the US market open now?
 ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
-ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
+ofclient macro --country US                 # macro releases, signed surprises and prior revisions, no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
 ofclient treasury --curve                   # latest yields, spreads and changes
 ofclient statement-check AAPL --limit 1     # compare two statement providers
@@ -3139,6 +3139,35 @@ feed fails, `inflation.error` gives the cause and nominal results remain
 available. The two feeds have independent caches. Omit `--provider` or
 choose `treasury` for this mode.
 
+## Macro surprises
+
+```bash
+ofclient macro --country US
+ofclient macro --start 2026-12-01 --end 2026-12-31 --country US
+```
+
+Python, Async and MCP return the same fields through
+`get_economic_calendar(start, end, country=...)`.
+
+- `actual_minus_estimate` and `actual_minus_prior` are signed differences
+  in the release's reported unit. A positive value means the release was
+  higher. The market impact depends on the indicator. Missing inputs give
+  `null`. A difference of zero means the values matched.
+- `previous` is the prior used in the comparison. Check `prior_basis` for
+  `revised`, `original`, `provider_unspecified` or `missing`. Yahoo's
+  `Last` gives the current prior. Its `Revised` column gives the original
+  value. An original alone cannot establish the current prior.
+- `prior_revision` is `previous_revised - previous_original`. An equal
+  pair gives zero and `previous_is_revised=false`. Without evidence of a
+  revision the flag is null. `prior_revision_status` distinguishes
+  `revised`, `unchanged`, `unreported` and `unknown`.
+- Check `country`, `unit` and `unit_basis` before comparing releases.
+  Yahoo omits units and yfinance can replace reported zeros with missing
+  values. FMP and Finnhub supply a single prior without revision history.
+- `scheduled_at` requires a verified timezone. Yahoo event dates and times
+  use UTC. FMP and Finnhub retain the reported clock time with an unknown
+  timezone. Date-only releases have `timezone_basis="date_only"`.
+
 ## Watchlist catalyst calendar
 
 ```bash
@@ -3167,9 +3196,9 @@ Plain `calendar` still returns the earnings list.
   same-day Yahoo row can supply missing timing. Inspect `details.next_earnings`
   and `details.timing_evidence` for independent estimates and timestamps.
 - Yahoo macro rows retain `previous_original`, `previous_revised` and
-  `reference_period` when available. `previous` uses the revised value if
-  present. Each event lists provider revisions and any changes observed
-  against an earlier snapshot. Save the full JSON and use `--previous FILE`
+  `reference_period` when available. Each event lists provider revisions
+  and any changes observed against an earlier snapshot. Save the full JSON
+  and use `--previous FILE`
   or pass its `data` object as `previous` with the same tickers and country.
   Comparison requires unique matches and a newer observation from the same
   source. Only earnings with a fiscal year and quarter can match across

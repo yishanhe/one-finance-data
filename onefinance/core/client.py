@@ -3420,7 +3420,10 @@ class OneFinanceClient:
     ) -> list[EconomicEvent]:
         """Fetch macro economic events for a date range.
 
-        Type A endpoint — cached 4 hours by default.
+        Cached for four hours by default. Signed actual_minus_estimate and
+        actual_minus_prior use the provider's unit. Check prior_basis and
+        prior_revision_status before interpreting changes. Only verified
+        timestamps populate scheduled_at. Missing inputs give None.
 
         Parameters
         ----------

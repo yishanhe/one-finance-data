@@ -1539,6 +1539,7 @@ class AsyncOneFinanceClient:
         provider: str | None = None,
         ttl: int | None = None,
     ) -> list[EconomicEvent]:
+        """Fetch macro releases with signed surprises, prior basis and timezone provenance."""
         return await asyncio.to_thread(
             self._client.get_economic_calendar,
             start=start,

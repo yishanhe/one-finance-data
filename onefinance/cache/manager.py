@@ -1034,6 +1034,9 @@ class CacheManager:
 
     @staticmethod
     def _calendar_index_key(calendar_type: str) -> str:
+        if calendar_type == "economic_calendar":
+            # Covering ranges must not resurrect a previous mapping's exact keys.
+            return f"calendar_index:{make_key(calendar_type)}"
         return f"calendar_index:{calendar_type}"
 
     def find_covering_calendar_range(

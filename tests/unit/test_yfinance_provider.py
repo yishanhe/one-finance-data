@@ -1767,17 +1767,23 @@ class TestGetEconomicCalendar:
     def test_maps_rows_and_drops_day_past_end(self, provider: YFinanceProvider) -> None:
         df = pd.DataFrame(
             {
-                "Region": ["US", "GB", "US"],
+                "Region": ["US", "GB", "US", "US"],
                 "Event Time": pd.to_datetime(
-                    ["2026-12-10 13:30", "2026-12-09 07:00", "2026-12-11 13:30"], utc=True
+                    [
+                        "2026-12-10 13:30",
+                        "2026-12-09 07:00",
+                        "2026-12-09 13:30",
+                        "2026-12-11 13:30",
+                    ],
+                    utc=True,
                 ),
-                "For": ["Nov", "Oct", "Nov"],
-                "Actual": [2.9, float("nan"), float("nan")],
-                "Expected": [2.8, 0.1, 0.3],
-                "Last": [3.0, 0.2, 0.4],
-                "Revised": [3.1, float("nan"), float("nan")],
+                "For": ["Nov", "Oct", "Oct", "Nov"],
+                "Actual": [2.9, float("nan"), 1.7, float("nan")],
+                "Expected": [2.8, 0.1, 1.6, 0.3],
+                "Last": [3.0, 0.2, float("nan"), 0.4],
+                "Revised": [3.1, float("nan"), 1.5, float("nan")],
             },
-            index=pd.Index(["CPI YY", "GDP MM", "PPI MM"], name="Event"),
+            index=pd.Index(["CPI YY", "GDP MM", "Core PCE", "PPI MM"], name="Event"),
         )
         cal = MagicMock()
         cal.get_economic_events_calendar.side_effect = lambda limit, offset, **_: (
@@ -1789,17 +1795,49 @@ class TestGetEconomicCalendar:
         assert mock_cls.call_args.kwargs["end"] == date(2026, 12, 11)
         assert [(e.event, e.event_date, e.event_time) for e in events] == [
             ("GDP MM", date(2026, 12, 9), "07:00"),
+            ("Core PCE", date(2026, 12, 9), "13:30"),
             ("CPI YY", date(2026, 12, 10), "13:30"),
         ]
-        cpi = events[1]
-        assert (cpi.country, cpi.actual, cpi.estimate, cpi.previous) == ("US", 2.9, 2.8, 3.1)
+        gdp, pce, cpi = events
+        assert (cpi.country, cpi.actual, cpi.estimate, cpi.previous) == ("US", 2.9, 2.8, 3.0)
         assert (cpi.reference_period, cpi.previous_original, cpi.previous_revised) == (
             "Nov",
-            3.0,
             3.1,
+            3.0,
         )
-        assert events[0].actual is None
-        assert events[0].previous == 0.2
+        assert (cpi.timezone, cpi.timezone_basis, cpi.unit_basis) == (
+            "UTC",
+            "adapter_utc",
+            "unknown",
+        )
+        assert cpi.scheduled_at == datetime(2026, 12, 10, 13, 30, tzinfo=UTC)
+        assert (cpi.actual_minus_estimate, cpi.actual_minus_prior) == (0.1, -0.1)
+        assert (
+            cpi.prior_basis,
+            cpi.previous_is_revised,
+            cpi.prior_revision_status,
+            cpi.prior_revision,
+        ) == ("revised", True, "revised", -0.1)
+        assert (gdp.actual, gdp.previous, gdp.previous_original, gdp.previous_revised) == (
+            None,
+            0.2,
+            None,
+            None,
+        )
+        assert (gdp.prior_basis, gdp.previous_is_revised, gdp.prior_revision_status) == (
+            "provider_unspecified",
+            None,
+            "unknown",
+        )
+        assert gdp.actual_minus_prior is None
+        assert (pce.previous, pce.previous_original, pce.previous_revised) == (None, 1.5, None)
+        assert (
+            pce.prior_basis,
+            pce.previous_is_revised,
+            pce.prior_revision_status,
+            pce.prior_revision,
+        ) == ("missing", None, "unknown", None)
+        assert (pce.actual_minus_estimate, pce.actual_minus_prior) == (0.1, None)
         assert cpi.source == "yfinance"
 
 

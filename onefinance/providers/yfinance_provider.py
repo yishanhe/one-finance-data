@@ -1263,8 +1263,18 @@ class YFinanceProvider(BaseProvider):
     ) -> list[EconomicEvent]:
         """Fetch macro events via ``yf.Calendars.get_economic_events_calendar``.
 
-        ``event_date`` and ``event_time`` are UTC. ``previous`` is Yahoo's
-        revised prior value when it has one, else the prior value.
+        ``event_date``, ``event_time`` and ``scheduled_at`` are converted to UTC
+        by this adapter (``timezone="UTC"``, ``timezone_basis="adapter_utc"``).
+        Per ``yfinance.calendars``, ``Last`` is ``prior_release_actual``
+        ("Prior to This") and ``Revised`` is ``originally_reported_actual``
+        ("Revised from"). When both are present, ``previous_original`` is
+        ``Revised`` while ``previous_revised`` and ``previous`` are ``Last``.
+        When only ``Last`` is present, revision evidence stays unknown. When
+        only ``Revised`` is present, ``previous_original`` is preserved and
+        ``previous`` stays ``None`` so an obsolete original never feeds
+        ``actual_minus_prior``. Yahoo provides no unit column, so ``unit`` stays
+        ``None`` (``unit_basis="unknown"``). Upstream ``yfinance`` replaces
+        ``0.0`` with ``NaN`` in calendar value columns.
         """
         now = utc_now()
         start_d = start or date.today()
@@ -1298,19 +1308,22 @@ class YFinanceProvider(BaseProvider):
                         moment = pd.Timestamp(ts).tz_convert("UTC")
                         if not chunk_start <= moment.date() <= chunk_end:
                             continue
-                        revised = _cell_float(row.get("Revised"))
-                        original = _cell_float(row.get("Last"))
+                        last = _cell_float(row.get("Last"))
+                        revised_from = _cell_float(row.get("Revised"))
+                        has_both = last is not None and revised_from is not None
                         results.append(
                             EconomicEvent(
                                 event=event,
                                 event_date=moment.date(),
                                 event_time=moment.strftime("%H:%M"),
+                                timezone="UTC",
+                                timezone_basis="adapter_utc",
                                 country=_cell_str(row.get("Region")),
                                 actual=_cell_float(row.get("Actual")),
                                 estimate=_cell_float(row.get("Expected")),
-                                previous=revised if revised is not None else original,
-                                previous_original=original,
-                                previous_revised=revised,
+                                previous=last,
+                                previous_original=revised_from,
+                                previous_revised=last if has_both else None,
                                 reference_period=_cell_str(row.get("For")),
                                 source=_SOURCE,
                                 fetched_at=now,

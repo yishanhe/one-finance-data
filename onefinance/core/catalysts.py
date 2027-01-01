@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
@@ -105,13 +105,11 @@ def _event(row: Observation) -> Catalyst:
     if isinstance(row, EconomicEvent):
         day, clock = row.event_date, row.event_time
         zone = None
-        # Only Yahoo's adapter explicitly converts an aware timestamp to UTC.
-        if clock and row.source == "yfinance":
-            details["timezone"] = "UTC"
-            instant = datetime.combine(day, time.fromisoformat(clock), UTC).astimezone(_ET)
+        if row.scheduled_at is not None:
+            instant = row.scheduled_at.astimezone(_ET)
             day, clock, zone = instant.date(), instant.strftime("%H:%M"), _ET.key
         changes = []
-        if row.previous_revised is not None:
+        if row.previous_is_revised:
             changes.append(
                 dict(
                     field="previous",

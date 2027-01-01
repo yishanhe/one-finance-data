@@ -257,6 +257,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_risk_scenarios",
         "get_volatility",
         "get_performance",
+        "get_action_history",
         "get_statement_check",
         "get_financials",
         "get_ratios",
@@ -1597,6 +1598,28 @@ def build_server(
         client = c()
         fetch = client.get_mutual_fund_holders if mutual_funds else client.get_institutional_holders
         return _call("holders", lambda: fetch(symbol))
+
+    @tool
+    def get_action_history(
+        symbol: str,
+        start: str,
+        end: str | None = None,
+        previous: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Dated US split and cash dividend history using Yahoo daily sessions.
+
+        Use YYYY-MM-DD dates. End defaults to the last completed session.
+        Dividends are USD per split-adjusted share. Ratios are new shares per old.
+        Check split_coverage and dividend_coverage separately. Supply a prior
+        data object with the same start to compare overlapping sessions."""
+        return _call(
+            "actions",
+            lambda: c().get_action_history(
+                symbol, start, end, previous=previous, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_corporate_actions(symbol: str) -> dict[str, Any]:

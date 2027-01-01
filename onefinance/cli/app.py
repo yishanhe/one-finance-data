@@ -160,6 +160,7 @@ app = typer.Typer(
       Use chart NVDA for a daily PNG or chart NVDA --inspect for JSON.
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
+      Use actions AAPL --start 2020-01-01 for dated dividend and split coverage.
       Use performance AAPL MSFT for total returns and benchmark risk.
       Use volatility NVDA for realized volatility. Add --implied for ATM IV spreads.
       Use options with --expiration for a chain or repeat --leg for a strategy.
@@ -2698,6 +2699,9 @@ def news(
 @app.command()
 def actions(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
+    start: str | None = typer.Option(None, help="YYYY-MM-DD. Use Yahoo daily action coverage."),
+    end: str | None = typer.Option(None, help="Last requested date. Requires --start."),
+    previous: str | None = typer.Option(None, help="Previous actions JSON file. Requires --start."),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2706,7 +2710,54 @@ def actions(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch corporate actions (dividends and splits)."""
+    """Fetch dividends and splits. Use --start for a dated US history.
+
+    Inspect split_coverage and dividend_coverage before interpreting empty results.
+    Use --previous with a saved history to compare overlapping sessions.
+
+    EXAMPLES
+      ofclient actions AAPL
+      ofclient actions AAPL --start 2020-07-01 --end 2020-09-30
+    """
+    if start is None and (end is not None or previous is not None):
+        raise InvalidArgumentError("--end and --previous require --start.")
+    if start is not None:
+        from pathlib import Path
+
+        from onefinance.cli._history import history_response
+        from onefinance.core.action_history import action_request
+
+        if provider not in (None, "yfinance"):
+            raise InvalidArgumentError("Dated actions use --provider yfinance.")
+        prior = None
+        if previous is not None:
+            try:
+                saved = json.loads(Path(previous).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read previous actions JSON.") from exc
+            if not isinstance(saved, dict) or not isinstance(saved.get("data", saved), dict):
+                raise InvalidArgumentError("Expected a previous actions history.")
+            prior = saved.get("data", saved)
+        client = _make_client(config)
+        if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
+            sym, first, last, _ = action_request(symbol, start, end, prior)
+            plan = history_response(
+                client,
+                "price",
+                sym,
+                first,
+                last,
+                no_cache=no_cache,
+                provider="yfinance",
+                ttl=None,
+                max_workers=1,
+                dry_run=True,
+            )
+            print_json(make_dry_run_envelope("actions", plan["plan"]))
+            return
+        history = client.get_action_history(symbol, start, end, previous=prior, no_cache=no_cache)
+        _emit(make_envelope("actions", history.model_dump(mode="json"), history.metadata()), fmt)
+        return
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 

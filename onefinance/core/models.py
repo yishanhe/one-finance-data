@@ -55,6 +55,7 @@ class PriceBar(FinanceModel):
     # None means event coverage or adjustment basis is unavailable. Zero means no split.
     split_ratio: Annotated[float, Field(ge=0)] | None = None
     split_adjusted: bool | None = None
+    cash_dividend: float | None = None  # Yahoo daily ex-session, split-adjusted per share
     # Raw chart metadata. Quotation units are case sensitive (GBp vs GBP).
     provider_symbol: str | None = None
     quote_unit: str | None = None

@@ -484,7 +484,7 @@ existing ofclient commands and sharing inputs across analyses.
   `price` with UTC start, local session date, revision, coverage and truncation
   reasons. Page backwards without overlapping boundaries. Test DST, early
   closes and provider history limits.
-- [ ] R122 **Corporate action history and revisions** (History)
+- [x] R122 **Corporate action history and revisions** (History)
   Extend `actions` with effective ex-session, currency per share after later
   splits, split ratio direction, revision evidence, coverage through date and
   staleness. Distinguish empty coverage from a verified absence of actions.

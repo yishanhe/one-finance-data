@@ -90,6 +90,7 @@ class TestGetPriceHistory:
                 "Low": [184.0, 185.5],
                 "Close": [185.64, 186.80],
                 "Volume": [50_000_000, 45_000_000],
+                "Dividends": [0.0, 0.25],
             },
             index=index,
         )
@@ -103,6 +104,7 @@ class TestGetPriceHistory:
         assert len(bars) == 2
         assert all(isinstance(b, PriceBar) for b in bars)
         assert bars[0].symbol == "AAPL"
+        assert [b.cash_dividend for b in bars] == [0.0, 0.25]
         assert bars[0].open == 185.0
         assert bars[0].close == 185.64
         assert bars[0].volume == 50_000_000

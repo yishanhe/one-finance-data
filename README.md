@@ -2861,6 +2861,41 @@ Use the same optional modeling inputs as above. One spot quote serves all expiri
   These [expiry payoffs](https://www.optionseducation.org/strategies/all-strategies/bull-call-spread-debit-call-spread)
   exclude fees, financing, early exercise and assignment.
 
+## Dated dividends and splits
+
+```bash
+ofclient actions AAPL --start 2020-07-01 --end 2020-09-30 > actions.json
+ofclient actions AAPL --start 2020-07-01 --previous actions.json --no-cache
+```
+
+Without `--start`, `actions` returns the existing provider list. With a start
+date it reads Yahoo daily history on completed US sessions. Python, Async and
+both MCP profiles expose `get_action_history("AAPL", "2020-07-01", end="2020-09-30")`.
+The end defaults to the last completed session. Check `through`, `stale`,
+`missing_sessions` and `issues`. Old cached bars can lack `cash_dividend`.
+Use `--no-cache` to refresh them.
+
+Each event has an effective `ex_session`, observation time and unit. A 4-for-1
+split has value 4 and a 1-for-5 reverse split has value 0.2. Yahoo dividends
+are USD per share on the provider's split-adjusted basis at fetch time.
+Later splits can change earlier amounts. Avoid adjusting twice. For example,
+[Apple's dividend history](https://investor.apple.com/dividend-history/default.aspx)
+shows the original August 2020 dividend. Yahoo reports USD 0.205 per share
+after the 4-for-1 split.
+
+Check `split_coverage` and `dividend_coverage` separately. `none_reported`
+requires a complete, settled USD history with explicit daily zeros for that
+field. This describes provider coverage only. A missing field or incomplete
+series yields `unknown`. An empty event array alone cannot establish absence.
+
+Pass the saved JSON or its data object with `--previous` (Python and MCP
+accept the data object as `previous`). Use the same symbol, start and a
+nondecreasing end. Only the overlap is compared. `revisions` contains
+observed before/after differences, including removals and additions. A null
+value means no comparison was possible or requested. An empty list means
+a fresh observation matched. Differences do not establish the cause or the
+original publication date.
+
 ## Benchmark performance and risk
 
 ```bash

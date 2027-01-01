@@ -49,6 +49,7 @@ from onefinance.core.news import NewsPage
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
@@ -848,6 +849,30 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_action_history(
+        self,
+        symbol: str,
+        start: str,
+        end: str | None = None,
+        *,
+        previous: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ActionHistory:
+        """Dated US split and cash dividend history using Yahoo daily sessions.
+
+        Use YYYY-MM-DD dates. End defaults to the last completed session.
+        Dividends are USD per split-adjusted share. Ratios are new shares per old.
+        Check split_coverage and dividend_coverage separately. Supply a prior
+        data object with the same start to compare overlapping sessions."""
+        return await asyncio.to_thread(
+            self._client.get_action_history,
+            symbol,
+            start,
+            end,
+            previous=previous,
+            no_cache=no_cache,
         )
 
     async def get_corporate_actions(

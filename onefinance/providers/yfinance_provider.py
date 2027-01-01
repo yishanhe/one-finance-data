@@ -610,6 +610,9 @@ class YFinanceProvider(BaseProvider):
                         date=bar_date,
                         timestamp=bar_ts,
                         split_ratio=_safe_float(row.get("Stock Splits")),
+                        cash_dividend=_safe_float(row.get("Dividends"))
+                        if interval == "1d"
+                        else None,
                         split_adjusted=True,
                         provider_symbol=listing,
                         exchange=exchange,

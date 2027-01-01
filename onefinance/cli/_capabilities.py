@@ -223,7 +223,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient options AAPL --expiration 2027-01-15",
         "ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005",
     ],
-    "actions": ["ofclient actions AAPL"],
+    "actions": [
+        "ofclient actions AAPL",
+        "ofclient actions AAPL --start 2020-07-01 --end 2020-09-30",
+    ],
     "analyst": ["ofclient analyst AAPL"],
     "dcf": ["ofclient dcf AAPL"],
     "earnings-date": ["ofclient earnings-date AAPL"],
@@ -387,6 +390,8 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
         "repeatable": True,
         "syntax": "YYYY-MM-DD:call|put:STRIKE:QUANTITY",
     },
+    ("actions", "--end"): {"requires": ["--start"]},
+    ("actions", "--previous"): {"requires": ["--start"]},
     ("performance", "--sessions"): {"minimum": 20, "maximum": 1260},
     ("performance", "--beta-window"): {"minimum": 3, "maximum": 1260},
     ("volatility", "--implied"): {"excludes": ["--as-of"]},
@@ -1257,6 +1262,16 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
+        if name == "actions":
+            from onefinance.core.action_history import ActionHistory, ActionPoint
+
+            base["with_start"] = dict(
+                data_shape="dict",
+                **describe(ActionHistory),
+                event_fields=describe(ActionPoint)["fields"],
+                python_method="get_action_history",
+                mcp_tool="get_action_history",
+            )
         if name == "performance":
             base.update(
                 python_method="get_performance",

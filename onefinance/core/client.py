@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
@@ -2327,6 +2328,25 @@ class OneFinanceClient:
             on_store=remember_source if provider is None else None,
         )
         return NewsPage(articles, query)
+
+    def get_action_history(
+        self,
+        symbol: str,
+        start: str,
+        end: str | None = None,
+        *,
+        previous: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ActionHistory:
+        """Dated US split and cash dividend history using Yahoo daily sessions.
+
+        Use YYYY-MM-DD dates. End defaults to the last completed session.
+        Dividends are USD per split-adjusted share. Ratios are new shares per old.
+        Check split_coverage and dividend_coverage separately. Supply a prior
+        data object with the same start to compare overlapping sessions."""
+        from onefinance.core.action_history import build_action_history
+
+        return build_action_history(self, symbol, start, end, previous, no_cache)
 
     def get_corporate_actions(
         self,

@@ -201,7 +201,7 @@ within a priority. Check each item in its implementation commit.
   Diff comparable MD&A, risks, litigation and market-risk sections across
   accessions. Return added, changed and removed passages with offsets on both
   sides.
-- [ ] R049 **Filing table extraction** (Adapter)
+- [x] R049 **Filing table extraction** (Adapter)
   Retain column periods, units, table titles, footnotes and cell locations from
   filing HTML or inline XBRL. Support text search across a bounded set of
   filings.
@@ -287,6 +287,14 @@ within a priority. Check each item in its implementation commit.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R110 **Multi-period guidance tables** (Adapter)
+  Use R049 headers to separate quarterly and annual outlook columns in R109.
+  Preserve original units, explicit plus/minus tolerances and the source of
+  each fiscal interval. Keep unresolved basis or date assignments in review.
+- [ ] R111 **Mixed EPS reconciliation tables** (Adapter)
+  Use R049 coordinates to distinguish dollar amounts, basic EPS and diluted
+  EPS in side-by-side R106 bridges. Verify each column independently against
+  the issuer's endpoints before exporting any adjustments.
 - [ ] R105 **Replay upstream calculations** (History)
   Include raw balance components, price bars and adjustment history to rebuild
   EV and returns before applying the comparison calculation.

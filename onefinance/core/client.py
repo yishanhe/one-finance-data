@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
+    from onefinance.core.filing_tables import FilingTables
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
@@ -1063,6 +1064,37 @@ class OneFinanceClient:
             section=section,
             before=before,
             after=after,
+            offset=offset,
+            limit=limit,
+            no_cache=no_cache,
+        )
+
+    def get_filing_tables(
+        self,
+        symbol: str,
+        *,
+        form: str = "10-K",
+        accession: str | None = None,
+        filings: int = 1,
+        query: str | None = None,
+        scope: str = "tables",
+        table: int | None = None,
+        offset: int = 0,
+        limit: int = 30,
+        no_cache: bool = False,
+    ) -> FilingTables:
+        """Search SEC filing tables or text with cited cell and character locations."""
+        from onefinance.core.filing_tables import build_filing_tables
+
+        return build_filing_tables(
+            self,
+            symbol,
+            form=form,
+            accession=accession,
+            filings=filings,
+            query=query,
+            scope=scope,
+            table=table,
             offset=offset,
             limit=limit,
             no_cache=no_cache,

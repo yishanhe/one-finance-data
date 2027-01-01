@@ -81,6 +81,7 @@ _FRESHNESS: dict[str, str] = {
     "reconciliations": "A",
     "release-guidance": "A",
     "filing-diff": "A",
+    "filing-tables": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -241,6 +242,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
     "release-guidance": ["ofclient release-guidance PLTR"],
     "filing-diff": ["ofclient filing-diff AAPL --section mda"],
+    "filing-tables": ["ofclient filing-tables AAPL --query sales --limit 5"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -844,6 +846,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.exhibits import Attachment, ExhibitPage
     from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
+    from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
@@ -923,6 +926,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "reconciliations": IssuerBridge,
         "release-guidance": ReleaseGuidance,
         "filing-diff": FilingDiff,
+        "filing-tables": FilingTables,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -995,6 +999,10 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["change_fields"] = describe(PassageChange)["fields"]
             base["passage_fields"] = describe(Passage)["fields"]
             base["source_fields"] = describe(SectionSource)["fields"]
+        if name == "filing-tables":
+            base["cell_fields"] = describe(TableCell)["fields"]
+            base["snippet_fields"] = describe(TextHit)["fields"]
+            base["filing_fields"] = describe(FilingSource)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

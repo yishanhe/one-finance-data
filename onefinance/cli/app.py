@@ -1564,6 +1564,65 @@ def filing_diff(
 
 
 @app.command()
+def filing_tables(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    accession: str | None = typer.Option(
+        None, "--accession", help="EDGAR accession, with or without dashes."
+    ),
+    form: str = typer.Option("10-K", "--form", help="Primary reports of type 10-K, 10-Q or 8-K."),
+    filings: int = typer.Option(1, "--filings", help="Search the latest 1 to 5 reports."),
+    query: str | None = typer.Option(
+        None, "--query", help="Literal case-insensitive row, title or text search."
+    ),
+    scope: str = typer.Option(
+        "tables", "--scope", help="tables for matching rows or text for document snippets."
+    ),
+    table: int | None = typer.Option(
+        None, "--table", help="Zero-based table number in the report."
+    ),
+    offset: int = typer.Option(0, "--offset", help="Skip this many cells or snippets."),
+    limit: int = typer.Option(30, "--limit", help="Return 1 to 200 cells or snippets."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Search SEC filing tables or text with cited cell and character locations.
+
+    EXAMPLES
+      ofclient filing-tables AAPL --query sales --limit 5
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_filing_tables(
+                symbol,
+                form=form,
+                accession=accession,
+                filings=filings,
+                query=query,
+                scope=scope,
+                table=table,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "filing-tables",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("filing-tables", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

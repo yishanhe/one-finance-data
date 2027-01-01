@@ -1047,6 +1047,20 @@ each accession's `filing-section` text, including line breaks. Empty spans
 mark insertions or deletions. The comparison is line-based, so reformatting
 can create changes. Use `next_offset` as `--offset` to page by change.
 
+**Table and document search.** `ofclient filing-tables MSFT --form 10-Q
+--filings 2 --query revenue` returns nonempty cells in matching rows or
+tables with matching titles. Use `--table 3` to select one table number.
+`ofclient filing-tables AAPL --scope text --query tariff --filings 2`
+returns snippets with half-open character offsets in the full filing text.
+`get_filing_tables` searches one to five recent primary 10-K, 10-Q or 8-K
+documents, or one `--accession`. Searches are literal and case-insensitive.
+Page with `--offset` and `--limit` (up to 200 cells or snippets).
+Table, row and column numbers start at zero and account for merged cells.
+Titles, notes, headers and unit labels use nearby text and may be incomplete.
+Inline XBRL facts retain source scale, sign, dimensions, dates, units and
+linked footnotes when available. Cell text is displayed as filed, without
+applying numeric scaling.
+
 ## Combined technical and fundamental screens
 
 ```bash

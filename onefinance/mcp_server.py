@@ -618,6 +618,37 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_filing_tables(
+        symbol: str,
+        form: str = "10-K",
+        accession: str | None = None,
+        filings: int = 1,
+        query: str | None = None,
+        scope: str = "tables",
+        table: int | None = None,
+        offset: int = 0,
+        limit: int = 30,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Search SEC filing tables or text with cited cell and character locations."""
+        return _call(
+            "filing-tables",
+            lambda: c().get_filing_tables(
+                symbol,
+                form=form,
+                accession=accession,
+                filings=filings,
+                query=query,
+                scope=scope,
+                table=table,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

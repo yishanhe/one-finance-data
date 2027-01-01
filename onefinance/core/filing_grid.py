@@ -50,13 +50,87 @@ def _span(value: str | None) -> int:
     )
 
 
-def grids(markup: str) -> Iterator[Grid]:
-    root = html.fromstring(markup)
-    for node in root.xpath(
-        "//script|//style|//*[local-name()='ix:header' or local-name()='ix:hidden']|//*[@style]"
+def _references(root: Any) -> dict[str, dict[str, str]]:
+    """Resolve iXBRL references before removing the hidden header."""
+    refs: dict[str, dict[str, str]] = {}
+    for node in root.xpath("//*[@id]"):
+        key = node.get("id")
+        if node.tag == "xbrli:context":
+            details = {}
+            for child in node.iterdescendants():
+                if child.tag in ("xbrli:startdate", "xbrli:enddate", "xbrli:instant"):
+                    details[child.tag.split(":")[1]] = _text(child)
+                elif child.get("dimension"):
+                    details["dimension:" + child.get("dimension")] = _text(child)
+            refs[key] = details
+        elif node.tag == "xbrli:unit":
+            numerator: list[str] = []
+            denominator: list[str] = []
+            for measure in node.iter("xbrli:measure"):
+                units = (
+                    denominator if measure.getparent().tag == "xbrli:unitdenominator" else numerator
+                )
+                units.append(_text(measure))
+            if numerator:
+                divisor = "/" + "*".join(denominator) if denominator else ""
+                refs[key] = {"unit": "*".join(numerator) + divisor}
+        elif node.tag == "ix:footnote":
+            refs[key] = {"footnote": _text(node)}
+    for link in root.iter("ix:relationship"):
+        for src in link.get("fromrefs", "").split():
+            for dest in link.get("torefs", "").split():
+                note = refs.get(dest, {}).get("footnote")
+                if note:
+                    refs.setdefault(src, {})["footnote:" + dest] = note
+    return refs
+
+
+def _context(table: Any) -> tuple[str, list[str]]:
+    captions = table.xpath("./caption")
+    anchor = table
+    if (
+        table.getprevious() is None
+        and table.getparent() is not None
+        and table.getparent().tag in ("div", "ix:nonnumeric")
+        and len(table.getparent()) == 1
     ):
-        if node.tag in ("script", "style", "ix:header", "ix:hidden") or re.search(
-            r"display\s*:\s*none", node.get("style", ""), re.I
+        anchor = table.getparent()
+    title = _text(captions[0]) if captions else ""
+    if not title:
+        for prev in anchor.itersiblings(preceding=True):
+            if prev.tag == "table" or prev.xpath(".//table"):
+                break
+            label = _text(prev)
+            if label:
+                title = (label + " " + title).strip()
+                if not label.startswith("(") or len(title) > 200:
+                    break
+    notes = [_text(n) for n in table.xpath("./tfoot")]
+    for n in anchor.itersiblings():
+        if n.tag == "table" or n.xpath(".//table") or len(notes) >= 10:
+            break
+        text = _text(n)
+        if text and not re.match(r"^(?:\(\w+\)|\*|\d+[.)]|Notes?\b)", text, re.I):
+            break
+        if text:
+            notes.append(text[:1000])
+    return title[:500], notes
+
+
+def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
+    # EDGAR sometimes includes an XML encoding declaration on decoded HTML.
+    root = html.fromstring(
+        re.sub(r"^\s*<\?xml[^>]*\?>", "", markup), parser=html.HTMLParser(remove_comments=True)
+    )
+    refs = _references(root) if resolve_facts else {}
+    for node in root.xpath(
+        "//script|//style|//*[local-name()='ix:header' or local-name()='ix:hidden']"
+        "|//*[@style]|//*[@hidden]"
+    ):
+        if (
+            node.get("hidden") is not None
+            or node.tag in ("script", "style", "ix:header", "ix:hidden")
+            or re.search(r"display\s*:\s*none", node.get("style", ""), re.I)
         ):
             node.drop_tree()
     for i, table in enumerate(root.xpath("//table")):
@@ -90,24 +164,14 @@ def grids(markup: str) -> Iterator[Grid]:
                         }
                         for n in td.xpath(".//*[@contextref]")
                     ]
+                    for fact in facts:
+                        for attr in ("contextref", "unitref", "id"):
+                            fact.update(refs.get(fact.get(attr, ""), {}))
                     cells.append(
                         Cell(row=r, column=col, rowspan=rs, colspan=cs, text=value, facts=facts)
                     )
                 col += cs
             rows.append(cells)
-        captions = table.xpath("./caption")
-        title = _text(captions[0]) if captions else ""
-        prev = table.getprevious()
-        if not title and prev is not None and prev.tag != "table":
-            title = _text(prev)[:300]
-        notes: list[str] = []
-        for n in table.itersiblings():
-            if n.tag == "table" or len(notes) >= 10:
-                break
-            text = _text(n)
-            if text and not re.match(r"^(?:\(\w+\)|\*|\d+[.)]|Note\b)", text, re.I):
-                break
-            if text:
-                notes.append(text[:1000])
+        title, notes = _context(table)
         if any(rows):
             yield Grid(i, rows, title, notes)

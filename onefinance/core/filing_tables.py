@@ -1,0 +1,206 @@
+"""Bounded EDGAR table and plain-text search, with document-local coordinates."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ConfigDict
+
+from onefinance.core._symbols import normalize_symbol
+from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
+from onefinance.core.exhibits import document
+from onefinance.core.filing_grid import Cell, grids
+from onefinance.core.models import FinanceModel
+
+if TYPE_CHECKING:
+    from onefinance.core.client import OneFinanceClient
+
+
+class FilingSource(FinanceModel):
+    accession: str
+    filing_date: date
+    period_end: date | None
+    url: str
+    fetched_at: datetime
+    matches: int
+
+
+class TableCell(Cell):
+    accession: str
+    table: int
+    title: str
+    notes: list[str]
+    row_label: str
+    column_headers: list[str]
+    unit_labels: list[str]
+
+
+class TextHit(FinanceModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    accession: str
+    start: int
+    end: int
+    text: str
+    match_start: int
+    match_end: int
+
+
+class FilingTables(FinanceModel):
+    symbol: str
+    form: str
+    scope: str
+    query: str | None
+    filings: list[FilingSource]
+    total_matches: int
+    offset: int
+    next_offset: int | None
+    cells: list[TableCell]
+    snippets: list[TextHit]
+
+    def metadata(self) -> dict[str, Any]:
+        return dict(sources=["edgar"], data_quality="complete" if self.total_matches else "partial")
+
+
+_UNITS = re.compile(
+    r"(?:\b(?:thousands?|millions?|billions?|units?|USD|EUR|shares|percent|dollars)\b|[$%€])", re.I
+)
+
+
+def _cells(
+    markup: str,
+    accession: str,
+    query: str | None,
+    table: int | None,
+    offset: int,
+    limit: int,
+    output: list[TableCell],
+) -> int:
+    count = 0
+    for grid in grids(markup, resolve_facts=True):
+        if table is not None and grid.number != table:
+            continue
+        all_rows = not query or query in grid.title.casefold()
+        labels = [grid.title] + [c.text for row in grid.rows[:5] for c in row if c.colspan > 1]
+        units = list(dict.fromkeys(v for v in labels if _UNITS.search(v) and len(v) > 1))
+        for row in grid.rows:
+            if query and not all_rows and query not in " ".join(c.text for c in row).casefold():
+                continue
+            for cell in row:
+                if offset <= count < offset + limit:
+                    headers = grid.headings(cell.row, cell.column) if cell.column else []
+                    output.append(
+                        TableCell(
+                            **cell.model_dump(),
+                            accession=accession,
+                            table=grid.number,
+                            title=grid.title,
+                            notes=grid.notes,
+                            row_label=row[0].text,
+                            column_headers=headers,
+                            unit_labels=units
+                            + [h for h in headers if _UNITS.search(h) and h not in units],
+                        )
+                    )
+                count += 1
+    return count
+
+
+def build_filing_tables(
+    client: OneFinanceClient,
+    symbol: str,
+    *,
+    form: str,
+    accession: str | None,
+    filings: int,
+    query: str | None,
+    scope: str,
+    table: int | None,
+    offset: int,
+    limit: int,
+    no_cache: bool,
+) -> FilingTables:
+    from onefinance.core.client import _pick_filing
+
+    form = form.strip().upper()
+    if form not in ("10-K", "10-Q", "8-K") or scope not in ("tables", "text"):
+        raise InvalidArgumentError("Use 10-K, 10-Q or 8-K with scope tables or text.")
+    if not 1 <= filings <= 5 or (accession is not None and filings != 1):
+        raise InvalidArgumentError("Search 1 to 5 filings or give one accession.")
+    if offset < 0 or not 1 <= limit <= 200 or (table is not None and table < 0):
+        raise InvalidArgumentError("Use nonnegative offset and table and limit of 1 to 200.")
+    if query is not None:
+        query = query.strip()
+        if not 1 <= len(query) <= 256:
+            raise InvalidArgumentError("Query must contain 1 to 256 characters.")
+    if scope == "text" and (not query or table is not None):
+        raise InvalidArgumentError("Text search requires a query and no table filter.")
+    symbol = normalize_symbol(symbol)
+    reports = [
+        f
+        for f in client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
+        if f.form_type == form and f.url and f.accession
+    ]
+    if accession is not None:
+        chosen, _ = _pick_filing(reports, accession)
+        reports = [chosen] if chosen else []
+    if not reports:
+        raise InsufficientDataError("No matching report in recent EDGAR submissions.")
+    sources = []
+    cells: list[TableCell] = []
+    snippets = []
+    total = 0
+    for f in reports[:filings]:
+        assert f.url and f.accession
+        doc = document(client, f, f.url, no_cache)
+        if scope == "text":
+            assert query
+            count = 0
+            for m in re.finditer(re.escape(query), doc.text, re.I):
+                if offset <= total + count < offset + limit:
+                    start, end = max(0, m.start() - 120), min(len(doc.text), m.end() + 120)
+                    snippets.append(
+                        TextHit(
+                            accession=f.accession,
+                            start=start,
+                            end=end,
+                            text=doc.text[start:end],
+                            match_start=m.start(),
+                            match_end=m.end(),
+                        )
+                    )
+                count += 1
+        else:
+            count = _cells(
+                doc.html or "<html/>",
+                f.accession,
+                query.casefold() if query else None,
+                table,
+                offset - total,
+                limit,
+                cells,
+            )
+        sources.append(
+            FilingSource(
+                accession=f.accession,
+                filing_date=f.filing_date,
+                period_end=f.period_end,
+                url=doc.url,
+                fetched_at=doc.fetched_at,
+                matches=count,
+            )
+        )
+        total += count
+    return FilingTables(
+        symbol=symbol,
+        form=form,
+        scope=scope,
+        query=query,
+        filings=sources,
+        total_matches=total,
+        offset=offset,
+        next_offset=offset + limit if total > offset + limit else None,
+        cells=cells,
+        snippets=snippets,
+    )

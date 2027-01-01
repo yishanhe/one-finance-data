@@ -14,6 +14,15 @@ within a priority. Check each item in its implementation commit.
 - **History** needs versioned observations or historical inputs.
 - **Source** needs additional coverage, permissions or supplied data.
 
+The [TradingAgents 1.0.4 provider contract](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/capabilities.ts#L859-L890)
+and [routing table](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/routes.ts#L10-L28)
+inform R114–R123 and extensions to existing items. Start with US equities and
+the seven tools in [Risk](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/specs/agents/risk.md#L7).
+Reuse existing CLI JSON or MCP stdio, with one TypeScript adapter. Leave
+[local computations](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/catalog.ts#L89-L101)
+and Polymarket with TradingAgents. Each item below describes an outcome
+and can extend existing commands.
+
 ### P0 · Data integrity and comparable companies
 
 - [x] R001 **CLI and MCP parity** (Reuse)
@@ -83,6 +92,22 @@ within a priority. Check each item in its implementation commit.
   For each comparable metric show count, min, quartiles, median, max and target
   premium. Exclude the target from peer stats and mark nonmeaningful
   denominators.
+- [ ] R114 **News time and ticker integrity** (Adapter)
+  Keep unknown publication time distinct from listing and retrieval. Replace
+  the current-time fallback in Alpha Vantage and Massive and the epoch fallback
+  in Finnhub and Yahoo. Check Alpha Vantage ticker associations before applying
+  the limit. Test malformed dates, unrelated symbols and strict time windows
+  with no publication evidence.
+- [ ] R115 **TradingAgents provider and routing** (Adapter)
+  Ship an optional TypeScript `DataProvider` example and a minimal upstream
+  registration patch for [engine setup](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/engine/factory.ts#L161-L186)
+  and routes. Verify schema versions, configured executable, timeouts,
+  cancellation and per-turn deduplication. Return typed data for the router
+  to wrap. Retain underlying source, timestamps, stale flags, missing-field
+  reasons and citation IDs. Leave session sync off by default.
+  Map FinanceError codes and retry delays to [router behavior](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/router.ts#L21-L36).
+  Fall back only for eligible failures and failed batch members. Test invalid
+  requests, no data, cancellation, quota, partial results and absent adapter.
 
 ### P1 · Equity research and monitoring
 
@@ -218,6 +243,33 @@ within a priority. Check each item in its implementation commit.
   inputs only for comparisons. Reuse the research inputs already fetched by
   comps. Keep raw evidence accessible and existing tool names compatible.
   Measure schema bytes, calls, duplicate reads and answer correctness.
+- [ ] R116 **Instrument, quote and daily bar compatibility** (Adapter)
+  Resolve bare, class and venue-qualified symbols such as `security:XNAS:AAPL`
+  through identity and search. Verify venue, listing state, currency and price
+  scale. Preserve typed keys and decline unsupported futures, FX, crypto and
+  series explicitly. Map quote time, session, previous close date and ranges.
+  Return completed exchange-local sessions oldest first, inclusive bounds,
+  missing sessions, coverage, older-page boundary and final/provisional state.
+  Label the adjustment basis for all OHLC and volume. A close-only adjustment
+  cannot stand for adjusted OHLC. For `dailyPair`, pin both legs to one actual
+  provider and basis, isolate caches and retry together without mixed fills.
+- [ ] R117 **Statement and filing evidence for TradingAgents** (Adapter)
+  Map annual and discrete quarterly periods newest first with stable cursors,
+  units, start dates, component citations, CIK, acceptance, accession, form,
+  predecessor status and registrant coverage where verified. Support multiple
+  filing forms, map `mdna` to `mda`, extract `financial_statements` and
+  distinguish unavailable sections from incorporation by reference. Reuse the
+  same accession document for section, table and diff reads.
+  Test the [DCF line names](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/valuation.ts#L33-L39)
+  with operating cash flow, SBC and R102 capex variants. Deduct a payment once.
+  Add cited operating cash interest paid excluding capitalized interest,
+  keeping income-statement interest expense separate.
+- [ ] R118 **Searchable news feed** (Adapter)
+  Extend `news` to market-wide, symbol and keyword searches with inclusive UTC
+  windows, durable article IDs, newest-first ordering and filter-bound cursors.
+  Deduplicate across pages and flag incomplete history. Preserve source topics,
+  event types, ticker-specific versus overall sentiment, relevance and impact
+  separately. Reject unavailable filters explicitly. Reuse R114 in R068.
 - [ ] R050 **Segment and geography series** (Adapter)
   Track sales, profit, mix and growth by disclosed division and geography.
   Preserve recasts and reconcile eliminations to consolidated figures.
@@ -232,10 +284,32 @@ within a priority. Check each item in its implementation commit.
 - [ ] R055 **Insider activity** (Adapter)
   Classify Form 4 open-market trades versus grants, exercises and tax sales.
   Aggregate net dollars, distinct insiders and clusters over selectable windows.
+  Preserve transaction codes, owner, derivative terms, shares after trade,
+  filing acceptance and accession. Support date and code filters with paging.
 - [ ] R060 **Research snapshot** (Reuse)
   Add opt-in financial history, valuation, consensus, ownership, earnings and
   catalyst sections to the current snapshot. Allow partial results and report
   section age.
+  Adapt the same inputs to TradingAgents profile, analyst and calendar reads.
+  Separate reporting and listing currencies, date market cap and shares,
+  normalize ratio units and require both cash and debt for net debt. Combine
+  target range, rating distribution, estimates, earnings date and last dividend
+  with independent errors. Verify upstream comps against these profile fields.
+- [ ] R119 **TradingAgents workflow acceptance** (Reuse)
+  Extend R011 with pinned offline TypeScript fixtures. Without a Tauric data
+  key, run quote, price_history, statements, estimates, filings, filing_section
+  and news through the Risk tool registry. Check evidence references, a
+  downstream calculation, provider call counts and partial failures.
+  Verify actual methods behind each tool before enabling an analyst.
+  [Equity](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/specs/agents/equity.md#L7)
+  requires proprietary `tauric_view`. Supply a custom analyst template using
+  supported tools and keep the native dependency explicit.
+- [ ] R120 **Compatible latest technical indicators** (Adapter)
+  Add an opt-in definition set to `indicators` matching the [upstream windows](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/technicals.ts#L54-L68).
+  Test Wilder RSI14, MACD 12/26/9 histogram without the local 2× multiplier,
+  SMA50/200, EMA10/50, Bollinger 20/2, ATR14/5, KDJ9, CCI14, ADX14, z75,
+  one-session ROC percent, MFI14, VWMA20 and PVO12/26. Preserve current defaults.
+  Include settled-through date, price basis, missing bars and volume exclusions.
 - [ ] R061 **Fundamental screens** (Reuse)
   Extend live scan with value, quality, growth, income and short filters.
   Combine with existing technical checks and explain each pass, fail or unknown.
@@ -250,6 +324,9 @@ within a priority. Check each item in its implementation commit.
   Rank peers within an explicit industry universe. Give medians, dispersion and
   revenue concentration. Label peer revenue share as a proxy and report missing
   constituents.
+  Support one line by fiscal-end calendar year and sector. Pin `known_at`
+  across years and pages. Include R070 membership coverage, CIK, accession,
+  base units, unit group, derivation, missing reasons and page-limit status.
 - [ ] R066 **Watchlist catalyst calendar** (Reuse)
   Merge earnings, macro, IPOs, splits and known dividends. Include event time,
   timezone, confirmation, revisions and coverage. Keep past actions separate
@@ -258,6 +335,10 @@ within a priority. Check each item in its implementation commit.
   Combine changes since prior session close, timestamped extended quotes, sector
   ETFs, overnight news, ratings, filings, earnings and today’s macro calendar.
   Deduplicate syndicated articles.
+  Expose selectable views with session and coverage for indices, sectors,
+  breadth, gainers, losers and most active. Reuse R085, R087 and R088 for
+  rates and macro. Map supported volatility, credit, FX, commodity and crypto
+  views with source and coverage. Identify unavailable views explicitly.
 - [ ] R069 **Thesis monitoring** (History)
   Accept user expectations and invalidation thresholds. Return prior, latest,
   trend, breached or unknown, event and source. Keep investment decisions with
@@ -266,6 +347,8 @@ within a priority. Check each item in its implementation commit.
   Support dated user-supplied membership intervals first. Preserve removals,
   ticker changes, delistings, source and coverage before claiming survivorship
   control. Apply membership at each scan --replay cutoff.
+  For R064 sector screens, distinguish the membership effective date from
+  when a change became known. Test a late announcement and a delisted issuer.
 - [ ] R071 **Historical calendar versions** (History)
   Store when a scheduled date first became known, moved or was confirmed. Offer
   strict as-known earnings exclusion alongside existing retrospective report-
@@ -301,6 +384,19 @@ within a priority. Check each item in its implementation commit.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R121 **Intraday price windows** (Adapter)
+  Verify existing interval support end to end and expose 15m and 1h bars in
+  `price` with UTC start, local session date, revision, coverage and truncation
+  reasons. Page backwards without overlapping boundaries. Test DST, early
+  closes and provider history limits.
+- [ ] R122 **Corporate action history and revisions** (History)
+  Extend `actions` with effective ex-session, currency per share after later
+  splits, split ratio direction, revision evidence, coverage through date and
+  staleness. Distinguish empty coverage from a verified absence of actions.
+- [ ] R123 **Article evidence by ID** (Source)
+  Resolve R118 IDs to authorized detail with source URL, related listings,
+  dated figures, attributed quotes and explicit missing fields. Retain the
+  publisher link and coverage limits when only metadata is available.
 - [ ] R110 **Multi-period guidance tables** (Adapter)
   Use R049 headers to separate quarterly and annual outlook columns in R109.
   Preserve original units, explicit plus/minus tolerances and the source of
@@ -353,6 +449,8 @@ within a priority. Check each item in its implementation commit.
 - [ ] R056 **Ownership changes** (Adapter)
   Build timestamped 13F positions, concentration, entries and exits. Track 13D
   and 13G amendments separately. Keep holding dates distinct from filing dates.
+  Page by quarter and manager with accession, amendments, value unit, share
+  type, put/call and discretion. Report manager and quarter coverage.
 - [ ] R057 **Short positioning** (History)
   Trend settlement-dated short float, days to cover and changes against float
   and price. Show availability lag. Keep borrow fees separate pending a source.
@@ -395,6 +493,8 @@ within a priority. Check each item in its implementation commit.
 - [ ] R087 **Macro time series** (Source)
   Add inflation, payrolls, GDP, policy rates, employment and survey data with
   release vintages, transformations, seasonality and licensing checks.
+  Search by name, key or code, surface ambiguous matches and page observations
+  by end date with unit, frequency, known-from time and missing-value states.
 - [ ] R088 **Real rates and breakevens** (Source)
   Join matching nominal and inflation-linked yields by date and maturity. Show
   missing maturities and separate observed from interpolated rates.
@@ -440,7 +540,8 @@ within a priority. Check each item in its implementation commit.
 - [ ] R094 **FX carry** (Source)
   Combine current spot with forward points, rate differentials, currency
   conventions and option volatility. Report hedged and unhedged carry
-  separately.
+  separately. For `referenceRates`, identify the fixing source, publication
+  dates, basis and coverage. Keep FX market closes separate.
 - [ ] R100 **Funding and investor history** (Source)
   Use authorized round-level data, investor and recipient roles, funding terms,
   parent links and deduplication. Report coverage gaps explicitly.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from onefinance.core.errors import InsufficientDataError
-from onefinance.core.models import BalanceSheet, CashFlow, IncomeStatement
+from onefinance.core.models import BalanceSheet, CashFlow, IncomeStatement, StatementFact
 
 type Statement = IncomeStatement | BalanceSheet | CashFlow
 
@@ -55,3 +55,17 @@ def comparable_values(rows: Sequence[Statement], field: str) -> tuple[float, ...
             basis = ref.split_basis
         values.append(value)
     return tuple(values)
+
+
+def same_concept(facts: Sequence[StatementFact]) -> bool:
+    """For untagged prospectus cells require the same actual line in one filing."""
+    first = facts[0]
+    if first.tag:
+        return all(f.tag == first.tag for f in facts)
+    return bool(first.cik and first.accession and first.source_field) and all(
+        f.cell
+        and f.cik == first.cik
+        and f.accession == first.accession
+        and f.source_field == first.source_field
+        for f in facts
+    )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date
 from math import isclose
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -11,39 +11,11 @@ from onefinance.core.adjustments import Adjustment, Disclosure
 from onefinance.core.adjustments import IssuerBridge as IssuerBridge
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.exhibits import load_exhibit
-from onefinance.core.filing_grid import Cell, Grid, grids
+from onefinance.core.filing_grid import Grid, cell_amount, column_period, grids
 from onefinance.core.models import SecFiling, SecFilingDocument
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
-
-
-def _amount(cells: list[Cell], column: int) -> float | None:
-    cell = next((c for c in cells if c.column <= column < c.column + c.colspan), None)
-    if not cell:
-        return None
-    value = cell.text.replace(",", "").replace("$", "").replace(" ", "").replace("−", "-")
-    if value in {"—", "–", "-"}:
-        return 0.0
-    if not re.fullmatch(r"(?:[+-]?\d+(?:\.\d+)?|\(\d+(?:\.\d+)?\))", value):
-        return None
-    return -float(value[1:-1]) if value.startswith("(") else float(value)
-
-
-def _period(header: str) -> tuple[str | None, date | None]:
-    kind = None
-    if re.search(r"(three months|quarter|13 weeks) ended", header, re.I):
-        kind = "quarterly"
-    elif re.search(r"(year|twelve months|5[23] weeks) ended", header, re.I):
-        kind = "annual"
-    dates = re.findall(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s*(20\d\d)\b", header)
-    if dates:
-        month, day, year = dates[-1]
-        try:
-            return kind, datetime.strptime(f"{month[:3]} {day} {year}", "%b %d %Y").date()
-        except ValueError:
-            pass
-    return kind, None
 
 
 def _adjustment(label: str, v: float, ref: str) -> Adjustment:
@@ -96,16 +68,16 @@ def extract(
             continue
         for c in row[1:]:
             col = c.column
-            base = _amount(row, col)
+            base = cell_amount(row, col)
             if base is None:
                 continue
             header = " ".join(grid.headings(i, col))
-            kind, fiscal = _period(header)
+            kind, fiscal = column_period(header)
             if kind and kind != period:
                 continue
             loc = dict(table=grid.number, row=i, column=col, end_row=end, header=header)
             prefix = f"{url} table={grid.number} column={col}"
-            adjusted = _amount(final, col)
+            adjusted = cell_amount(final, col)
             if not fiscal or not kind or adjusted is None:
                 issues.append(dict(**loc, reason="unknown_period_or_value"))
                 continue
@@ -130,7 +102,7 @@ def extract(
             for line in grid.rows[i + 1 : end]:
                 if not line or (len(line) == 1 and line[0].text.lower() in {"plus:", "add:"}):
                     continue
-                value = _amount(line, col)
+                value = cell_amount(line, col)
                 if (
                     len(line) < 2
                     or value is None

@@ -421,6 +421,7 @@ def ttl_for_option_chain() -> int:
 _DEFAULT_TTLS: dict[str, int] = {
     "quote": _TTL_QUOTE,
     "financials": _TTL_FINANCIALS,
+    "prospectus_financials": 14400,  # follow EDGAR submissions for amendments
     "info": _TTL_INFO,
     "insider_trades": _TTL_INSIDER_TRADES,
     "ratios": _TTL_RATIOS_DEFAULT,

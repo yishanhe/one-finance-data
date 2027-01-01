@@ -665,6 +665,7 @@ class AsyncOneFinanceClient:
         ttl: int | None = None,
         as_of: date | str | None = None,
         vintages: bool = False,
+        prospectus: bool = False,
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         return await asyncio.to_thread(
             self._client.get_financials,
@@ -676,6 +677,7 @@ class AsyncOneFinanceClient:
             ttl=ttl,
             as_of=as_of,
             vintages=vintages,
+            prospectus=prospectus,
         )
 
     async def get_ratios(

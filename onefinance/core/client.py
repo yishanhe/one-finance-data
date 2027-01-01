@@ -1210,6 +1210,7 @@ class OneFinanceClient:
         ttl: int | None = None,
         as_of: date | str | None = None,
         vintages: bool = False,
+        prospectus: bool = False,
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         """Fetch financial statements for *symbol*.
 
@@ -1217,7 +1218,8 @@ class OneFinanceClient:
         Use ytd or discrete for cumulative or single-quarter EDGAR flows.
         Set as_of to select EDGAR facts available by a completed session.
         vintages retains all eligible reported versions per field. Both
-        options restrict the provider to EDGAR.
+        options restrict the provider to EDGAR. Use prospectus for the latest
+        eligible S-1, S-1/A or 424B4 alongside EDGAR periodic reports.
 
         Type A endpoint — cached for 7 days by default.
         """
@@ -1225,17 +1227,28 @@ class OneFinanceClient:
         from onefinance.core._statement_query import statement_query
         from onefinance.providers.edgar import SecEdgarProvider
 
-        params = statement_query(statement, period, provider, as_of, vintages)
+        params = statement_query(statement, period, provider, as_of, vintages, prospectus)
         provider = params["provider"]
 
         def fetch_statements(
             p: BaseProvider, sym: str
         ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
-            if as_of is not None or vintages:
+            if as_of is not None or vintages or prospectus:
                 if not isinstance(p, SecEdgarProvider):
                     raise InvalidArgumentError("Statement history requires SEC EDGAR.")
+                from onefinance.core.prospectus import load_prospectus
+
+                session = params.get("as_of")
+                supplement = (
+                    load_prospectus(self, sym, statement, session, no_cache) if prospectus else None
+                )
                 rows = p.get_financials(
-                    sym, statement, period, as_of=params.get("as_of"), vintages=vintages
+                    sym,
+                    statement,
+                    period,
+                    as_of=session,
+                    vintages=vintages,
+                    prospectus_rows=supplement,
                 )
             else:
                 rows = p.get_financials(sym, statement, period)
@@ -1248,7 +1261,10 @@ class OneFinanceClient:
 
         return self._cached_date_symbol_fetch(
             symbol,
-            endpoint="financials",
+            # No periodic XBRL data is common before the first 10-Q. Its
+            # negative provider cache must not prevent an HTML statement lookup.
+            endpoint="prospectus_financials" if prospectus else "financials",
+            data_type="financials",
             key_params=params,
             ttl=ttl,
             no_cache=no_cache,

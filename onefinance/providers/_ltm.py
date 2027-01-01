@@ -14,7 +14,7 @@ from onefinance.core.models import (
     StatementCoverage,
     StatementFact,
 )
-from onefinance.core.units import Statement, comparable_values
+from onefinance.core.units import Statement, comparable_values, same_concept
 from onefinance.providers._statements import CASH_OUTLAYS, derive_cash_flows
 
 _DAY = timedelta(days=1)
@@ -86,9 +86,8 @@ def _aggregate(
         else:
             components[label] = ref
             expressions.append(label)
-    tags = {c.tag for c in components.values()}
-    if None in tags or len(tags) != 1:
-        raise InsufficientDataError("Incompatible XBRL concepts")
+    if not same_concept(list(components.values())):
+        raise InsufficientDataError("Incompatible statement concepts")
     if bridge:
         amount = values[0] + values[1] - values[2]
         formula = "fy + current_ytd - prior_ytd"

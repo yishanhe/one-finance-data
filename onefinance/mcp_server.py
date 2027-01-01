@@ -833,6 +833,7 @@ def build_server(
         offset: int = 0,
         limit: int | None = None,
         evidence_id: str | None = None,
+        prospectus: bool = False,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
@@ -840,6 +841,8 @@ def build_server(
         and preferred_dividends from net income adjustments.
         Balance separates net_receivables from accounts_receivable and
         current_deferred_revenue from noncurrent_deferred_revenue.
+        prospectus=true adds cited actuals from the latest eligible S-1, S-1/A or
+        424B4 to EDGAR reports. Use ytd for cumulative interim amounts.
         Use ltm for the latest twelve months of EDGAR flows or ending balances.
         Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,
@@ -860,10 +863,13 @@ def build_server(
         For a full row, repeat the query with evidence_id instead of those options.
         IDs expire when the underlying row changes.
         """
+        citations = citations or prospectus
         compact = metrics is not None or offset != 0 or limit is not None or evidence_id is not None
         envelope = _call(
             "financials",
-            lambda: c().get_financials(symbol, statement, period, as_of=as_of, vintages=vintages),
+            lambda: c().get_financials(
+                symbol, statement, period, as_of=as_of, vintages=vintages, prospectus=prospectus
+            ),
             quality=statement_quality,
             serialize=lambda rows: statement_records(rows, citations or compact),
         )

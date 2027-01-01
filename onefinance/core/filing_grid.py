@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from lxml import html  # type: ignore[import-untyped]
@@ -36,6 +37,34 @@ class Grid:
             if c.column <= column < c.column + c.colspan
             and re.search(r"[a-zA-Z]|^(?:19|20)\d\d$", c.text)
         ]
+
+
+def cell_amount(cells: list[Cell], column: int) -> float | None:
+    cell = next((c for c in cells if c.column <= column < c.column + c.colspan), None)
+    if not cell:
+        return None
+    value = cell.text.replace(",", "").replace("$", "").replace(" ", "").replace("−", "-")
+    if value in {"—", "–", "-"}:
+        return 0.0
+    if not re.fullmatch(r"(?:[+-]?\d+(?:\.\d+)?|\(\d+(?:\.\d+)?\))", value):
+        return None
+    return -float(value[1:-1]) if value.startswith("(") else float(value)
+
+
+def column_period(header: str) -> tuple[str | None, date | None]:
+    kind = None
+    if re.search(r"(three months|quarter|13 weeks) ended", header, re.I):
+        kind = "quarterly"
+    elif re.search(r"(year|twelve months|5[23] weeks) ended", header, re.I):
+        kind = "annual"
+    dates = re.findall(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s*(20\d\d)\b", header)
+    if dates:
+        month, day, year = dates[-1]
+        try:
+            return kind, datetime.strptime(f"{month[:3]} {day} {year}", "%b %d %Y").date()
+        except ValueError:
+            pass
+    return kind, None
 
 
 def _text(node: Any) -> str:
@@ -88,19 +117,20 @@ def _references(root: Any) -> dict[str, dict[str, str]]:
 def _context(table: Any) -> tuple[str, list[str]]:
     captions = table.xpath("./caption")
     anchor = table
-    if (
-        table.getprevious() is None
-        and table.getparent() is not None
-        and table.getparent().tag in ("div", "ix:nonnumeric")
-        and len(table.getparent()) == 1
+    # SEC prospectuses can nest a single table in several layout divs.
+    while (
+        anchor.getparent() is not None
+        and anchor.getparent().tag in ("div", "ix:nonnumeric")
+        and not any(_text(s) or s.tag == "table" for s in anchor.itersiblings(preceding=True))
+        and not (anchor.getparent().text or "").strip()
     ):
-        anchor = table.getparent()
+        anchor = anchor.getparent()
     title = _text(captions[0]) if captions else ""
     if not title:
         for prev in anchor.itersiblings(preceding=True):
             if prev.tag == "table" or prev.xpath(".//table"):
                 break
-            label = _text(prev)
+            label = " ".join(" ".join(prev.itertext()).split())
             if label:
                 title = (label + " " + title).strip()
                 if not label.startswith("(") or len(title) > 200:

@@ -255,7 +255,7 @@ existing ofclient commands and sharing inputs across analyses.
   from incorporation by reference. Reuse one document for sections, tables
   and comparisons. Add cited cash interest paid excluding capitalized interest
   and keep it separate from accrued interest expense.
-- [ ] R130 **Pre-IPO and first-year financial statements** (Adapter)
+- [x] R130 **Pre-IPO and first-year financial statements** (Adapter)
   Extend R117 to S-1, S-1/A and final 424B4 statements before the first
   periodic report. Cite the selected table, column, issuer and filing
   vintage. Separate actual from pro forma amounts and cumulative interim
@@ -429,6 +429,12 @@ existing ofclient commands and sharing inputs across analyses.
   deduplication, scoring method, sample size and missing days. Keep social
   scores separate from news tone, market put/call ratios and filed holdings.
   Require verifiable group labels for any retail versus institutional split.
+- [ ] R133 **Prospectus coverage and quarter gaps** (Adapter)
+  Extend R130 to 52/53-week calendars and explicit foreign currencies.
+  Show the latest reported cumulative end and why a discrete quarter is
+  unavailable when an older quarter is the newest usable result. Identify
+  a comparable prior draft before using a first half absent from the final
+  prospectus. Preserve evidence for both vintages and any restatements.
 - [ ] R132 **Archived SEC submissions** (History)
   When the recent submissions window cannot cover an earlier accession or
   requested period, query the dated SEC submission archives for that CIK.

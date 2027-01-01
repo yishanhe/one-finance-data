@@ -51,6 +51,7 @@ from onefinance.core.models import (
     SecFilingDocument,
     StatementCitation,
 )
+from onefinance.core.units import Statement
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._fiscal import acceptance, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
@@ -450,6 +451,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         *,
         as_of: date | None = None,
         vintages: bool = False,
+        prospectus_rows: list[Statement] | None = None,
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         """Reconstruct income / balance / cashflow statements from XBRL companyfacts.
 
@@ -478,9 +480,11 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         except ProviderError as exc:
             # No XBRL facts filed for this CIK (e.g. a registered entity that
             # never filed). Structurally unservable → fall through cleanly.
-            if exc.http_status == 404:
+            if exc.http_status != 404:
+                raise
+            if not prospectus_rows:
                 raise NotSupportedError(self.name, "financials", http_status=404) from exc
-            raise
+            facts = {}
         gaap = (facts.get("facts") or {}).get("us-gaap") or {}
 
         tag_map = {
@@ -519,7 +523,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         contexts = _period_contexts(gaap, report_dates)
 
         def rows_for(mode: str) -> list[IncomeStatement | BalanceSheet | CashFlow]:
-            return self._statement_rows(
+            periodic = self._statement_rows(
                 sym,
                 cik,
                 statement,
@@ -532,6 +536,12 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 as_of,
                 vintages or (period in {"discrete", "ltm"} and mode == "ytd"),
             )
+
+            if not prospectus_rows:
+                return periodic
+            from onefinance.core.prospectus import merge_periods
+
+            return merge_periods(periodic, prospectus_rows, mode, cik, vintages)
 
         if period in {"ltm", "discrete"}:
             quarters, annual = rows_for("quarterly"), rows_for("annual")
@@ -546,7 +556,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             )
         else:
             results = rows_for(period)
-        if not results and (as_of is not None or period in {"discrete", "ytd", "ltm"}):
+        if not results and (
+            prospectus_rows or as_of is not None or period in {"discrete", "ytd", "ltm"}
+        ):
             # A historical gap must not negative-cache the current statement.
             raise ProviderError(
                 "DATA_NOT_FOUND",

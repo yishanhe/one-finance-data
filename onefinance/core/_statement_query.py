@@ -9,7 +9,12 @@ from onefinance.core.errors import InvalidArgumentError
 
 
 def statement_query(
-    statement: str, period: str, provider: str | None, as_of: str | date | None, vintages: bool
+    statement: str,
+    period: str,
+    provider: str | None,
+    as_of: str | date | None,
+    vintages: bool,
+    prospectus: bool = False,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {"statement": statement, "period": period, "provider": provider}
     if period not in {"annual", "quarterly", "ytd", "discrete", "ltm"}:
@@ -21,7 +26,11 @@ def statement_query(
         raise InvalidArgumentError(
             "Discrete and YTD flows require an income or cash flow statement."
         )
-    if as_of is None and not vintages and not flows and period != "ltm":
+    if prospectus:
+        if statement not in {"income", "cashflow", "balance"}:
+            raise InvalidArgumentError("Use income, balance or cashflow for prospectus queries.")
+        params["prospectus"] = True
+    if as_of is None and not vintages and not prospectus and not flows and period != "ltm":
         return params
     if provider not in (None, "edgar"):
         raise InvalidArgumentError(

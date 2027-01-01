@@ -187,6 +187,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "financials": [
         "ofclient financials AAPL --statement income --period annual",
         "ofclient financials AAPL --citations --limit 1",
+        "ofclient financials ANT --prospectus --period quarterly --limit 1",
         "ofclient financials NVDA --statement cashflow --provider edgar --citations --limit 1",
         "ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1",
         "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
@@ -1091,6 +1092,7 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "flag": "--citations",
                 "path": "data[].citations[FIELD]",
                 "fields": describe(m.StatementCitation)["fields"],
+                "prospectus_cell": describe(m.StatementCell)["fields"],
                 "description": "Source fields, raw values, units, filings and formulas.",
             }
             base["by_statement"] = {

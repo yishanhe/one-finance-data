@@ -1744,6 +1744,43 @@ can miss guidance in complex tables or calls. When a packet exists, run
 `ofclient guidance PLTR --input release.json` or pass its packet as `inputs`
 to `get_guidance`. Add comparable actuals or consensus to the packet as needed.
 
+**Recent IPO statements.** Use `financials --prospectus` or
+`get_financials("ANT", period="quarterly", prospectus=True)` in Python,
+Async or MCP. This opt-in EDGAR query adds actuals from the most recent
+eligible S-1, S-1/A or 424B4 in recent submissions. It requires a readable
+prospectus and caches the combined result for four hours. The normal
+financials query and its coverage cache remain separate.
+
+```bash
+ofclient financials ANT --prospectus --period quarterly --limit 1
+ofclient financials ANT --prospectus --statement cashflow --period ytd --limit 1
+ofclient financials ANT --prospectus --statement balance --period quarterly
+ofclient financials ANT --prospectus --as-of 2026-10-28 --vintages
+```
+
+The cutoff is the completed US session at 16:00 ET. Date-only filings
+become eligible the next session. One prospectus version supplies the
+tables. Use earlier cutoffs for prior drafts. Periodic reports take
+precedence for the same statement and period end. `--vintages` includes
+the selected prospectus alongside eligible periodic facts for matching
+spans. Citations include CIK, accession, filing date, URL and
+`citations[FIELD].cell` with zero-based table, row and column, headers,
+displayed amount, unit label and multiplier. Use `filing-tables` with the
+same form and accession to inspect the original cells.
+
+Check `fiscal_start`, `fiscal_date` and `period_kind`. Quarterly revenue
+and nine-month cash flow can end on the same date. `ytd` returns cumulative
+flows. `discrete` prefers direct quarters and derives Q3 only with a
+comparable first half. A missing quarter can leave an older result first.
+For untagged flows, subtraction and LTM calculations require the same line
+label and accession, confirmed currency and compatible periods.
+
+Extraction covers selected lines in English, dollar-denominated statement
+tables with identifiable headings, scales, month-end dates and fiscal
+year-end. It excludes pro forma columns. Check `currency_confirmed` before
+using dollar amounts. Unmapped fields stay null. Missing or conflicting
+evidence can prevent extraction. Use `filing-tables` for manual review.
+
 **Filing history.** `ofclient filings ANT --form 10-K,10-Q,424B4,S-1/A,S-1`
 filters recent submissions before applying the limit. Use a ticker or a
 ten-digit SEC identifier prefixed with `CIK`, such as `CIK0000320193`.

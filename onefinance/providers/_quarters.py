@@ -7,7 +7,7 @@ from typing import Any
 
 from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import CashFlow, IncomeStatement, StatementCitation
-from onefinance.core.units import Statement, comparable_values
+from onefinance.core.units import Statement, comparable_values, same_concept
 from onefinance.providers._statements import derive_cash_flows
 
 _ADDITIVE = (
@@ -68,7 +68,7 @@ def discrete_quarters(
             if field in refs or field not in current.citations or field not in previous.citations:
                 continue
             latest, earlier = current.citations[field], previous.citations[field]
-            if not latest.tag or latest.tag != earlier.tag:
+            if not same_concept([latest, earlier]):
                 continue
             if latest.filed and earlier.filed and earlier.filed > latest.filed:
                 # A subsequent comparative may repeat the identical value.

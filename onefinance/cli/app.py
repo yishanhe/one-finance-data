@@ -1818,6 +1818,11 @@ def financials(
         "--vintages",
         help="Include eligible EDGAR observations per field and selected citations.",
     ),
+    prospectus: bool = typer.Option(
+        False,
+        "--prospectus",
+        help="Add cited actuals from the latest eligible S-1, S-1/A or 424B4 to EDGAR reports.",
+    ),
     citations: bool = typer.Option(
         False, "--citations", help="Include per-field provider sources, raw values and formulas."
     ),
@@ -1843,6 +1848,8 @@ def financials(
       discrete for individual quarters, including derived Q4 when possible.
       Use ltm for the latest twelve months or ending balances. Inspect
       ltm_coverage for included dates, methods and gaps per metric.
+      --prospectus adds actual statement cells for recent IPOs. Use ytd
+      for six or nine months and quarterly for directly reported quarters.
       Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
       enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete
@@ -1856,6 +1863,7 @@ def financials(
       For pre-computed ratios use `ofclient ratios`.
 
     EXAMPLES
+      ofclient financials ANT --prospectus --period quarterly --limit 1
       ofclient financials AAPL --statement income --period annual
       ofclient financials AAPL --citations --limit 1
       ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
@@ -1887,7 +1895,7 @@ def financials(
 
         client = _make_client(config)
         try:
-            params = statement_query(statement, period, provider, as_of, vintages)
+            params = statement_query(statement, period, provider, as_of, vintages, prospectus)
         except FinanceError as exc:
             _error_exit("financials", exc)
         key = make_key(
@@ -1907,12 +1915,13 @@ def financials(
             period=period,
             as_of=as_of,
             vintages=vintages,
+            prospectus=prospectus,
             no_cache=no_cache,
             provider=provider,
         )
         if limit is not None and limit > 0:
             results = results[:limit]
-        data = statement_records(results, citations)
+        data = statement_records(results, citations or prospectus)
         source = results[0].source if results else "none"
         _emit(
             make_envelope(

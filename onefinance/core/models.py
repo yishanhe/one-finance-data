@@ -111,11 +111,24 @@ class Quote(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
+class StatementCell(FinanceModel):
+    """Zero-based location and original display basis in a prospectus table."""
+
+    table: int
+    row: int
+    column: int
+    headers: list[str]
+    displayed: str
+    unit_label: str
+    multiplier: int
+
+
 class StatementFact(FinanceModel):
     """Source evidence for a single reported observation."""
 
     unit: str
     cik: str | None = None
+    cell: StatementCell | None = None
     source_field: str | None = None
     raw_value: float | None = None
     split_basis: str | None = None

@@ -272,6 +272,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_earnings_calendar",
         "get_catalyst_calendar",
         "get_economic_calendar",
+        "get_treasury_curve",
         "check_providers",
     }
 )
@@ -1845,6 +1846,25 @@ def build_server(
         the next 7 days; country is an ISO code such as "US". Works with no API key.
         """
         return _call("macro", lambda: c().get_economic_calendar(start, end, country=country))
+
+    @tool
+    def get_treasury_curve(
+        start: date | None = None,
+        end: date | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Latest nominal yields (%) and 10Y minus 2Y and 3M slopes (bp).
+
+        Changes use the prior observation, 7 and 30 calendar days and the
+        full range. Inspect baseline dates and missing maturities. The default
+        window starts 45 days before end. Shape refers to the two slopes.
+        """
+        return _call(
+            "treasury",
+            lambda: c().get_treasury_curve(start, end, provider=provider, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_treasury_rates(start: date | None = None, end: date | None = None) -> dict[str, Any]:

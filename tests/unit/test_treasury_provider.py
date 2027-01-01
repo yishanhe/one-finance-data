@@ -49,6 +49,13 @@ class TestGetTreasuryRates:
             5.27,
         )
         assert newest.source == "treasury"
+        assert newest.month_1_5 is None and newest.month_4 is None
+        assert (rates[1].month_1_5, rates[1].month_4) == (4.33, 4.48)
+
+    def test_before_new_year_file_exists(self) -> None:
+        # The mock serves no 2027 file. Jan 1–3 is a holiday followed by a weekend.
+        rates = _provider([]).get_treasury_rates(date(2026, 1, 5), date(2027, 1, 3))
+        assert [row.date for row in rates] == [date(2026, 1, 5)]
 
     def test_blank_cell_is_none(self) -> None:
         csv_text = _HEADER + "01/02/2026,,,,,,,,,,,,4.89,,\n"

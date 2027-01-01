@@ -401,7 +401,7 @@ existing ofclient commands and sharing inputs across analyses.
   Give rolling beta, its standard error, alpha, R², tracking error, information
   ratio and a correlation matrix. Label levels versus returns, risk-free rate,
   confidence, horizon and sample size. Exclude incomparable or short series.
-- [ ] R085 **Treasury curve summary** (Reuse)
+- [x] R085 **Treasury curve summary** (Reuse)
   Show latest maturities, 10Y less 2Y and 10Y less 3M in basis points, changes
   over dated windows and curve shape.
 - [ ] R086 **Macro surprises** (Reuse)

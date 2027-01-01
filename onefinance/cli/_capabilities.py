@@ -238,6 +238,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
     "search": ["ofclient search apple"],
+    "treasury": [
+        "ofclient treasury",
+        "ofclient treasury --curve",
+        "ofclient treasury --curve --fields as_of,spreads_bp,changes.7d",
+    ],
     "calendar": [
         "ofclient calendar --symbol AAPL",
         "ofclient calendar --catalysts AAPL MSFT --country US",
@@ -545,6 +550,23 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             *capability["examples"],
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
+    if name == "treasury":
+        from onefinance.core.curve import TENORS, CurveChange, TreasuryCurve
+
+        capability["curve"] = dict(
+            python_method="get_treasury_curve",
+            mcp_tool="get_treasury_curve",
+            requires=["--curve"],
+            output=list(TreasuryCurve.model_fields),
+            maturities=TENORS,
+            changes=["previous", "7d", "30d", "range"],
+            change_fields=list(CurveChange.model_fields),
+            units={
+                "yields_pct": "percent",
+                "spreads_bp": "basis points",
+                "changes": "basis points",
+            },
+        )
     if name == "calendar":
         from onefinance.core.catalysts import Catalyst, CatalystCalendar
 

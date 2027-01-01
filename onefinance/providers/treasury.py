@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -26,12 +26,13 @@ _CSV_URL = (
     "daily-treasury-rates.csv/{year}/all"
 )
 _HEADERS = {"User-Agent": f"onefinance/{__version__}"}
-# CSV column → TreasuryRate field. Columns the model has no field for
-# (1.5 Month, 4 Mo) are ignored.
+# CSV column → TreasuryRate field.
 _COLUMNS = {
     "1 Mo": "month_1",
+    "1.5 Month": "month_1_5",
     "2 Mo": "month_2",
     "3 Mo": "month_3",
+    "4 Mo": "month_4",
     "6 Mo": "month_6",
     "1 Yr": "year_1",
     "2 Yr": "year_2",
@@ -71,6 +72,13 @@ class TreasuryProvider(HttpProviderMixin, BaseProvider):
         start_d = start or end_d
         results: list[TreasuryRate] = []
         for year in range(end_d.year, start_d.year - 1, -1):
+            # The new annual file can return 404 before its first publication.
+            # Skip only a year whose requested prefix is New Year's Day and weekends.
+            first = date(year, 1, 2)
+            while first.weekday() >= 5:
+                first += timedelta(days=1)
+            if end_d < first:
+                continue
             for row in self._year_rows(year):
                 rate = _rate(row, now)
                 if rate is not None and start_d <= rate.date <= end_d:

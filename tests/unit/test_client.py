@@ -515,6 +515,45 @@ class TestGetTreasuryRates:
         assert rates[0].year_10 == 4.12
         assert rates[0].source == "fake"
 
+    def test_curve_uses_dated_baselines_and_complete_pairs(self, client: OneFinanceClient) -> None:
+        from unittest.mock import patch
+
+        def rate(day: int, ten: float, two: float, three: float | None) -> TreasuryRate:
+            return TreasuryRate(
+                date=date(2025, 1, day),
+                year_10=ten,
+                year_2=two,
+                month_3=three,
+                source="test",
+                fetched_at=NOW,
+            )
+
+        rows = [
+            rate(24, 4.05, 4.15, 4.5),
+            rate(31, 8, 8, 8),
+            rate(30, 4.1, 4.05, 4.25),
+            rate(22, 4.0, 4.0, None),
+        ]
+        with patch.object(client, "get_treasury_rates", return_value=rows):
+            result = client.get_treasury_curve("2025-01-01", "2025-01-30")
+            assert result.shape == "mixed" and result.as_of == date(2025, 1, 30)
+            assert result.spreads_bp == {"10y_minus_2y": 5, "10y_minus_3m": -15}
+            prior = result.changes["previous"]
+            assert prior and prior.yield_change_bp["year_2"] == -10
+            assert prior.spread_change_bp == {"10y_minus_2y": 15, "10y_minus_3m": 30}
+            weekly = result.changes["7d"]
+            assert weekly and weekly.elapsed_days == 8 and weekly.baseline_date == date(2025, 1, 22)
+            assert weekly.spread_change_bp == {"10y_minus_2y": 5, "10y_minus_3m": None}
+            assert result.changes["30d"] is None and result.metadata()["partial"]
+            short = client.get_treasury_curve("2025-01-22", "2025-01-23")
+            assert short.shape == "unknown" and short.lag_days == 1
+            assert short.spreads_bp["10y_minus_3m"] is None
+            assert all(c is None for c in short.changes.values())
+            with pytest.raises(InsufficientDataError):
+                client.get_treasury_curve("2025-01-01", "2025-01-20")
+            with pytest.raises(InvalidArgumentError):
+                client.get_treasury_curve("2025-02-01", "2025-01-31")
+
     def test_second_call_uses_cache(
         self, client: OneFinanceClient, fake_provider: _FakeProvider
     ) -> None:

@@ -171,6 +171,7 @@ app = typer.Typer(
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
+      Use treasury --curve for dated yield and spread changes in basis points.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
@@ -5193,6 +5194,10 @@ def macro(
 
 @app.command()
 def treasury(
+    curve: bool = typer.Option(
+        False, "--curve", help="Latest yields, curve shape and dated changes in bp."
+    ),
+    fields: str | None = fields_option(),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     no_cache: bool = no_cache_option(),
@@ -5208,14 +5213,20 @@ def treasury(
 
     EXAMPLES
       ofclient treasury
+      ofclient treasury --curve --fields as_of,spreads_bp,changes.7d
       ofclient treasury --start 2025-07-01 --end 2025-07-31
     """
     from onefinance.cache.keys import make_key
 
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
-    end_d = date.fromisoformat(end) if end else date.today()
-    start_d = date.fromisoformat(start) if start else end_d - timedelta(days=30)
+    if curve:
+        from onefinance.core.curve import curve_window
+
+        start_d, end_d = curve_window(start, end)
+    else:
+        end_d = date.fromisoformat(end) if end else date.today()
+        start_d = date.fromisoformat(start) if start else end_d - timedelta(days=30)
 
     if effective_dry_run:
         client = _make_client(config)
@@ -5225,6 +5236,14 @@ def treasury(
 
     try:
         client = _make_client(config)
+        if curve:
+            report = client.get_treasury_curve(start_d, end_d, provider=provider, no_cache=no_cache)
+            _emit(
+                make_envelope("treasury", report.model_dump(mode="json"), report.metadata()),
+                fmt,
+                fields=fields,
+            )
+            return
         results = client.get_treasury_rates(
             start=start_d,
             end=end_d,
@@ -5245,6 +5264,7 @@ def treasury(
                 },
             ),
             fmt,
+            fields=fields,
         )
     except FinanceError as exc:
         _error_exit("treasury", exc)

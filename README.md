@@ -486,6 +486,7 @@ ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
+ofclient treasury --curve                   # latest yields, spreads and changes
 ofclient statement-check AAPL --limit 1     # compare two statement providers
 ofclient comps AAPL --peers MSFT,GOOGL       # dated peer metrics and exclusions
 ofclient research AAPL MSFT --benchmark QQQ  # shared performance and fundamentals
@@ -2783,6 +2784,35 @@ comparisons without dividend reinvestment. Each row also carries the
 close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
+
+## Treasury curve summary
+
+```bash
+ofclient treasury --curve
+ofclient treasury --curve --start 2026-11-15 --end 2026-12-31
+ofclient treasury --curve --fields as_of,spreads_bp,changes.7d
+```
+
+Python, Async and MCP expose `get_treasury_curve(start, end)`. Both dates
+are optional. The default range starts 45 calendar days before the end date,
+which defaults to today in New York. Use dates up to 366 days apart.
+Plain `treasury` still returns the series. The Treasury CSV now includes
+`month_1_5` and `month_4` when reported.
+
+Check `as_of` and `lag_days` against the requested end. The latest row gives
+`yields_pct` in percent and `spreads_bp` in basis points. Both spreads
+subtract a shorter yield (2Y or 3M) from 10Y. The two spreads define
+`shape`. Both positive gives `upward`, both negative gives `inverted`,
+both zero gives `flat`, and other pairs give `mixed`. A missing spread
+gives `unknown`. This label describes only these two slopes.
+
+`changes` gives yield and spread changes in basis points since the prior
+observation, 7 or 30 calendar days before `as_of`, and the first observation
+in the range. Lookbacks use the last row on or before the target date within
+the request. Each available window reports its target, actual baseline and
+elapsed days. Missing windows and unmatched maturities stay null. Inspect
+`missing_maturities` and `metadata.partial`. Use `--no-cache` to check
+for a new publication within the day.
 
 ## Watchlist catalyst calendar
 

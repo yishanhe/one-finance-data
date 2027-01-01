@@ -752,8 +752,10 @@ class TreasuryRate(FinanceModel):
 
     date: date
     month_1: float | None = None
+    month_1_5: float | None = None
     month_2: float | None = None
     month_3: float | None = None
+    month_4: float | None = None
     month_6: float | None = None
     year_1: float | None = None
     year_2: float | None = None

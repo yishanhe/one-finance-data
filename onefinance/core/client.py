@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from onefinance.core.bands import ValuationBands
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.exhibits import ExhibitPage
@@ -3274,6 +3275,26 @@ class OneFinanceClient:
             results = [e for e in results if (e.country or "").upper() == country_upper]
 
         return results
+
+    def get_treasury_curve(
+        self,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> TreasuryCurve:
+        """Latest nominal yields (%) and 10Y minus 2Y and 3M slopes (bp).
+
+        Changes use the prior observation, 7 and 30 calendar days and the
+        full range. Inspect baseline dates and missing maturities. The default
+        window starts 45 days before end. Shape refers to the two slopes.
+        """
+        from onefinance.core.curve import curve_window, summarize_curve
+
+        first, last = curve_window(start, end)
+        rates = self.get_treasury_rates(first, last, no_cache=no_cache, provider=provider)
+        return summarize_curve(rates, first, last)
 
     def get_treasury_rates(
         self,

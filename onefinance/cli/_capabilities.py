@@ -267,6 +267,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient filing-tables AAPL --form 10-K,10-Q --filings 2 --query sales --limit 5",
         "ofclient filing-tables AAPL --scope segments --filings 2",
         "ofclient filing-tables CRWD --scope metrics --query arr",
+        "ofclient filing-tables AAPL --scope debt --shock-bps 150",
     ],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
@@ -1078,6 +1079,16 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["passage_fields"] = describe(Passage)["fields"]
             base["source_fields"] = describe(SectionSource)["fields"]
         if name == "filing-tables":
+            from onefinance.core.debt import (
+                ConversionShares,
+                DebtFact,
+                DebtInstrument,
+                DebtPassage,
+                DebtReport,
+                Maturity,
+                OfferingBalance,
+                RateMix,
+            )
             from onefinance.core.operating_metrics import (
                 METRICS,
                 MetricPassage,
@@ -1087,6 +1098,14 @@ def _output_contract(name: str) -> dict[str, Any]:
             )
             from onefinance.core.segments import SegmentFact, SegmentPeriod
 
+            base["debt_fields"] = describe(DebtReport)["fields"]
+            base["debt_fact_fields"] = describe(DebtFact)["fields"]
+            base["maturity_fields"] = describe(Maturity)["fields"]
+            base["instrument_fields"] = describe(DebtInstrument)["fields"]
+            base["rate_mix_fields"] = describe(RateMix)["fields"]
+            base["offering_balance_fields"] = describe(OfferingBalance)["fields"]
+            base["conversion_share_fields"] = describe(ConversionShares)["fields"]
+            base["debt_passage_fields"] = describe(DebtPassage)["fields"]
             base["metric_keys"] = list(METRICS)
             base["metric_fields"] = describe(OperatingMetric)["fields"]
             base["metric_row_fields"] = describe(MetricRow)["fields"]

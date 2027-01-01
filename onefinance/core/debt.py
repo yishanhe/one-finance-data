@@ -1,0 +1,585 @@
+"""Filing-local contractual payments, debt terms and illustrative rate sensitivity."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from datetime import date
+
+from pydantic import ConfigDict
+
+from onefinance.core.filing_grid import Cell, Grid, cell_amount, column_period, grids, inline_amount
+from onefinance.core.models import FinanceModel, SecFiling, SecFilingDocument
+
+_BUCKETS = (
+    "InNextTwelveMonths",
+    "InYearTwo",
+    "InYearThree",
+    "InYearFour",
+    "InYearFive",
+    "AfterYearFive",
+)
+_PRINCIPAL = {"LongTermDebtMaturitiesRepaymentsOfPrincipal" + k: i for i, k in enumerate(_BUCKETS)}
+_SERVICE = {
+    "LongTermDebtPrincipalAndInterestPayments" + k: i
+    for i, k in enumerate(
+        ("YearOne", "YearTwo", "YearThree", "YearFour", "YearFive", "AfterYearFive")
+    )
+}
+_BALANCES = {
+    "CashAndCashEquivalentsAtCarryingValue": "cash",
+    "LongTermDebt": "long_term_debt",
+    "LongTermDebtCurrent": "current_portion",
+    "LongTermDebtNoncurrent": "noncurrent_portion",
+    "ConvertibleDebtCurrent": "convertible_current",
+    "ConvertibleDebtNoncurrent": "convertible_noncurrent",
+    "LineOfCreditFacilityMaximumBorrowingCapacity": "credit_limit",
+    "LineOfCreditFacilityRemainingBorrowingCapacity": "unused_credit",
+    "LineOfCredit": "credit_used",
+}
+_FLOWS = {
+    "OperatingIncomeLoss": "operating_income",
+    "InterestExpense": "interest_expense",
+    "InterestExpenseNonoperating": "interest_expense_nonoperating",
+    "InterestPaidNet": "cash_interest_excluding_capitalized",
+    "InterestPaid": "cash_interest_paid",
+}
+_TERMS = {
+    "revolver": r"\brevolving (?:credit |loan )?(?:facility|agreement|commitments?)|\brevolver\b",
+    "covenant": r"\b(?:financial |restrictive |debt )?covenants?\b",
+    "conversion": r"\bconvertible notes? conversion\b|"
+    r"\bconversion of (?:our |the )?convertible notes?\b",
+    "convertible_valuation": r"convertible notes? (?:are|were) (?:recognized|measured|recorded) at",
+    "note_principal": r"(?:rollover|convertible) notes?[^.]{0,85}principal (?:balance|amount)",
+    "floating_rate": r"\b(?:floating|variable)[ -]rate (?:debt|borrowings|notes|loans)\b",
+}
+
+
+class DebtFact(FinanceModel):
+    value: float
+    tag: str
+    context: str
+    fact_id: str | None
+    start: date | None
+    table: int | None
+    row: int | None
+    column: int | None
+    label: str | None
+    headers: list[str]
+    dimensions: list[str]
+
+
+class Maturity(FinanceModel):
+    bucket: str
+    year_label: int | None
+    principal: DebtFact | None
+    principal_and_interest: DebtFact | None
+    implied_interest: float | None
+    annual_refinancing_interest_change: float | None
+
+
+class DebtInstrument(FinanceModel):
+    carrying_amount: DebtFact
+    rate_type: str
+    stated_rates_pct: list[float]
+    effective_rates_pct: list[float]
+    maturity_labels: list[str]
+    convertible: bool | None
+
+
+class RateMix(FinanceModel):
+    table: int
+    fixed: float | None
+    floating: float | None
+    unclassified: float | None
+    floating_annual_interest_change_proxy: float | None
+
+
+class OfferingBalance(FinanceModel):
+    as_of: date
+    table: int
+    row: int
+    actual_column: int
+    pro_forma_column: int
+    actual: float
+    pro_forma: float
+    pro_forma_change: float
+    scale_label: str
+
+
+class ConversionShares(FinanceModel):
+    as_of: date
+    table: int
+    row: int
+    column: int
+    security: str
+    shares: int
+
+
+class DebtPassage(FinanceModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    topic: str
+    start: int
+    end: int
+    text: str
+
+
+class DebtReport(FinanceModel):
+    accession: str
+    period_end: date | None
+    basis: str
+    currency: str
+    shock_bps: float
+    maturities: list[Maturity]
+    scheduled_principal: float | None
+    schedule_total: DebtFact | None
+    principal_residual: float | None
+    balances: dict[str, DebtFact]
+    flows: dict[str, DebtFact]
+    facilities: list[DebtFact]
+    instruments: list[DebtInstrument]
+    face_amounts: list[DebtFact]
+    rate_mix: list[RateMix]
+    cash_to_next_principal: float | None
+    operating_interest_coverage: float | None
+    convertible_note_offering: list[OfferingBalance]
+    pro_forma_conversion_shares: list[ConversionShares]
+    passages: list[DebtPassage]
+    issues: list[str]
+
+
+def _offering(grid: Grid) -> list[OfferingBalance]:
+    # Capitalization tables often include a third "pro forma as adjusted"
+    # column that also incorporates offering proceeds. Never use that column.
+    output = []
+    for row in grid.rows:
+        if not row or not re.fullmatch(r"convertible notes(?: payable)?", row[0].text, re.I):
+            continue
+        columns: dict[str, list[tuple[int, float]]] = defaultdict(list)
+        for c in row[1:]:
+            headers = grid.headings(c.row, c.column)
+            basis = next(
+                (
+                    h.lower().replace(" ", "")
+                    for h in headers
+                    if re.fullmatch("actual|pro *forma", h, re.I)
+                ),
+                None,
+            )
+            if not basis or any("adjusted" in h.lower() for h in headers):
+                continue
+            value = cell_amount(row, c.column)
+            if value is not None and value >= 0:
+                columns[basis].append((c.column, value))
+        if len(columns["actual"]) != 1 or len(columns["proforma"]) != 1:
+            continue
+        labels = [grid.title, *(c.text for cells in grid.rows[: row[0].row] for c in cells)]
+        scales = [
+            s for s in labels if re.search(r"\bin (?:thousands|millions|billions)\b", s, re.I)
+        ]
+        dates = {d for s in labels if (d := column_period(s)[1])}
+        if len(dates) != 1 or len(scales) != 1 or not any("$" in c.text for c in row):
+            continue
+        if re.search(
+            r"(?:CAD|HKD|AUD|C\$|A\$|HK\$|Canadian|Australian)",
+            " ".join([*labels, *(c.text for c in row)]),
+            re.I,
+        ):
+            continue
+        scale = next(
+            10**n
+            for n, unit in ((3, "thousands"), (6, "millions"), (9, "billions"))
+            if "in " + unit in scales[0].lower()
+        )
+        (a, x), (p, y) = columns["actual"][0], columns["proforma"][0]
+        output.append(
+            OfferingBalance(
+                as_of=dates.pop(),
+                table=grid.number,
+                row=row[0].row,
+                actual_column=a,
+                pro_forma_column=p,
+                actual=x * scale,
+                pro_forma=y * scale,
+                pro_forma_change=y * scale - x * scale,
+                scale_label=scales[0],
+            )
+        )
+    return output
+
+
+def _conversion_shares(grid: Grid) -> list[ConversionShares]:
+    # Only outstanding-share columns in an explicit pro forma adjustment section.
+    output = []
+    pro_forma = False
+    for row in grid.rows:
+        if not row:
+            continue
+        if len(row) == 1:
+            pro_forma = bool(re.fullmatch(r"pro *forma adjustments:?", row[0].text, re.I))
+        if not pro_forma or not re.fullmatch(r"convertible notes? conversion", row[0].text, re.I):
+            continue
+        if any(
+            re.search(r"\bin (?:thousands|millions|billions)\b", label, re.I)
+            for label in [grid.title, *(c.text for cells in grid.rows[: row[0].row] for c in cells)]
+        ):
+            continue
+        for cell in row[1:]:
+            headers = grid.headings(cell.row, cell.column)
+            dates = {d for h in headers if (d := column_period(h)[1])}
+            securities = [h for h in headers if re.search(r"common stock \(outstanding\)", h, re.I)]
+            if (
+                len(dates) != 1
+                or len(securities) != 1
+                or not re.fullmatch(r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,5}|[0-9]{1,18})", cell.text)
+            ):
+                continue
+            output.append(
+                ConversionShares(
+                    as_of=dates.pop(),
+                    table=grid.number,
+                    row=cell.row,
+                    column=cell.column,
+                    security=securities[0],
+                    shares=int(cell.text.replace(",", "")),
+                )
+            )
+    return output
+
+
+def _passages(text: str) -> list[DebtPassage]:
+    results = []
+    for topic, pattern in _TERMS.items():
+        end = 0
+        count = 0
+        for match in re.finditer(pattern, text, re.I):
+            if match.start() < end:
+                continue
+            start, end = max(0, match.start() - 120), min(len(text), match.end() + 300)
+            results.append(DebtPassage(topic=topic, start=start, end=end, text=text[start:end]))
+            count += 1
+            if count == 3:
+                break
+    return results
+
+
+def _instrument(carrying: DebtFact, cells: list[Cell], end: date, grid: Grid) -> DebtInstrument:
+    stated = set()
+    effective = set()
+    maturities = []
+    label = carrying.label or ""
+    for cell in cells:
+        if re.search(r"\b20\d\d\b", cell.text) and any(
+            re.fullmatch(r"maturit(?:y|ies)(?:\s*\(calendar year\))?", h, re.I)
+            for h in grid.headings(cell.row, cell.column)
+        ):
+            maturities.append(cell.text)
+        for raw in cell.facts:
+            if (raw.get("instant") or raw.get("enddate")) != end.isoformat():
+                continue
+            dimensions = {v for k, v in raw.items() if k.startswith("dimension:")}
+            if not set(carrying.dimensions) <= dimensions:
+                continue
+            tag = raw.get("name", "")
+            if tag.split(":")[-1].startswith("DebtInstrumentMaturity"):
+                maturities.append(cell.text)
+            if raw.get("unit") != "xbrli:pure":
+                continue
+            value = inline_amount(raw)
+            if value is None:
+                continue
+            if tag == "us-gaap:DebtInstrumentInterestRateStatedPercentage":
+                stated.add(round(value * 100, 8))
+            if tag == "us-gaap:DebtInstrumentInterestRateEffectivePercentage":
+                effective.add(round(value * 100, 8))
+    if not maturities and (
+        due := re.search(r"\bdue\s+(?:[A-Za-z]+\s+(?:\d+,?\s+)?)?20\d\d\b", label, re.I)
+    ):
+        maturities.append(due[0])
+    terms = " ".join([label, *carrying.dimensions])
+    fixed = bool(re.search("fixed[ -]?rate", terms, re.I))
+    floating = bool(re.search(r"floating|variable[ -]?rate|\bSOFR\b", terms, re.I))
+    rate = "unknown" if floating == fixed else "floating" if floating else "fixed"
+    return DebtInstrument(
+        carrying_amount=carrying,
+        rate_type=rate,
+        stated_rates_pct=sorted(stated),
+        effective_rates_pct=sorted(effective),
+        maturity_labels=list(dict.fromkeys(maturities)),
+        convertible=True if re.search("convertible", terms, re.I) else None,
+    )
+
+
+def _mix(rows: list[DebtInstrument], shock: float, issues: list[str]) -> list[RateMix]:
+    by_table: dict[int, list[DebtInstrument]] = defaultdict(list)
+    for row in rows:
+        table = row.carrying_amount.table
+        assert table is not None
+        by_table[table].append(row)
+    output = []
+    for table, group in by_table.items():
+        dimensions = [frozenset(r.carrying_amount.dimensions) for r in group]
+        if any(
+            a <= b for i, a in enumerate(dimensions) for j, b in enumerate(dimensions) if i != j
+        ):
+            issues.append(f"overlapping_instruments:{table}")
+            continue
+        amounts: dict[str, float] = defaultdict(float)
+        for r in group:
+            amounts[r.rate_type] += r.carrying_amount.value
+        floating = amounts.get("floating")
+        output.append(
+            RateMix(
+                table=table,
+                fixed=amounts.get("fixed"),
+                floating=floating,
+                unclassified=amounts.get("unknown"),
+                floating_annual_interest_change_proxy=floating * shock / 10000
+                if floating is not None
+                else None,
+            )
+        )
+    return output
+
+
+def _unique(facts: list[DebtFact], key: str, issues: list[str]) -> DebtFact | None:
+    if not facts:
+        return None
+    if len({f.value for f in facts}) != 1:
+        issues.append("conflict:" + key)
+        return None
+    return facts[0]
+
+
+def _coverage(
+    flows: dict[str, list[DebtFact]], issues: list[str]
+) -> tuple[dict[str, DebtFact], float | None]:
+    # A 10-Q can show quarterly and cumulative amounts ending on the same date.
+    # Retain the longest current fiscal interval for each flow. Never divide across spans.
+    reported = {}
+    for key, group in flows.items():
+        first = min(f.start for f in group if f.start is not None)
+        if choice := _unique([f for f in group if f.start == first], key, issues):
+            reported[key] = choice
+    income = reported.get("operating_income")
+    expense = reported.get("interest_expense_nonoperating") or reported.get("interest_expense")
+    coverage = None
+    if income and expense and income.start == expense.start:
+        if expense.value > 0 or (
+            expense.value < 0 and (expense.label or "").lower() == "interest expense"
+        ):
+            coverage = income.value / abs(expense.value)
+        else:
+            issues.append("unusable_interest_expense")
+    elif income and expense:
+        issues.append("interest_period_mismatch")
+    return reported, coverage
+
+
+def _schedule(
+    principal: dict[int, list[DebtFact]],
+    service: dict[int, list[DebtFact]],
+    schedule_total: DebtFact | None,
+    shock: float,
+    issues: list[str],
+) -> tuple[list[Maturity], float | None, float | None]:
+    maturities = []
+    for number in sorted(set(principal) | set(service)):
+        bucket = _BUCKETS[number]
+        p = _unique(principal.get(number, []), bucket, issues)
+        s = _unique(service.get(number, []), "service:" + bucket, issues)
+        interest = None
+        if p and s and p.table == s.table and p.table is not None:
+            if s.value >= p.value:
+                interest = s.value - p.value
+            else:
+                issues.append("service_below_principal:" + bucket)
+        years = {
+            int(h)
+            for f in (p, s)
+            if f
+            for h in [f.label or "", *f.headers]
+            if re.fullmatch("20[0-9]{2}", h)
+        }
+        maturities.append(
+            Maturity(
+                bucket=bucket,
+                year_label=years.pop() if len(years) == 1 and number < 5 else None,
+                principal=p,
+                principal_and_interest=s,
+                implied_interest=interest,
+                annual_refinancing_interest_change=p.value * shock / 10000 if p else None,
+            )
+        )
+    scheduled = None
+    residual = None
+    if len(maturities) == len(_BUCKETS) and all(m.principal for m in maturities):
+        scheduled = sum(m.principal.value for m in maturities if m.principal)
+        if schedule_total:
+            residual = schedule_total.value - scheduled
+            if residual:
+                issues.append("principal_mismatch")
+    else:
+        issues.append("incomplete_principal_schedule")
+    return maturities, scheduled, residual
+
+
+def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> DebtReport:
+    """Keep each filing vintage separate. Only consolidated USD facts enter ratios."""
+    assert filing.accession
+    prospectus = filing.form_type in ("S-1", "S-1/A", "424B4")
+    end = filing.period_end
+    issues: list[str] = []
+    balances: dict[str, list[DebtFact]] = defaultdict(list)
+    flows: dict[str, list[DebtFact]] = defaultdict(list)
+    principal: dict[int, list[DebtFact]] = defaultdict(list)
+    service: dict[int, list[DebtFact]] = defaultdict(list)
+    totals: list[DebtFact] = []
+    facilities = []
+    instruments = []
+    face_amounts = []
+    offering = []
+    conversions = []
+    outside: list[dict[str, str]] = []
+
+    def collect(
+        raw: dict[str, str],
+        source: Grid | None = None,
+        row: list[Cell] | None = None,
+        column: int | None = None,
+    ) -> None:
+        name = raw.get("name", "")
+        if not end or ":" not in name or not raw.get("contextref"):
+            return
+        tag = name.split(":")[-1]
+        if (
+            tag not in _BALANCES
+            and tag not in _FLOWS
+            and tag not in _PRINCIPAL
+            and tag not in _SERVICE
+            and tag not in ("DebtInstrumentCarryingAmount", "DebtInstrumentFaceAmount")
+        ):
+            return
+        if raw.get("enddate" if tag in _FLOWS else "instant") != end.isoformat():
+            return
+        if (
+            filing.cik
+            and raw.get("identifier")
+            and raw["identifier"].zfill(10) != filing.cik.zfill(10)
+        ):
+            issues.append("different_filer")
+            return
+        headers = source.headings(row[0].row, column) if source and row and column else []
+        # Accept an issuer extension for a combined payment only where the
+        # exact year tag and column label independently identify the measure.
+        if not name.startswith("us-gaap:") and not (
+            tag in _SERVICE
+            and any(
+                re.search(r"(?:borrowings|debt|principal) and interest", h, re.I) for h in headers
+            )
+        ):
+            return
+        if raw.get("unit") != "iso4217:USD":
+            issues.append("excluded_non_usd_or_unknown_unit")
+            return
+        value = inline_amount(raw)
+        if value is None or (value < 0 and (tag in _PRINCIPAL or tag in _SERVICE)):
+            issues.append("unreadable:" + tag)
+            return
+        dims = sorted(v for k, v in raw.items() if k.startswith("dimension:"))
+        start = None
+        if tag in _FLOWS:
+            try:
+                start = date.fromisoformat(raw.get("startdate", ""))
+            except ValueError:
+                return
+            if start > end or (end - start).days > 380:
+                return
+        fact = DebtFact(
+            value=value,
+            tag=name,
+            context=raw["contextref"],
+            fact_id=raw.get("id"),
+            start=start,
+            table=source.number if source else None,
+            row=row[0].row if row else None,
+            column=column,
+            label=row[0].text if row else None,
+            headers=headers,
+            dimensions=dims,
+        )
+        if tag == "DebtInstrumentFaceAmount":
+            face_amounts.append(fact)
+            return
+        if dims:
+            if tag.startswith("LineOfCredit"):
+                facilities.append(fact)
+            elif tag == "DebtInstrumentCarryingAmount" and row and source:
+                instruments.append(_instrument(fact, row, end, source))
+            return
+        if tag in _PRINCIPAL:
+            principal[_PRINCIPAL[tag]].append(fact)
+        elif tag in _SERVICE:
+            service[_SERVICE[tag]].append(fact)
+        elif tag in _FLOWS:
+            flows[_FLOWS[tag]].append(fact)
+        elif tag in ("DebtInstrumentCarryingAmount", "LongTermDebt"):
+            totals.append(fact)
+        else:
+            balances[_BALANCES[tag]].append(fact)
+
+    for grid in grids(doc.html or "<html/>", resolve_facts=True, outside=outside):
+        if prospectus:
+            offering.extend(_offering(grid))
+            conversions.extend(_conversion_shares(grid))
+        for cells in grid.rows:
+            for cell in cells:
+                for raw in cell.facts:
+                    collect(raw, grid, cells, cell.column)
+    for raw in outside:
+        collect(raw)
+    schedule_tables = {
+        f.table for facts in principal.values() for f in facts if f.table is not None
+    }
+    instruments = [i for i in instruments if i.carrying_amount.table not in schedule_tables]
+    schedule_total = _unique(
+        [f for f in totals if f.table in schedule_tables], "schedule_total", issues
+    )
+    for fact in totals:
+        if fact.table not in schedule_tables and fact.tag == "us-gaap:LongTermDebt":
+            balances["long_term_debt"].append(fact)
+    amounts = {k: v for k, group in balances.items() if (v := _unique(group, k, issues))}
+    reported, coverage = _coverage(flows, issues)
+    maturities, scheduled, residual = _schedule(principal, service, schedule_total, shock, issues)
+    cash = amounts.get("cash")
+    due = next((m.principal for m in maturities if m.bucket == _BUCKETS[0]), None)
+    if not end:
+        issues.append("missing_period_end")
+    if not any(k.startswith("cash_interest") for k in reported):
+        issues.append("cash_interest_unavailable")
+    if not instruments or any(i.rate_type == "unknown" for i in instruments):
+        issues.append("rate_mix_incomplete")
+    mix = _mix(instruments, shock, issues)
+    return DebtReport(
+        accession=filing.accession,
+        period_end=end,
+        basis="offering" if prospectus else "reported",
+        currency="USD",
+        shock_bps=shock,
+        maturities=maturities,
+        scheduled_principal=scheduled,
+        schedule_total=schedule_total,
+        principal_residual=residual,
+        balances=amounts,
+        flows=reported,
+        facilities=facilities,
+        instruments=instruments,
+        face_amounts=face_amounts,
+        rate_mix=mix,
+        cash_to_next_principal=cash.value / due.value if cash and due and due.value > 0 else None,
+        operating_interest_coverage=coverage,
+        convertible_note_offering=offering,
+        pro_forma_conversion_shares=conversions,
+        passages=_passages(doc.text),
+        issues=list(dict.fromkeys(issues)),
+    )

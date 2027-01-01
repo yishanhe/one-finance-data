@@ -1266,6 +1266,58 @@ definition or unrelated numbers. A text-only hit supplies no verified table
 value. Use the text scope for a wider review. The table filter is unavailable
 in metrics mode.
 
+## Debt schedules
+
+```bash
+ofclient filing-tables AAPL --scope debt --shock-bps 150
+ofclient filing-tables DIS --scope debt --fields debt.0.maturities
+ofclient filing-tables ANT --scope debt --form 10-Q,10-K,424B4 --filings 3
+```
+
+Use `get_filing_tables` with `scope="debt"` in Python, Async or MCP.
+Offset and limit count filings. Omit the query and table filters.
+Join each `debt` entry to `filings` by accession for the document URL and
+filing date. Each entry uses one filing. A superseding filing can revise
+prior figures. The scope is always partial. Check `issues`, dates, fact IDs,
+contexts, table coordinates and dimensions before comparing figures.
+
+- `maturities` uses consolidated USD amounts for the next twelve months,
+  years two to five and thereafter. Check the filing's fiscal year labels.
+  Only six unambiguous principal amounts yield `scheduled_principal`.
+  `principal_residual` is the same-table reported total less that sum.
+  `implied_interest` requires principal and combined payments for the same
+  bucket in one table. Missing buckets stay unknown.
+- `balances` shows reported cash, debt and credit amounts. Cash coverage
+  divides cash and equivalents by next-twelve-month principal. It excludes
+  unused facilities. `facilities` keeps dimensional facts separate because
+  credit can back commercial paper and facilities can overlap.
+- `flows` selects the longest current period per measure. Operating interest
+  coverage divides operating income by the magnitude of nonoperating
+  interest expense or, when absent, interest expense. Both intervals must
+  match. Check signed expense rows and distinguish actual cash interest
+  paid from interest expense and future payments.
+- `face_amounts` may include original issuance amounts. They can differ
+  from remaining principal and instrument carrying values. Rates are in
+  percent. Rate ranges retain their endpoints. A stated coupon alone does
+  not establish the reset terms. `rate_mix` groups explicitly fixed,
+  floating and unclassified carrying amounts by table. Avoid summing tables.
+- `shock_bps` defaults to +100 and accepts finite changes from −10,000 to
+  +10,000 basis points. The annual refinancing change assumes all principal
+  in that bucket rolls at the new spread for a full year. The floating
+  proxy uses explicitly floating carrying amounts. Each change equals
+  the respective amount times the shock divided by 10,000. These scenarios
+  can overlap. They exclude hedges, caps, floors and reset timing.
+- In a prospectus, `convertible_note_offering` compares actual and pro
+  forma carrying amounts in the same dated dollar table. The change can
+  include multiple assumptions. It does not establish a principal repayment.
+  `pro_forma_conversion_shares` requires an explicit conversion row and
+  outstanding common stock class. For subsequent reported balances inspect
+  a later periodic filing separately.
+- `passages` returns up to three excerpts per topic with half-open character
+  offsets, including revolvers, covenants and conversion terms. Check the
+  primary text for applicable dates, thresholds and exclusions before
+  assessing compliance.
+
 ## Publication windows
 
 `ofclient news AAPL --since 2026-12-23 --until 2026-12-30` filters the

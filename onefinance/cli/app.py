@@ -1636,14 +1636,15 @@ def filing_tables(
     query: str | None = typer.Option(
         None, "--query", help="Literal search, or an exact metric key for scope metrics."
     ),
-    scope: str = typer.Option(
-        "tables", "--scope", help="tables, text, segments or metrics (issuer operating metrics)."
-    ),
+    scope: str = typer.Option("tables", "--scope", help="tables, text, segments, metrics or debt."),
     table: int | None = typer.Option(
         None, "--table", help="Zero-based table number in the report."
     ),
     offset: int = typer.Option(0, "--offset", help="Skip cells, snippets or groups."),
     limit: int = typer.Option(30, "--limit", help="Return 1 to 200 cells, snippets or groups."),
+    shock_bps: float | None = typer.Option(
+        None, "--shock-bps", help="Debt only. Annual rate change in basis points (default +100)."
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -1651,12 +1652,13 @@ def filing_tables(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Search SEC tables, text, segments or operating metrics with citations.
+    """Search SEC tables, text, segments, operating metrics or debt with citations.
 
     EXAMPLES
       ofclient filing-tables AAPL --query sales --limit 5
       ofclient filing-tables AAPL --scope segments --filings 2
       ofclient filing-tables CRWD --scope metrics --query arr
+      ofclient filing-tables AAPL --scope debt --shock-bps 150
     """
     try:
         client = _make_client(config)
@@ -1672,6 +1674,7 @@ def filing_tables(
                 offset=offset,
                 limit=limit,
                 no_cache=no_cache,
+                shock_bps=shock_bps,
             )
         _emit(
             make_envelope(

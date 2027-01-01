@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict
 
 from onefinance.core._symbols import normalize_symbol
+from onefinance.core.debt import DebtReport, debt_report
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Cell, grids
@@ -67,9 +69,10 @@ class FilingTables(FinanceModel):
     snippets: list[TextHit]
     segments: list[SegmentPeriod]
     metrics: list[OperatingMetric]
+    debt: list[DebtReport]
 
     def metadata(self) -> dict[str, Any]:
-        if self.scope in ("segments", "metrics"):
+        if self.scope in ("segments", "metrics", "debt"):
             return dict(
                 sources=["edgar"],
                 data_quality="partial",
@@ -140,6 +143,7 @@ def build_filing_tables(
     offset: int,
     limit: int,
     no_cache: bool,
+    shock_bps: float | None,
 ) -> FilingTables:
     from onefinance.core.client import _pick_filing
 
@@ -150,9 +154,11 @@ def build_filing_tables(
         "text",
         "segments",
         "metrics",
+        "debt",
     ):
         raise InvalidArgumentError(
-            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables, text, segments or metrics."
+            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables, text, "
+            "segments, metrics or debt."
         )
     if not 1 <= filings <= 5 or (accession is not None and filings != 1):
         raise InvalidArgumentError("Search 1 to 5 filings or give one accession.")
@@ -162,6 +168,13 @@ def build_filing_tables(
         query = query.strip()
         if not 1 <= len(query) <= 256:
             raise InvalidArgumentError("Query must contain 1 to 256 characters.")
+    if scope == "debt":
+        if table is not None or query is not None:
+            raise InvalidArgumentError("Debt uses the whole filing. Omit query and table.")
+        if shock_bps is not None and (not math.isfinite(shock_bps) or abs(shock_bps) > 10000):
+            raise InvalidArgumentError("Use a finite shock between -10000 and 10000 basis points.")
+    elif shock_bps is not None:
+        raise InvalidArgumentError("Use shock_bps only with scope debt.")
     if scope == "text" and (not query or table is not None):
         raise InvalidArgumentError("Text search requires a query and no table filter.")
     if scope == "metrics":
@@ -187,11 +200,16 @@ def build_filing_tables(
     snippets = []
     segments = []
     metrics = []
+    debt = []
     total = 0
     for f in reports[:filings]:
         assert f.url and f.accession
         doc = document(client, f, f.url, no_cache)
-        if scope == "metrics":
+        if scope == "debt":
+            count = 1
+            if offset <= total < offset + limit:
+                debt.append(debt_report(f, doc, 100.0 if shock_bps is None else shock_bps))
+        elif scope == "metrics":
             results = operating_metrics(doc.html or "<html/>", doc.text, f.accession, query)
             count = len(results)
             metrics.extend(results[max(0, offset - total) : max(0, offset + limit - total)])
@@ -263,4 +281,5 @@ def build_filing_tables(
         snippets=snippets,
         segments=segments,
         metrics=metrics,
+        debt=debt,
     )

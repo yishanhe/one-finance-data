@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from lxml import html  # type: ignore[import-untyped]
@@ -149,7 +150,54 @@ def _context(table: Any) -> tuple[str, list[str]]:
     return title[:500], notes
 
 
-def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
+def inline_amount(fact: dict[str, str]) -> float | None:
+    if fact.get("xsi:nil") in ("true", "1") or "numeric_text" not in fact:
+        return None
+    fmt = fact.get("format", "").split(":")[-1]
+    if fmt in ("fixed-zero", "zerodash"):
+        return 0.0
+    if fmt not in ("", "num-dot-decimal", "numdotdecimal"):
+        return None
+    value = fact["numeric_text"].replace(" ", "")
+    scale = fact.get("scale", "0")
+    if not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", value):
+        return None
+    if (
+        not re.fullmatch(r"-?\d{1,2}", scale)
+        or len(value) > 40
+        or fact.get("sign", "") not in ("", "-")
+    ):
+        return None
+    amount = Decimal(value.replace(",", "")).scaleb(int(scale))
+    return float(-amount if fact.get("sign") else amount)
+
+
+def _inline_fact(node: Any, refs: dict[str, dict[str, str]]) -> dict[str, str]:
+    fact = {
+        k: node.get(k)
+        for k in (
+            "format",
+            "xsi:nil",
+            "name",
+            "contextref",
+            "unitref",
+            "scale",
+            "decimals",
+            "sign",
+            "id",
+        )
+        if node.get(k)
+    }
+    if node.tag == "ix:nonfraction":
+        fact["numeric_text"] = _text(node)
+    for attr in ("contextref", "unitref", "id"):
+        fact.update(refs.get(fact.get(attr, ""), {}))
+    return fact
+
+
+def grids(
+    markup: str, *, resolve_facts: bool = False, outside: list[dict[str, str]] | None = None
+) -> Iterator[Grid]:
     # EDGAR sometimes includes an XML encoding declaration on decoded HTML.
     root = html.fromstring(
         re.sub(r"^\s*<\?xml[^>]*\?>", "", markup), parser=html.HTMLParser(remove_comments=True)
@@ -165,6 +213,12 @@ def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
             or re.search(r"display\s*:\s*none", node.get("style", ""), re.I)
         ):
             node.drop_tree()
+    if outside is not None:
+        outside.extend(
+            _inline_fact(node, refs)
+            for node in root.iter("ix:nonfraction")
+            if next(node.iterancestors("table"), None) is None
+        )
     for i, table in enumerate(root.xpath("//table")):
         rows = []
         occupied: dict[int, int] = {}
@@ -182,26 +236,7 @@ def grids(markup: str, *, resolve_facts: bool = False) -> Iterator[Grid]:
                 if value:
                     facts = []
                     for node in td.xpath(".//*[@contextref]"):
-                        fact = {
-                            k: node.get(k)
-                            for k in (
-                                "format",
-                                "xsi:nil",
-                                "name",
-                                "contextref",
-                                "unitref",
-                                "scale",
-                                "decimals",
-                                "sign",
-                                "id",
-                            )
-                            if node.get(k)
-                        }
-                        if node.tag == "ix:nonfraction":
-                            fact["numeric_text"] = _text(node)
-                        for attr in ("contextref", "unitref", "id"):
-                            fact.update(refs.get(fact.get(attr, ""), {}))
-                        facts.append(fact)
+                        facts.append(_inline_fact(node, refs))
                     cells.append(
                         Cell(row=r, column=col, rowspan=rs, colspan=cs, text=value, facts=facts)
                     )

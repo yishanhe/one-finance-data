@@ -749,8 +749,13 @@ def build_server(
         offset: int = 0,
         limit: int = 30,
         no_cache: bool = False,
+        shock_bps: float | None = None,
     ) -> dict[str, Any]:
-        """Search SEC tables, text, business and geographic segments or operating metrics.
+        """Search SEC tables, text, segments, operating metrics or debt.
+
+        Use scope=debt for maturities, liquidity and credit terms per filing.
+        shock_bps defaults to +100 for debt. Keep refinancing and floating exposures
+        separate. A prospectus pro forma balance is not a later reported balance.
 
         Use scope=metrics for issuer table rows and definition leads. Omit query for all
         metrics or supply a key such as arr, retention, rpo, backlog or net_interest_margin.
@@ -771,6 +776,7 @@ def build_server(
                 offset=offset,
                 limit=limit,
                 no_cache=no_cache,
+                shock_bps=shock_bps,
             ),
             quality=lambda r: r.metadata(),
         )

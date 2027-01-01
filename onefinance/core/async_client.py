@@ -600,8 +600,9 @@ class AsyncOneFinanceClient:
         offset: int = 0,
         limit: int = 30,
         no_cache: bool = False,
+        shock_bps: float | None = None,
     ) -> FilingTables:
-        """Search SEC tables, text, segments or operating metrics with citations."""
+        """Search SEC tables, text, segments, operating metrics or debt with citations."""
         return await asyncio.to_thread(
             self._client.get_filing_tables,
             symbol,
@@ -614,6 +615,7 @@ class AsyncOneFinanceClient:
             offset=offset,
             limit=limit,
             no_cache=no_cache,
+            shock_bps=shock_bps,
         )
 
     async def get_drivers(

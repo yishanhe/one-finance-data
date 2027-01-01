@@ -1141,8 +1141,9 @@ class OneFinanceClient:
         offset: int = 0,
         limit: int = 30,
         no_cache: bool = False,
+        shock_bps: float | None = None,
     ) -> FilingTables:
-        """Search SEC tables, text, segments or operating metrics with citations."""
+        """Search SEC tables, text, segments, operating metrics or debt with citations."""
         from onefinance.core.filing_tables import build_filing_tables
 
         return build_filing_tables(
@@ -1157,6 +1158,7 @@ class OneFinanceClient:
             offset=offset,
             limit=limit,
             no_cache=no_cache,
+            shock_bps=shock_bps,
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

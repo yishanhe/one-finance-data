@@ -5,9 +5,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
 
-from onefinance.core.filing_grid import Cell, grids
+from onefinance.core.filing_grid import Cell, grids, inline_amount
 from onefinance.core.models import FinanceModel
 from onefinance.providers.edgar import _INCOME_TAGS
 
@@ -55,28 +54,6 @@ class SegmentPeriod(FinanceModel):
     residual: float | None
     reconciled: bool | None
     issues: list[str]
-
-
-def _amount(fact: dict[str, str]) -> float | None:
-    if fact.get("xsi:nil") in ("true", "1") or "numeric_text" not in fact:
-        return None
-    fmt = fact.get("format", "").split(":")[-1]
-    if fmt in ("fixed-zero", "zerodash"):
-        return 0.0
-    if fmt not in ("", "num-dot-decimal", "numdotdecimal"):
-        return None
-    value = fact["numeric_text"].replace(" ", "")
-    scale = fact.get("scale", "0")
-    if not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", value):
-        return None
-    if (
-        not re.fullmatch(r"-?\d{1,2}", scale)
-        or len(value) > 40
-        or fact.get("sign", "") not in ("", "-")
-    ):
-        return None
-    amount = Decimal(value.replace(",", "")).scaleb(int(scale))
-    return float(-amount if fact.get("sign") else amount)
 
 
 def _classify(fact: dict[str, str]) -> tuple[str, str | None, str | None, str] | None:
@@ -134,7 +111,7 @@ def _fact(
     except (KeyError, ValueError):
         return None
     classification = _classify(raw)
-    value = _amount(raw)
+    value = inline_amount(raw)
     if end < start or classification is None or value is None:
         return None
     axis, member, consolidation, role = classification

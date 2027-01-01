@@ -1,0 +1,159 @@
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from onefinance.core.debt import debt_report
+from onefinance.core.errors import InvalidArgumentError
+from tests.unit.test_exhibits import FILING, HOME, doc
+from tests.unit.test_research import research_client
+
+REPORT = FILING.model_copy(
+    update={"form_type": "10-K", "period_end": date(2025, 12, 31), "cik": "0000000123"}
+)
+
+
+def _context(key: str, *, start: str = "", member: str = "", issuer: str = "123") -> str:
+    dimension = (
+        f'<xbrldi:explicitMember dimension="us-gaap:InstrumentAxis">'
+        f"{member}</xbrldi:explicitMember>"
+        if member
+        else ""
+    )
+    dates = (
+        f"<xbrli:startDate>{start}</xbrli:startDate><xbrli:endDate>2025-12-31</xbrli:endDate>"
+        if start
+        else "<xbrli:instant>2025-12-31</xbrli:instant>"
+    )
+    return (
+        f'<xbrli:context id="{key}"><xbrli:identifier>{issuer}</xbrli:identifier>'
+        f"{dimension}{dates}</xbrli:context>"
+    )
+
+
+def _amount(tag: str, amount: int, context: str = "end", unit: str = "usd") -> str:
+    scale = -2 if unit == "pct" else 6
+    sign = 'sign="-"' if amount < 0 else ""
+    return (
+        f'<ix:nonFraction name="us-gaap:{tag}" contextRef="{context}" '
+        f'unitRef="{unit}" scale="{scale}" {sign}>{abs(amount)}</ix:nonFraction>'
+    )
+
+
+def _markup(extra: str = "") -> str:
+    contexts = "".join(
+        [
+            _context("end"),
+            _context("other", issuer="456"),
+            _context("year", start="2025-01-01"),
+            _context("q", start="2025-10-01"),
+            _context("loan", member="abc:FloatingRateNotesMember"),
+        ]
+    )
+    years = (
+        "InNextTwelveMonths",
+        "InYearTwo",
+        "InYearThree",
+        "InYearFour",
+        "InYearFive",
+        "AfterYearFive",
+    )
+    payments = "".join(
+        f"<tr><td>{2026 + i}</td><td>"
+        f"{_amount('LongTermDebtMaturitiesRepaymentsOfPrincipal' + suffix, 10)}</td></tr>"
+        for i, suffix in enumerate(years)
+    )
+    return f"""<html><body><ix:header>{contexts}
+    <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+    <xbrli:unit id="pct"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit></ix:header>
+    <table>{payments}
+    <tr><td>Total principal</td><td>{_amount("DebtInstrumentCarryingAmount", 60)}</td></tr>
+    <tr><td>2026</td><td>{_amount("LongTermDebtPrincipalAndInterestPaymentsYearOne", 12)}</td></tr>
+    </table>
+    <table><tr><td>Convertible floating-rate notes due 2029</td>
+    <td>{_amount("DebtInstrumentCarryingAmount", 25, "loan")}</td>
+    <td>{_amount("DebtInstrumentFaceAmount", 20, "loan")}</td>
+    <td>{_amount("DebtInstrumentInterestRateStatedPercentage", 4, "loan", "pct")}</td>
+    <td>{_amount("DebtInstrumentInterestRateEffectivePercentage", 5, "loan", "pct")}</td></tr>
+    <tr><td>Interest expense</td><td>{_amount("InterestExpense", -4, "year")}</td></tr></table>
+    {_amount("OperatingIncomeLoss", 2, "q")}{_amount("OperatingIncomeLoss", 12, "year")}
+    {_amount("InterestPaidNet", 3, "year")}{_amount("CashAndCashEquivalentsAtCarryingValue", 15)}
+    {_amount("CashAndCashEquivalentsAtCarryingValue", 80, "other")}
+    {_amount("LongTermDebtCurrent", 8)}{_amount("LongTermDebt", 59)}
+    {_amount("LineOfCreditFacilityRemainingBorrowingCapacity", 42)}
+    {extra}</body></html>"""
+
+
+def test_debt_schedule_and_separate_exposures(tmp_path: Path) -> None:
+    text = "A revolving credit facility has financial covenants."
+    with (
+        research_client(tmp_path) as client,
+        patch.object(client, "get_sec_filings", return_value=[REPORT]),
+        patch(
+            "onefinance.core.filing_tables.document",
+            return_value=doc(HOME + "doc.htm", _markup(), text),
+        ),
+    ):
+        (report,) = client.get_filing_tables("ABC", scope="debt", shock_bps=150).debt
+    assert report.scheduled_principal == 60e6 and report.principal_residual == 0
+    assert report.balances["long_term_debt"].value == 59e6
+    assert report.balances["current_portion"].value == 8e6
+    assert report.balances["unused_credit"].value == 42e6
+    assert report.cash_to_next_principal == 1.5 and report.operating_interest_coverage == 3
+    first = report.maturities[0]
+    assert first.year_label == 2026 and first.implied_interest == 2e6
+    assert first.annual_refinancing_interest_change == 150000
+    assert report.flows["cash_interest_excluding_capitalized"].value == 3e6
+    (note,) = report.instruments
+    assert (
+        note.convertible
+        and note.carrying_amount.value == 25e6
+        and report.face_amounts[0].value == 20e6
+    )
+    assert note.stated_rates_pct == [4] and note.effective_rates_pct == [5]
+    assert report.rate_mix[0].floating_annual_interest_change_proxy == 375000
+    assert {p.topic for p in report.passages} == {"revolver", "covenant"}
+    assert all(text[p.start : p.end] == p.text for p in report.passages)
+
+
+def test_conflicting_maturity_and_mismatched_period_block_arithmetic() -> None:
+    extra = _amount("LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths", 11)
+    html = _markup(extra).replace(_amount("OperatingIncomeLoss", 12, "year"), "")
+    report = debt_report(REPORT, doc(HOME + "doc.htm", html), 0)
+    assert report.scheduled_principal is None and report.cash_to_next_principal is None
+    assert report.maturities[0].annual_refinancing_interest_change is None
+    assert (
+        report.operating_interest_coverage is None and "interest_period_mismatch" in report.issues
+    )
+    assert report.rate_mix[0].floating_annual_interest_change_proxy == 0
+
+
+def test_prospectus_keeps_conversion_out_of_actual_debt() -> None:
+    markup = """<table><tr><td></td><th colspan="3">As of September 30, 2025</th></tr>
+        <tr><td></td><td>Actual</td><td>ProForma</td><td>Pro Forma As Adjusted</td></tr>
+        <tr><td>(in millions)</td></tr>
+        <tr><td>Convertible notes payable</td><td>$85</td><td>$60</td><td>$31</td></tr></table>
+        <table><tr><td></td><td>As of September 30, 2025</td></tr>
+        <tr><td></td><td>Class A Common Stock (Outstanding)</td></tr>
+        <tr><td>Pro forma adjustments</td></tr>
+        <tr><td>Preferred stock conversion</td><td>40,000</td></tr>
+        <tr><td>Convertible notes conversion</td><td>1,500</td></tr></table>"""
+    report = debt_report(
+        FILING.model_copy(update={"form_type": "424B4"}), doc(HOME + "doc.htm", markup), 100
+    )
+    (bridge,) = report.convertible_note_offering
+    assert (
+        bridge.as_of == date(2025, 9, 30)
+        and bridge.pro_forma == 60e6
+        and bridge.pro_forma_change == -25e6
+    )
+    (shares,) = report.pro_forma_conversion_shares
+    assert shares.shares == 1500 and shares.as_of == bridge.as_of
+    assert not report.balances and report.scheduled_principal is None
+
+
+@pytest.mark.parametrize("scope,shock", [("debt", float("nan")), ("debt", 10001), ("tables", 100)])
+def test_invalid_shock(tmp_path: Path, scope: str, shock: float) -> None:
+    with research_client(tmp_path) as client, pytest.raises(InvalidArgumentError):
+        client.get_filing_tables("ABC", scope=scope, shock_bps=shock)

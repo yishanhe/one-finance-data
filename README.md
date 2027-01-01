@@ -1853,6 +1853,16 @@ period together. Metric amounts use the table's display units. Inspect
 `metadata.amount_basis` before combining them with segment figures.
 See [operating metric keys and limits](docs/cli-usage.md#operating-metrics).
 
+**Debt and refinancing.** Run
+`ofclient filing-tables AAPL --scope debt --shock-bps 150` or
+`get_filing_tables("AAPL", scope="debt", shock_bps=150)` in Python, Async
+and MCP. Each filing has its own principal schedule, liquidity, interest
+coverage, instrument terms and covenant excerpts. The default scenario
+adds 100 basis points. Inspect `issues` before using any result.
+`ofclient filing-tables ANT --scope debt --form 424B4` separates actual
+convertible note balances from pro forma amounts and conversion shares.
+See [debt schedules](docs/cli-usage.md#debt-schedules) for coverage and formulas.
+
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`
 to share one completed US session across a report. Reference

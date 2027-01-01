@@ -353,6 +353,8 @@ class CashFlow(_FinancialStatement):
     net_debt_issuance: float | None = None
     net_short_term_debt_issuance: float | None = None
     net_long_term_debt_issuance: float | None = None
+    net_commercial_paper_issuance: float | None = None
+    net_debt_issuance_three_months_or_less: float | None = None
     common_stock_issued: float | None = None
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 

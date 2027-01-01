@@ -439,16 +439,24 @@ def build_server(
 
     @tool
     def get_trends(
-        symbol: str, limit: int = 3, no_cache: bool = False, quality: bool = False
+        symbol: str,
+        limit: int = 3,
+        no_cache: bool = False,
+        quality: bool = False,
+        allocation: bool = False,
     ) -> dict[str, Any]:
         """Measure annual and quarterly growth, margins, returns and cash conversion.
 
         Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
+        Set allocation=true for payouts, reinvestment and debt reduction versus positive FCF.
+        Net share changes require counts on the same filing basis.
         Use limit=4 for four consecutive quarterly observations, subject to coverage.
         """
         return _call(
             "trends",
-            lambda: c().get_trends(symbol, limit=limit, no_cache=no_cache, quality=quality),
+            lambda: c().get_trends(
+                symbol, limit=limit, no_cache=no_cache, quality=quality, allocation=allocation
+            ),
             quality=lambda r: r.metadata(),
         )
 

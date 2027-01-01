@@ -8,7 +8,7 @@ from typing import Any
 from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import CashFlow, IncomeStatement, StatementCitation
 from onefinance.core.units import Statement, comparable_values, same_concept
-from onefinance.providers._statements import derive_cash_flows
+from onefinance.providers._statements import EDGAR_SIGNED_OUTFLOWS, derive_cash_flows
 
 _ADDITIVE = (
     "revenue",
@@ -59,6 +59,14 @@ _ADDITIVE = (
     "capital_expenditure",
     "productive_asset_purchases",
     "dividends_paid",
+    "common_stock_repurchased",
+    "common_stock_issued",
+    "business_purchases",
+    "debt_issued",
+    "debt_repaid",
+    "net_short_term_debt_issuance",
+    "net_commercial_paper_issuance",
+    "net_debt_issuance_three_months_or_less",
     "cash_interest_paid_excluding_capitalized",
 )
 
@@ -123,7 +131,9 @@ def discrete_quarters(
                 unit=current.currency,
                 start=start,
                 end=current.fiscal_date,
-                formula="current - previous",
+                formula="previous - current"
+                if field in EDGAR_SIGNED_OUTFLOWS
+                else "current - previous",
                 inputs=("current", "previous"),
                 components={"current": latest, "previous": earlier},
             )

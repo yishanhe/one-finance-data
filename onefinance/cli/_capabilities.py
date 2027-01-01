@@ -251,6 +251,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "trends": [
         "ofclient trends MSFT --limit 1",
         "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
+        "ofclient trends AAPL --allocation --fields allocation.0.metrics",
     ],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
     "dcf-model": [
@@ -1103,6 +1104,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["release_fields"] = describe(IssuerBridge)["fields"]
             base["guidance_fields"] = describe(GuidanceHistory)["fields"]
         if name == "trends":
+            from onefinance.core.allocation import AllocationPeriod
             from onefinance.core.earnings_quality import (
                 Bridge,
                 EarningsQuality,
@@ -1112,6 +1114,7 @@ def _output_contract(name: str) -> dict[str, Any]:
 
             base["period_fields"] = describe(TrendPeriod)["fields"]
             base["quality_fields"] = describe(EarningsQuality)["fields"]
+            base["allocation_fields"] = describe(AllocationPeriod)["fields"]
             base["quality_period_fields"] = describe(QualityPeriod)["fields"]
             base["bridge_fields"] = describe(Bridge)["fields"]
             base["quarter_run_fields"] = describe(QuarterRun)["fields"]

@@ -813,6 +813,7 @@ def _cumulative_facts() -> dict[str, Any]:
         "EarningsPerShareDiluted": _eps([dict(r, val=2) for r in rows]),
         "WeightedAverageNumberOfSharesOutstandingBasic": _shares([dict(r, val=20) for r in rows]),
         "NetCashProvidedByUsedInOperatingActivities": _usd(rows),
+        "RepaymentsOfLongTermDebt": _usd([dict(r, val=i * 5) for i, r in enumerate(rows)]),
         "PaymentsToAcquirePropertyPlantAndEquipment": _usd(
             [dict(r, val=i + 1) for i, r in enumerate(rows)]
         ),
@@ -916,6 +917,8 @@ def test_ltm_complete_quarters_and_citations(tmp_path: Path) -> None:
         row = invoke(client, args)["data"][0]
         assert row["period"] == "LTM" and row["period_days"] == 366
         assert row["operating_cash_flow"] == 100 and row["free_cash_flow"] == 96
+        assert row["debt_repaid"] == -15
+        assert row["citations"]["debt_repaid"]["formula"].startswith("-(")
         evidence = row["ltm_coverage"]["operating_cash_flow"]
         assert evidence["method"] == "four_quarters"
         assert evidence["included_ends"] == ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31"]
@@ -1055,6 +1058,12 @@ def test_quality_bridges_use_discrete_cited_adjustments(tmp_path: Path) -> None:
         "IncreaseDecreaseInAccountsReceivable": [3, 4, 9, 13],
         "IncreaseDecreaseInAccountsPayable": [1, 4, 6, 9],
         "IncreaseDecreaseInInventories": [1, 2, 6, 2],
+        "PaymentsForRepurchaseOfCommonStock": [2, 5, 10, 31],
+        "PaymentsOfDividends": [1, 3, 5, 8],
+        "PaymentsToAcquireBusinessesNetOfCashAcquired": [1, 4, 7, 15],
+        "ProceedsFromIssuanceOfLongTermDebt": [0, 0, 5, 8],
+        "ProceedsFromRepaymentsOfCommercialPaper": [0, 0, 2, -1],
+        "ProceedsFromRepaymentsOfShortTermDebt": [0, 0, 4, 0],
     }.items():
         gaap[tag] = _usd([dict(r, val=v) for r, v in zip(rows, values, strict=True)])
 
@@ -1068,7 +1077,7 @@ def test_quality_bridges_use_discrete_cited_adjustments(tmp_path: Path) -> None:
         patch.object(provider, "_get_json", side_effect=fake),
         OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
     ):
-        result = client.get_trends("AAPL", limit=4, quality=True)
+        result = client.get_trends("AAPL", limit=4, quality=True, allocation=True)
         q = result.quality
         assert q and not q.gaps and not q.coverage
         q4 = next(p for p in q.periods if p.period_kind == "quarterly")
@@ -1088,3 +1097,14 @@ def test_quality_bridges_use_discrete_cited_adjustments(tmp_path: Path) -> None:
         assert q.quarters["stock_based_compensation"].nonzero_streak == 3
         assert q.quarters["operating_cash_flow_qoq_change"].positive_streak == 3
         assert q.periods[0].exclusions["net_to_cash"] == "unexplained_residual"
+        assert result.allocation
+        uses = next(p for p in result.allocation if p.period_kind == "quarterly")
+        assert uses.metrics["free_cash_flow"] == q4.metrics["free_cash_flow"]
+        assert uses.metrics["distributions"] == 24 and uses.metrics["fcf_after_distributions"] == 15
+        assert uses.to_fcf["stock_based_compensation"] == pytest.approx(7 / 39)
+        assert uses.to_fcf["acquisition_outlay"] == pytest.approx(8 / 39)
+        assert uses.inputs["debt_repaid"].value == -5
+        assert uses.inputs["debt_repaid"].citation.components["current"].raw_value == 15
+        assert uses.debt_scope == ["long_term", "short_term"]
+        assert uses.metrics["observed_net_repayment"] == 6
+        assert uses.metrics["net_share_change"] is None

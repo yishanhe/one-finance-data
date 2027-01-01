@@ -1519,6 +1519,47 @@ at two or more distinct reconciled fiscal ends. Inspect each cited item.
 These dates can be nonconsecutive. Missing disclosures give no evidence
 about whether the expense recurred.
 
+**Capital allocation.** Request `ofclient trends AAPL --allocation` or
+`get_trends("AAPL", allocation=True)` in Python, Async or MCP. Combine with
+`--quality` to use the same EDGAR statements for both analyses.
+
+```bash
+ofclient trends AAPL --allocation --fields allocation.0.metrics
+ofclient trends MSFT --quality --allocation --limit 4 --fields allocation.0.to_fcf
+```
+
+`allocation` follows the order of `periods` (annual then discrete quarterly).
+Each row includes dated inputs with citations, metrics, exclusions and
+`to_fcf` fractions. The denominator must be positive operating cash flow
+less nonnegative PP&E capex, with a positive result. A broader productive
+asset outlay can give `cash_after_productive_asset_purchases` separately.
+
+- `distributions` adds cash dividends and common stock repurchase outlays.
+  Both are required. Check the dividend citation for common or total scope.
+  `fcf_after_distributions` can be negative. When common issuance proceeds
+  are reported, `buybacks_less_issuance_proceeds` shows the net cash outlay.
+- `net_share_change` is closing less opening common shares outstanding.
+  `net_share_change_pct` uses opening shares. A positive change indicates
+  net issuance on the reported basis. The two counts must share a filing
+  accession and split basis. If filings differ, inspect the reported
+  counts and exclusion. Some quarterly filings lack a comparable opening
+  count. Weighted shares and repurchase dollars cannot fill that gap.
+- SBC, R&D, capex and business purchases net of acquired cash are separate
+  comparisons. SBC is noncash. R&D runs through earnings. FCF already
+  deducts capex. Do not add these fractions as a spending breakdown.
+- `observed_net_repayment` subtracts issuance from principal repayments.
+  Positive means net repayment within `debt_scope`. A long-term pair can
+  include net short-term flows or commercial paper once. A pair over three
+  months can include the complementary shorter bucket. Unmatched gross
+  fields leave the result unknown. `debt_balance_reduction` compares the
+  opening and closing total debt balances independently. The two measures
+  can differ due to coverage, reclassifications and noncash changes.
+
+In `financials --provider edgar --statement cashflow`, debt repayments
+and acquisitions are signed cash movements. Common repurchases and dividends
+are positive outlays. Citations preserve original XBRL values, including the
+underlying cumulative amounts when a quarter is derived by subtraction.
+
 **DCF drivers.** `ofclient drivers MSFT --limit 3` or
 `get_drivers("MSFT", limit=3)` returns up to five Yahoo fiscal years
 (default five). Missing years and inputs are flagged. Inspect citations

@@ -849,12 +849,20 @@ class OneFinanceClient:
         )
 
     def get_trends(
-        self, symbol: str, *, limit: int = 3, no_cache: bool = False, quality: bool = False
+        self,
+        symbol: str,
+        *,
+        limit: int = 3,
+        no_cache: bool = False,
+        quality: bool = False,
+        allocation: bool = False,
     ) -> TrendHistory:
-        """Measure growth and profitability. Set quality for cited earnings and cash bridges."""
+        """Measure growth and profitability. Set quality for earnings bridges or allocation
+        for distributions, reinvestment, financing flows and changes in outstanding shares.
+        """
         from onefinance.core.trends import build_trends
 
-        return build_trends(self, symbol, limit, no_cache, quality)
+        return build_trends(self, symbol, limit, no_cache, quality, allocation)
 
     def get_wacc(
         self,

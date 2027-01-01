@@ -15,7 +15,7 @@ from onefinance.core.models import (
     StatementFact,
 )
 from onefinance.core.units import Statement, comparable_values, same_concept
-from onefinance.providers._statements import CASH_OUTLAYS, derive_cash_flows
+from onefinance.providers._statements import CASH_OUTLAYS, EDGAR_SIGNED_OUTFLOWS, derive_cash_flows
 
 _DAY = timedelta(days=1)
 
@@ -94,6 +94,8 @@ def _aggregate(
     else:
         amount = sum(values)
         formula = " + ".join(expressions)
+    if field in EDGAR_SIGNED_OUTFLOWS:
+        formula = f"-({formula})"
     return amount, StatementCitation(
         start=start,
         end=max(r.fiscal_date for r in rows),

@@ -57,7 +57,7 @@ from onefinance.providers._fiscal import acceptance, optional_date, statement_pe
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._ltm import latest_ltm
 from onefinance.providers._quarters import discrete_quarters
-from onefinance.providers._statements import derive_cash_flows, sec_reference
+from onefinance.providers._statements import EDGAR_SIGNED_OUTFLOWS, derive_cash_flows, sec_reference
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
@@ -191,6 +191,24 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
     "increase_in_payables": ["IncreaseDecreaseInAccountsPayable"],
     "increase_in_other_operating_liabilities": ["IncreaseDecreaseInOtherOperatingLiabilities"],
     "dividends_paid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
+    "common_stock_repurchased": ["PaymentsForRepurchaseOfCommonStock"],
+    "common_stock_issued": ["ProceedsFromIssuanceOfCommonStock"],
+    "business_purchases": ["PaymentsToAcquireBusinessesNetOfCashAcquired"],
+    "debt_issued": [
+        "ProceedsFromIssuanceOfDebt",
+        "ProceedsFromIssuanceOfLongTermDebt",
+        "ProceedsFromDebtMaturingInMoreThanThreeMonths",
+    ],
+    "debt_repaid": [
+        "RepaymentsOfDebt",
+        "RepaymentsOfLongTermDebt",
+        "RepaymentsOfDebtMaturingInMoreThanThreeMonths",
+    ],
+    "net_short_term_debt_issuance": ["ProceedsFromRepaymentsOfShortTermDebt"],
+    "net_commercial_paper_issuance": ["ProceedsFromRepaymentsOfCommercialPaper"],
+    "net_debt_issuance_three_months_or_less": [
+        "ProceedsFromRepaymentsOfShortTermDebtMaturingInThreeMonthsOrLess"
+    ],
 }
 
 
@@ -759,6 +777,12 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 )
             else:
                 amounts: dict[str, Any] = {name: val(name) for name in _CASHFLOW_TAGS}
+                for field in EDGAR_SIGNED_OUTFLOWS:
+                    if amounts[field] is not None:
+                        amounts[field] = -amounts[field]
+                        citations[field] = citations[field].model_copy(
+                            update={"formula": "-raw_value"}
+                        )
                 derive_cash_flows(amounts, citations, "USD", calendar.get("fiscal_start"), end)
                 results.append(
                     CashFlow(

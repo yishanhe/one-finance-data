@@ -326,7 +326,7 @@ existing ofclient commands and sharing inputs across analyses.
   flow using cited noncash and working capital items. Show capex, residual
   free cash flow, R&D and SG&A intensity. Distinguish one positive quarter
   from a sustained change and flag missing quarters and unexplained residuals.
-- [ ] R063 **Capital allocation** (Reuse)
+- [x] R063 **Capital allocation** (Reuse)
   Compare dividends, buybacks, net share change, SBC, reinvestment and debt
   reduction with FCF. Separate repurchase spending from actual dilution.
 - [ ] R064 **Sector comparison** (Reuse)
@@ -410,6 +410,11 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R145 **Quarterly share counts across filings** (History)
+  Extend R063 where the opening and closing share counts come from separate
+  filings. Require verified split coverage from R122 and account for later
+  restatements, share classes and treasury shares. Compare any converted
+  counts with a same-filing pair before using them in dilution analysis.
 - [ ] R144 **Filing-specific operating cash adjustments** (Adapter)
   Match issuer extension tags and displayed signs to the actual cash flow
   statement before replacing standard fact contributions in R062. Verify

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from onefinance.core._symbols import normalize_symbol
+from onefinance.core.allocation import AllocationPeriod, allocation_period
 from onefinance.core.earnings_quality import EarningsQuality, build_quality
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
@@ -34,12 +35,14 @@ class TrendHistory(FinanceModel):
     sources: list[str]
     fetched_at: datetime
     quality: EarningsQuality | None = None
+    allocation: list[AllocationPeriod] | None = None
 
     def metadata(self) -> dict[str, Any]:
         partial = (
             self.errors
             or any(p.exclusions for p in self.periods)
             or (self.quality and self.quality.partial())
+            or any(p.exclusions for p in self.allocation or [])
         )
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
@@ -226,7 +229,12 @@ def trend_period(
 
 
 def build_trends(
-    client: OneFinanceClient, symbol: str, limit: int, no_cache: bool, quality: bool = False
+    client: OneFinanceClient,
+    symbol: str,
+    limit: int,
+    no_cache: bool,
+    quality: bool = False,
+    allocation: bool = False,
 ) -> TrendHistory:
     symbol = normalize_symbol(symbol)
     if not 1 <= limit <= 20:
@@ -236,7 +244,12 @@ def build_trends(
     def fetch(kind: str, period: str = "annual") -> list[Statement]:
         try:
             result = client.get_financials(
-                symbol, kind, period, provider="edgar", no_cache=no_cache
+                symbol,
+                kind,
+                period,
+                provider="edgar",
+                no_cache=no_cache,
+                vintages=allocation and kind == "balance",
             )
         except FinanceError as exc:
             errors[kind + "_" + period] = exc.effective_code
@@ -261,7 +274,7 @@ def build_trends(
             if isinstance(r, CashFlow) and r.period_kind == "annual"
         }
         quarter_flows: list[CashFlow] = []
-        if quality:
+        if quality or allocation:
             # Fiscal year-end instant balances come from 10-Ks.
             sheets.update(
                 {
@@ -279,6 +292,8 @@ def build_trends(
             ]
     periods: list[TrendPeriod] = []
     incomes: list[IncomeStatement] = []
+    uses: list[AllocationPeriod] = []
+    quarter_by_end = {r.fiscal_date: r for r in quarter_flows}
     for rows, kind in ((annual, "annual"), (quarters, "quarterly")):
         regular = [
             r
@@ -288,9 +303,12 @@ def build_trends(
         if len(regular) < limit:
             errors.setdefault(kind, "INSUFFICIENT_HISTORY")
         incomes.extend(regular)
-        periods.extend(
-            trend_period(regular[i:], sheets, flows) for i in range(min(limit, len(regular)))
-        )
+        for i, row in enumerate(regular[:limit]):
+            t = trend_period(regular[i:], sheets, flows)
+            periods.append(t)
+            if allocation:
+                cash = flows if kind == "annual" else quarter_by_end
+                uses.append(allocation_period(t, row, cash.get(t.fiscal_date), sheets))
     if not periods:
         raise InsufficientDataError("No regular EDGAR income periods.")
     return TrendHistory(
@@ -305,4 +323,5 @@ def build_trends(
         quality=build_quality(periods, incomes, sheets, [*flows.values(), *quarter_flows])
         if quality
         else None,
+        allocation=uses if allocation else None,
     )

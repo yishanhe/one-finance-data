@@ -148,3 +148,73 @@ def test_quality_cash_cycle_prior_balances_and_gap() -> None:
     assert broken.gaps == [{"after": date(2025, 6, 30), "before": date(2025, 10, 1)}]
     assert broken.quarters["operating_income"].status == "positive_unconfirmed"
     assert broken.periods[0].metrics["accounts_receivable_vs_revenue_pp"] is None
+
+
+def test_allocation_share_basis_and_negative_fcf() -> None:
+    from onefinance.core.allocation import allocation_period
+
+    fy = income(2025, 120)
+    period = trend_period([fy], {}, {})
+
+    def shares(year: int, filing: str, count: float) -> StatementCitation:
+        return StatementCitation(
+            end=date(year, 12, 31),
+            source_field="CommonStockSharesOutstanding",
+            unit="shares",
+            raw_value=count,
+            split_basis=filing,
+            accession=filing,
+        )
+
+    key = "shares_outstanding_end"
+    sheets = {}
+    for year, debt, refs in [
+        (2024, 60.0, [shares(2024, "A", 10), shares(2024, "B", 100)]),
+        (2025, 45.0, [shares(2025, "B", 102), shares(2025, "C", 204)]),
+    ]:
+        end = date(year, 12, 31)
+        sheets[end] = SHEET.model_copy(
+            update=dict(
+                source="edgar",
+                fiscal_date=end,
+                period_kind="instant",
+                total_debt=debt,
+                citations={key: refs[-1], "total_debt": StatementCitation(end=end, unit="USD")},
+                vintages={key: refs},
+            )
+        )
+    cash = row_fixture().cashflow
+    assert cash
+    amounts = dict(
+        operating_cash_flow=5.0,
+        capital_expenditure=10.0,
+        common_stock_repurchased=20.0,
+        dividends_paid=0.0,
+        stock_based_compensation=8.0,
+    )
+    flow = cash.model_copy(
+        update=dict(
+            **amounts,
+            fiscal_start=fy.fiscal_start,
+            fiscal_date=fy.fiscal_date,
+            source="edgar",
+            period_kind="annual",
+            citations={
+                k: StatementCitation(start=fy.fiscal_start, end=fy.fiscal_date, unit="USD")
+                for k in amounts
+            },
+        )
+    )
+    result = allocation_period(period, fy, flow, sheets)
+    assert result.metrics["buybacks"] == 20 and result.metrics["net_share_change"] == 2
+    assert result.metrics["net_share_change_pct"] == 2
+    assert result.inputs["closing_shares_outstanding"].citation.accession == "B"
+    assert result.metrics["debt_balance_reduction"] == 15
+    assert result.metrics["observed_net_repayment"] is None
+    assert result.metrics["fcf_after_distributions"] == -25
+    assert all(v is None for v in result.to_fcf.values())
+    sheets[fy.fiscal_date] = sheets[fy.fiscal_date].model_copy(update={"vintages": {}})
+    mismatch = allocation_period(period, fy, flow, sheets)
+    assert mismatch.metrics["net_share_change"] is None
+    assert mismatch.exclusions["net_share_change"] == "no_common_split_basis"
+    assert mismatch.inputs["closing_shares_outstanding"].value == 204

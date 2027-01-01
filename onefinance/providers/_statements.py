@@ -78,6 +78,9 @@ def statement_fields(
     return {**values, "citations": citations}
 
 
+# XBRL payment amounts become signed movements in these normalized fields.
+EDGAR_SIGNED_OUTFLOWS = {"business_purchases", "debt_repaid"}
+
 CASH_OUTLAYS = {
     "free_cash_flow": "capital_expenditure",
     "cash_after_productive_asset_purchases": "productive_asset_purchases",

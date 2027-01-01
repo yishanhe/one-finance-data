@@ -305,10 +305,21 @@ class AsyncOneFinanceClient:
         )
 
     async def get_trends(
-        self, symbol: str, *, limit: int = 3, no_cache: bool = False, quality: bool = False
+        self,
+        symbol: str,
+        *,
+        limit: int = 3,
+        no_cache: bool = False,
+        quality: bool = False,
+        allocation: bool = False,
     ) -> TrendHistory:
         return await asyncio.to_thread(
-            self._client.get_trends, symbol, limit=limit, no_cache=no_cache, quality=quality
+            self._client.get_trends,
+            symbol,
+            limit=limit,
+            no_cache=no_cache,
+            quality=quality,
+            allocation=allocation,
         )
 
     async def get_wacc(

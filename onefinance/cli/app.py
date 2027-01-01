@@ -854,6 +854,11 @@ def trends(
         "--quality",
         help="Cited earnings and cash bridges, accruals, cash cycle and consecutive quarters.",
     ),
+    allocation: bool = typer.Option(
+        False,
+        "--allocation",
+        help="Compare distributions, reinvestment and debt flows to FCF. Check net share changes.",
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -866,11 +871,14 @@ def trends(
     EXAMPLES
       ofclient trends MSFT --limit 1
       ofclient trends AAPL --quality --limit 4 --fields quality.quarters
+      ofclient trends AAPL --allocation --fields allocation.0.metrics
     """
     try:
         client = _make_client(config)
         with capture_cache_activity() as activity:
-            result = client.get_trends(symbol, limit=limit, no_cache=no_cache, quality=quality)
+            result = client.get_trends(
+                symbol, limit=limit, no_cache=no_cache, quality=quality, allocation=allocation
+            )
         _emit(
             make_envelope(
                 "trends", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}

@@ -47,8 +47,8 @@ def make_key(data_type: str, **params: Any) -> str:
         # Old automatic keys could contain a forced provider response.
         normalised["cache_version"] = 6
     elif data_type == "financials":
-        # EDGAR operating cash adjustments, inventory and expense lines.
-        normalised["cache_version"] = 13
+        # EDGAR repurchases, acquisition spending and financing flows.
+        normalised["cache_version"] = 14
     elif data_type == "sec_filings":
         normalised["cache_version"] = 8
     elif data_type == "earnings":

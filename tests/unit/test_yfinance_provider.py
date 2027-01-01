@@ -1085,6 +1085,10 @@ class TestGetFinancials:
                     "Total Equity Gross Minority Interest": 94500e6,
                     "Cash And Cash Equivalents": 35934e6,
                     "Total Debt": 96000e6,
+                    "Accounts Receivable": 20,
+                    "Receivables": 30,
+                    "Net PPE": 100,
+                    "Non Current Deferred Taxes Assets": 9,
                 }
             },
         )
@@ -1095,6 +1099,8 @@ class TestGetFinancials:
         bs = results[0]
         assert isinstance(bs, BalanceSheet)
         assert bs.total_assets == 359500e6
+        assert bs.accounts_receivable == 20 and bs.net_receivables == 30
+        assert bs.net_ppe == 100 and bs.noncurrent_deferred_tax_assets == 9
         assert bs.period == "2024-FY"
 
     def test_cashflow_quarterly(self, provider: YFinanceProvider) -> None:

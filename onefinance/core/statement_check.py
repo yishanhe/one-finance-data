@@ -83,6 +83,13 @@ def check_period(
             except InsufficientDataError as exc:
                 exclusions[key] = exc.message
                 continue
+            if key == "net_ppe":
+                # Some vendor Net PPE totals include the operating lease ROU asset.
+                lease_a = getattr(left, "operating_lease_rou_asset", None)
+                lease_b = getattr(right, "operating_lease_rou_asset", None)
+                if (lease_a and x + lease_a == y) or (lease_b and y + lease_b == x):
+                    exclusions[key] = "possible_operating_lease_inclusion"
+                    continue
             if key == "dividends_paid":
                 scopes = set()
                 for ref in (a, b):

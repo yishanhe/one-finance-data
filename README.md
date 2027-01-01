@@ -1373,6 +1373,21 @@ other adjustments. Missing fields stay null, including unavailable gross
 interest amounts. EDGAR's discrete and LTM flows include compatible
 additive fields with their component citations.
 
+**Balance sheet detail.** `accounts_receivable` and `accounts_payable`
+are narrower than `net_receivables` and `total_payables`. Keep them
+separate. Inspect `gross_ppe`, `net_ppe` and `operating_lease_rou_asset`.
+When the difference between two PP&E values equals a disclosed operating
+lease right-of-use asset, `statement-check` flags possible lease inclusion
+and excludes that pair. Neither value is adjusted. `intangible_assets`
+excludes goodwill. `finite_lived_intangibles` can be a subset.
+
+Use the current and noncurrent deferred revenue fields separately from
+`deferred_revenue` (reported total). Alpha Vantage's `reported_ppe` and
+`reported_deferred_revenue` retain unclassified amounts. Tax assets,
+payables, income tax payable, net deferred balances and noncurrent
+deferred balances retain distinct scopes. Retained earnings can be negative.
+Inspect `--citations` for provider definitions. Missing fields stay null.
+
 **Fiscal periods.** On statements and earnings, check `period_basis` before
 joining on `period`. An `issuer` label uses reported fiscal identifiers
 (`fiscal_year`, `fiscal_quarter`). For example, Apple's quarter ending

@@ -367,6 +367,14 @@ class TestBalanceSheet:
             "MarketableSecuritiesCurrent": 12,
             "FinanceLeaseLiability": 3,
             "OperatingLeaseLiability": 8,
+            "AccountsReceivableNetCurrent": 15,
+            "AccountsPayableCurrent": 13,
+            "ContractWithCustomerLiabilityCurrent": 12,
+            "ContractWithCustomerLiabilityNoncurrent": 7,
+            "FiniteLivedIntangibleAssetsNet": 6,
+            "PropertyPlantAndEquipmentNet": 55,
+            "RetainedEarningsAccumulatedDeficit": -45,
+            "DeferredIncomeTaxLiabilitiesNet": 3,
         }
 
         def read() -> BalanceSheet:
@@ -389,6 +397,12 @@ class TestBalanceSheet:
             assert row.finance_lease_liability == 3
             assert row.operating_lease_liability == 8
             assert row.commercial_paper == 5
+            assert row.accounts_receivable == 15 and row.accounts_payable == 13
+            assert row.current_deferred_revenue == 12 and row.noncurrent_deferred_revenue == 7
+            assert row.deferred_revenue is None
+            assert row.net_ppe == 55 and row.gross_ppe is None
+            assert row.retained_earnings == -45 and row.net_deferred_tax_liabilities == 3
+            assert row.finite_lived_intangibles == 6 and row.intangible_assets is None
             assert not statement_quality([row])["derived_candidates"]
             values["DebtCurrent"] = 30
             conflicts = [

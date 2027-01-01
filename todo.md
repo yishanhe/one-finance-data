@@ -111,7 +111,7 @@ within a priority. Check each item in its implementation commit.
   Add pretax earnings, tax, gross and net interest, operating expense totals,
   nonoperating items and preferred dividends. Distinguish EBIT from operating
   profit.
-- [ ] R018 **Balance sheet depth** (Adapter)
+- [x] R018 **Balance sheet depth** (Adapter)
   Add receivables, payables, PP&E, intangibles, deferred revenue, tax balances,
   retained earnings, preferred equity and noncontrolling interests.
 - [x] R019 **Cash-flow depth** (Adapter)

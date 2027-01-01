@@ -1057,3 +1057,25 @@ def test_income_depth(provider: AlphaVantageProvider) -> None:
         row.interest_income == 1 and row.interest_expense == 11 and row.net_interest_income == -10
     )
     assert row.other_nonoperating_income is None and row.preferred_dividends is None
+
+
+def test_balance_scope(provider: AlphaVantageProvider) -> None:
+    from datetime import UTC, datetime
+
+    item = dict(
+        fiscalDateEnding="2025-09-30",
+        reportedCurrency="USD",
+        currentNetReceivables="19",
+        currentAccountsPayable="22",
+        propertyPlantEquipment="90",
+        intangibleAssets="100",
+        intangibleAssetsExcludingGoodwill="10",
+        retainedEarnings="-5",
+        deferredRevenue="6",
+    )
+    row = provider._normalise_balance(item, "ABC", datetime.now(UTC))
+    assert row.accounts_receivable is None and row.net_receivables == 19
+    assert row.accounts_payable == 22 and row.intangible_assets == 10
+    assert row.reported_ppe == 90 and row.net_ppe is None
+    assert row.retained_earnings == -5
+    assert row.reported_deferred_revenue == 6 and row.current_deferred_revenue is None

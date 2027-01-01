@@ -365,6 +365,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
 
         Income separates ebit from operating_income, gross from net interest
         and preferred_dividends from net income adjustments.
+        Balance separates net_receivables from accounts_receivable and
+        current_deferred_revenue from noncurrent_deferred_revenue.
         Use ltm for the latest twelve months of EDGAR flows or ending balances.
         Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,

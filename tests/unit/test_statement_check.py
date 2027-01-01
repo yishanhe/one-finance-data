@@ -107,3 +107,17 @@ def test_dividend_scope_and_sign() -> None:
     assert period.outlays["dividends_paid"] == {"fmp": 50, "edgar": 50}
     rows["edgar"] = dividend("edgar", "PaymentsOfDividendsCommonStock", 50.0)
     assert check_period(end, rows, 0).exclusions["dividends_paid"] == "different_dividend_scope"
+
+
+def test_possible_operating_lease_scope_difference() -> None:
+    from onefinance.providers.fmp import FMPProvider
+    from tests.unit.test_valuation import NOW
+
+    provider = FMPProvider(api_key="test")
+    item = dict(date="2025-12-31", reportedCurrency="USD", period="FY")
+    left = provider._normalise_balance(dict(item, propertyPlantEquipmentNet=200), "ABC", NOW)
+    right = provider._normalise_balance(dict(item, propertyPlantEquipmentNet=220), "ABC", NOW)
+    left = left.model_copy(update={"operating_lease_rou_asset": 20.0})
+    result = check_period(left.fiscal_date, {"a": left, "b": right}, 0)
+    assert result.exclusions["net_ppe"] == "possible_operating_lease_inclusion"
+    assert "net_ppe" not in result.differences

@@ -72,6 +72,12 @@ _INCOME_FIELDS: FieldMap = {
 }
 
 _BALANCE_FIELDS: FieldMap = {
+    "net_receivables": "currentNetReceivables",
+    "accounts_payable": "currentAccountsPayable",
+    "intangible_assets": "intangibleAssetsExcludingGoodwill",
+    "retained_earnings": "retainedEarnings",
+    "reported_ppe": "propertyPlantEquipment",
+    "reported_deferred_revenue": "deferredRevenue",
     "total_assets": "totalAssets",
     "total_liabilities": "totalLiabilities",
     "total_equity": "totalShareholderEquity",

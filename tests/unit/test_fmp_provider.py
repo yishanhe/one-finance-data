@@ -1354,3 +1354,29 @@ def test_income_depth(provider: FMPProvider) -> None:
     assert row.interest_income == 1 and row.interest_expense == 5 and row.net_interest_income == -4
     assert row.nonoperating_income == -4 and row.operating_expenses == 32
     assert row.preferred_dividends is None
+
+
+def test_distinguish_balance_totals(provider: FMPProvider) -> None:
+    item = dict(
+        date="2026-06-30",
+        reportedCurrency="USD",
+        period="FY",
+        accountsReceivables=60,
+        netReceivables=100,
+        accountPayables=30,
+        totalPayables=55,
+        deferredRevenue=0,
+        deferredRevenueNonCurrent=5,
+        taxPayables=3,
+        retainedEarnings=-4,
+        preferredStock=0,
+        minorityInterest=15,
+    )
+    with patch.object(provider._client, "get", return_value=_mock_response([item])):
+        row = provider.get_financials("ABC", "balance", "annual")[0]
+    assert isinstance(row, BalanceSheet)
+    assert row.accounts_receivable == 60 and row.net_receivables == 100
+    assert row.accounts_payable == 30 and row.total_payables == 55
+    assert row.current_deferred_revenue == 0 and row.noncurrent_deferred_revenue == 5
+    assert row.tax_payables == 3 and row.retained_earnings == -4
+    assert row.preferred_equity == 0 and row.minority_interest == 15

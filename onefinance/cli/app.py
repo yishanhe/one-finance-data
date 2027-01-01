@@ -836,6 +836,8 @@ def financials(
       Fundamental analysis, DCF modeling, period-over-period comparisons.
       Income rows separate EBIT, operating income, pretax income, taxes,
       interest, preferred dividends and nonoperating items when available.
+      Balance sheets distinguish receivable totals from trade accounts,
+      gross and net PP&E, deferred revenue maturities and tax balances.
       EDGAR income and cash flows support ytd for cumulative data and
       discrete for individual quarters, including derived Q4 when possible.
       Use ltm for the latest twelve months or ending balances. Inspect

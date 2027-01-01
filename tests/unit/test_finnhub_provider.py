@@ -853,6 +853,8 @@ class TestGetFinancialsBalanceAndCash:
                 "quarter": 0,
                 "report": {
                     "bs": [
+                        {"concept": "us-gaap_AccountsPayableCurrent", "value": 203},
+                        {"concept": "us-gaap_RetainedEarningsAccumulatedDeficit", "value": -20},
                         {"concept": "us-gaap:Assets", "value": 352_755_000_000},
                         {"concept": "us-gaap:Liabilities", "value": 290_455_000_000},
                         {
@@ -881,6 +883,7 @@ class TestGetFinancialsBalanceAndCash:
         assert len(results) == 1
         assert isinstance(results[0], BalanceSheet)
         assert results[0].total_assets == 352_755_000_000
+        assert results[0].accounts_payable == 203 and results[0].retained_earnings == -20
         assert results[0].total_debt is None
         assert results[0].long_term_debt == 95_281_000_000
         assert results[0].short_term_borrowings == 0

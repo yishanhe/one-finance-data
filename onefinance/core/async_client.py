@@ -601,7 +601,7 @@ class AsyncOneFinanceClient:
         limit: int = 30,
         no_cache: bool = False,
     ) -> FilingTables:
-        """Search SEC tables, text or segment results with citations."""
+        """Search SEC tables, text, segments or operating metrics with citations."""
         return await asyncio.to_thread(
             self._client.get_filing_tables,
             symbol,

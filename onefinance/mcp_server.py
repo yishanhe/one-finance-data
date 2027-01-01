@@ -750,7 +750,11 @@ def build_server(
         limit: int = 30,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Search SEC tables or text. Use scope=segments for business and geographic results.
+        """Search SEC tables, text, business and geographic segments or operating metrics.
+
+        Use scope=metrics for issuer table rows and definition leads. Omit query for all
+        metrics or supply a key such as arr, retention, rpo, backlog or net_interest_margin.
+        Table amounts use display units. Numeric mentions can include forecasts.
 
         Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4.
         """

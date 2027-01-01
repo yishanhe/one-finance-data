@@ -1827,8 +1827,8 @@ returns snippets with half-open character offsets in the full filing text.
 `--accession`. Combine forms with commas, for example
 `ofclient filing-tables ANT --form 424B4,S-1/A,S-1 --query revenue --filings 2`.
 Supported forms are 10-K, 10-Q, 8-K, S-1, S-1/A and 424B4. Check the form,
-CIK and accession of each match. Searches are literal and case-insensitive.
-Page with `--offset` and `--limit` (up to 200 cells, snippets or segment groups).
+CIK and accession of each match. Text, cell and segment searches are literal and case-insensitive.
+Page with `--offset` and `--limit` (up to 200 cells, snippets or groups).
 Table, row and column numbers start at zero and account for merged cells.
 Titles, notes, headers and unit labels use nearby text and may be incomplete.
 Inline XBRL facts retain source scale, sign, dimensions, dates, units and
@@ -1844,6 +1844,14 @@ Check the accession, period dates, currency, adjustments and residual before
 comparing. The same breakdown can appear in more than one table.
 [Segment coverage and examples](docs/cli-usage.md#segment-results) explain
 how to interpret partial coverage and recast comparative figures.
+
+**Operating metrics.** Try `ofclient filing-tables CRWD --scope metrics --query arr`
+or `get_filing_tables("SNOW", scope="metrics", query="retention")`. Omit the
+query for all supported measures. Each result includes dated table rows or
+passages from the primary document. Keep the issuer's measure, unit and
+period together. Metric amounts use the table's display units. Inspect
+`metadata.amount_basis` before combining them with segment figures.
+See [operating metric keys and limits](docs/cli-usage.md#operating-metrics).
 
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`

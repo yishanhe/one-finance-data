@@ -266,6 +266,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "filing-tables": [
         "ofclient filing-tables AAPL --form 10-K,10-Q --filings 2 --query sales --limit 5",
         "ofclient filing-tables AAPL --scope segments --filings 2",
+        "ofclient filing-tables CRWD --scope metrics --query arr",
     ],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
@@ -1077,7 +1078,20 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["passage_fields"] = describe(Passage)["fields"]
             base["source_fields"] = describe(SectionSource)["fields"]
         if name == "filing-tables":
+            from onefinance.core.operating_metrics import (
+                METRICS,
+                MetricPassage,
+                MetricRow,
+                MetricValue,
+                OperatingMetric,
+            )
             from onefinance.core.segments import SegmentFact, SegmentPeriod
+
+            base["metric_keys"] = list(METRICS)
+            base["metric_fields"] = describe(OperatingMetric)["fields"]
+            base["metric_row_fields"] = describe(MetricRow)["fields"]
+            base["metric_value_fields"] = describe(MetricValue)["fields"]
+            base["metric_passage_fields"] = describe(MetricPassage)["fields"]
 
             base["segment_fields"] = describe(SegmentPeriod)["fields"]
             base["segment_fact_fields"] = describe(SegmentFact)["fields"]

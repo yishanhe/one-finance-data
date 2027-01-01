@@ -1187,8 +1187,8 @@ returns snippets with half-open character offsets in the full filing text.
 `--accession`. Combine forms with commas, for example
 `ofclient filing-tables ANT --form 424B4,S-1/A,S-1 --query revenue --filings 2`.
 Supported forms are 10-K, 10-Q, 8-K, S-1, S-1/A and 424B4. Check the form,
-CIK and accession of each match. Searches are literal and case-insensitive.
-Page with `--offset` and `--limit` (up to 200 cells, snippets or segment groups).
+CIK and accession of each match. Text, cell and segment searches are literal and case-insensitive.
+Page with `--offset` and `--limit` (up to 200 cells, snippets or groups).
 Table, row and column numbers start at zero and account for merged cells.
 Titles, notes, headers and unit labels use nearby text and may be incomplete.
 Inline XBRL facts retain source scale, sign, dimensions, dates, units and
@@ -1228,6 +1228,43 @@ zero-based table, row and column with the default tables scope.
   dated monetary contexts. Product breakdowns, cross-tab intersections,
   unsupported tags and untagged cells can be absent. An empty page does
   not establish that the issuer has only one segment.
+
+## Operating metrics
+
+```bash
+ofclient filing-tables CRWD --scope metrics --query arr
+ofclient filing-tables SNOW --scope metrics --filings 2
+ofclient filing-tables PNC --scope metrics --query net_interest_margin
+```
+
+Use `get_filing_tables` with `scope="metrics"` in Python, Async or MCP.
+The optional query selects one key from `capabilities` under `metric_keys`.
+
+| Coverage | Keys |
+| --- | --- |
+| Subscriptions and orders | `arr`, `retention`, `rpo`, `backlog` |
+| Retail | `comparable_sales`, `merchandise_volume` |
+| Banking | `net_interest_margin`, `net_interest_yield`, `net_charge_off_rate`, `nonperforming_loans` |
+| Activity | `payment_volume`, `transaction_volume`, `deliveries` |
+
+Each `metrics` group belongs to one accession and key. Paging counts groups.
+A key identifies a topic. For example, the loan group can contain a balance,
+a ratio and a subset of loans. Inspect the row label, section, title, notes,
+column headers and unit labels. The same disclosure can appear in several
+tables. Check the zero-based coordinates with the default tables scope.
+
+`metadata.amount_basis=as_displayed` means a table in thousands retains that
+scale and a percentage of 115% has amount 115. A marker records an explicit
+currency symbol, percent sign or basis point label when detected. Never
+infer a unit from a missing marker. Rows without usable year headers or
+amounts can be absent. Table coverage is partial.
+
+`passages` offers up to three definition candidates and three nearby numeric
+mentions with half-open offsets in filing text. Check `passage_matches` for
+the count before limiting. These excerpts can contain estimates, changes in
+definition or unrelated numbers. A text-only hit supplies no verified table
+value. Use the text scope for a wider review. The table filter is unavailable
+in metrics mode.
 
 ## Publication windows
 

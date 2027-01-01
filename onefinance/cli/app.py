@@ -1634,18 +1634,16 @@ def filing_tables(
     ),
     filings: int = typer.Option(1, "--filings", help="Search the latest 1 to 5 reports."),
     query: str | None = typer.Option(
-        None, "--query", help="Literal row, title, text or segment axis, metric or member."
+        None, "--query", help="Literal search, or an exact metric key for scope metrics."
     ),
     scope: str = typer.Option(
-        "tables", "--scope", help="tables, text or segments (sales, profit, mix and growth)."
+        "tables", "--scope", help="tables, text, segments or metrics (issuer operating metrics)."
     ),
     table: int | None = typer.Option(
         None, "--table", help="Zero-based table number in the report."
     ),
-    offset: int = typer.Option(0, "--offset", help="Skip cells, snippets or segment groups."),
-    limit: int = typer.Option(
-        30, "--limit", help="Return 1 to 200 cells, snippets or segment groups."
-    ),
+    offset: int = typer.Option(0, "--offset", help="Skip cells, snippets or groups."),
+    limit: int = typer.Option(30, "--limit", help="Return 1 to 200 cells, snippets or groups."),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -1653,11 +1651,12 @@ def filing_tables(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Search SEC tables, text or segment results with citations.
+    """Search SEC tables, text, segments or operating metrics with citations.
 
     EXAMPLES
       ofclient filing-tables AAPL --query sales --limit 5
       ofclient filing-tables AAPL --scope segments --filings 2
+      ofclient filing-tables CRWD --scope metrics --query arr
     """
     try:
         client = _make_client(config)

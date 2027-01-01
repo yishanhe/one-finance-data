@@ -14,6 +14,7 @@ from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Cell, grids
 from onefinance.core.filing_history import filing_history, form_types, predecessor_excerpt
 from onefinance.core.models import FinanceModel
+from onefinance.core.operating_metrics import METRICS, OperatingMetric, operating_metrics
 from onefinance.core.segments import SegmentPeriod, segment_periods
 
 if TYPE_CHECKING:
@@ -65,14 +66,19 @@ class FilingTables(FinanceModel):
     cells: list[TableCell]
     snippets: list[TextHit]
     segments: list[SegmentPeriod]
+    metrics: list[OperatingMetric]
 
     def metadata(self) -> dict[str, Any]:
+        if self.scope in ("segments", "metrics"):
+            return dict(
+                sources=["edgar"],
+                data_quality="partial",
+                amount_basis="as_displayed" if self.scope == "metrics" else "base_currency_units",
+            )
         return dict(
             sources=["edgar"],
             data_quality="complete"
-            if self.scope != "segments"
-            and self.total_matches
-            and not self.filing_history["warnings"]
+            if self.total_matches and not self.filing_history["warnings"]
             else "partial",
         )
 
@@ -143,9 +149,10 @@ def build_filing_tables(
         "tables",
         "text",
         "segments",
+        "metrics",
     ):
         raise InvalidArgumentError(
-            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables, text or segments."
+            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables, text, segments or metrics."
         )
     if not 1 <= filings <= 5 or (accession is not None and filings != 1):
         raise InvalidArgumentError("Search 1 to 5 filings or give one accession.")
@@ -157,6 +164,13 @@ def build_filing_tables(
             raise InvalidArgumentError("Query must contain 1 to 256 characters.")
     if scope == "text" and (not query or table is not None):
         raise InvalidArgumentError("Text search requires a query and no table filter.")
+    if scope == "metrics":
+        if table is not None:
+            raise InvalidArgumentError("Metrics include document passages. Omit the table filter.")
+        if query:
+            query = query.casefold()
+            if query not in METRICS:
+                raise InvalidArgumentError("Use a metric key: " + ", ".join(METRICS))
     symbol = normalize_symbol(symbol)
     reports = [
         f
@@ -172,11 +186,16 @@ def build_filing_tables(
     cells: list[TableCell] = []
     snippets = []
     segments = []
+    metrics = []
     total = 0
     for f in reports[:filings]:
         assert f.url and f.accession
         doc = document(client, f, f.url, no_cache)
-        if scope == "segments":
+        if scope == "metrics":
+            results = operating_metrics(doc.html or "<html/>", doc.text, f.accession, query)
+            count = len(results)
+            metrics.extend(results[max(0, offset - total) : max(0, offset + limit - total)])
+        elif scope == "segments":
             count = 0
             for group in segment_periods(doc.html or "<html/>", f.accession, f.cik):
                 if table is not None and group.table != table:
@@ -243,4 +262,5 @@ def build_filing_tables(
         cells=cells,
         snippets=snippets,
         segments=segments,
+        metrics=metrics,
     )

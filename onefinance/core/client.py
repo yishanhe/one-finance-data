@@ -1142,7 +1142,7 @@ class OneFinanceClient:
         limit: int = 30,
         no_cache: bool = False,
     ) -> FilingTables:
-        """Search SEC tables, text or segment results with citations."""
+        """Search SEC tables, text, segments or operating metrics with citations."""
         from onefinance.core.filing_tables import build_filing_tables
 
         return build_filing_tables(

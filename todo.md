@@ -272,7 +272,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R050 **Segment and geography series** (Adapter)
   Track sales, profit, mix and growth by disclosed division and geography.
   Preserve recasts and reconcile eliminations to consolidated figures.
-- [ ] R051 **Sector operating metrics** (Adapter)
+- [x] R051 **Sector operating metrics** (Adapter)
   Map issuer disclosures for ARR, retention, remaining performance obligations,
   same-store sales, backlog, net interest margin, loan quality and volumes.
   Preserve company definitions.
@@ -410,6 +410,11 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R137 **Operating metrics disclosed only in prose** (Adapter)
+  Extend R051 with cited values for explicit narrative disclosures. Separate
+  company-wide and commercial RPO in the same paragraph. Distinguish current
+  balances, changes and forecast conversion schedules. Require an unambiguous
+  subject, unit and date, retaining the passage when any is unresolved.
 - [ ] R136 **Segment reconciliation detail** (Adapter)
   Extend R050 to separate expense schedules with issuer-specific tags.
   For example, NVDA's segment operating income reconciles through unallocated

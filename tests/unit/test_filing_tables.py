@@ -155,3 +155,46 @@ def test_segment_vintages_and_reconciliation(tmp_path: Path) -> None:
     assert income.metric == "operating_income" and income.member_sum == -2_000_000
     assert income.reconciled is None and income.members[0].mix_pct is None
     assert "missing_total" in income.issues and page.metadata()["data_quality"] == "partial"
+
+
+def test_metric_evidence_preserves_issuer_basis_and_distinguishes_mentions(tmp_path: Path) -> None:
+    text = (
+        "We define ARR as annualized active subscriptions.\n"
+        "We expect remaining performance obligations to reach $3 billion next year."
+    )
+    table = """<html><p>Subscription data (in thousands)</p><table>
+    <tr><th></th><th colspan="2">2025</th><th colspan="2">2024</th><th>2025 vs. 2024</th></tr>
+    <tr><td>Annual recurring revenue</td><td>$</td><td>1,234</td>
+    <td>$</td><td>900</td><td>334</td></tr>
+    <tr><td>Dollar-based net retention rate</td><td>110</td><td>%</td><td>98%</td></tr>
+    <tr><td>Comparable sales excluding fuel:</td></tr>
+    <tr><td>Domestic</td><td>(2.4)</td><td>%</td><td>—</td></tr>
+    <tr><td>Other:</td></tr><tr><td>Online</td><td>8</td><td>%</td></tr>
+    </table></html>"""
+    with (
+        research_client(tmp_path) as client,
+        patch.object(client, "get_sec_filings", return_value=[FILING]),
+        patch(
+            "onefinance.core.filing_tables.document",
+            return_value=doc(HOME + "doc.htm", table, text),
+        ),
+    ):
+        page = client.get_filing_tables("ABC", form="8-K", scope="metrics")
+        by_key = {m.metric: m for m in page.metrics}
+        arr = by_key["arr"]
+        (row,) = arr.rows
+        assert row.unit_labels == ["Subscription data (in thousands)"]
+        assert [(v.headers, v.marker, v.amount) for v in row.values] == [
+            (["2025"], "$", 1234),
+            (["2024"], "$", 900),
+        ]
+        lead = arr.passages[0]
+        assert lead.kind == "definition_candidate" and text[lead.start : lead.end] == lead.text
+        assert [v.marker for v in by_key["retention"].rows[0].values] == ["%", "%"]
+        (comparable,) = by_key["comparable_sales"].rows
+        assert comparable.section == "Comparable sales excluding fuel:"
+        assert [v.amount for v in comparable.values] == [-2.4]
+        assert not by_key["rpo"].rows and by_key["rpo"].passages[0].kind == "numeric_mention"
+        assert page.metadata()["data_quality"] == "partial"
+        with pytest.raises(InvalidArgumentError):
+            client.get_filing_tables("ABC", scope="metrics", query="unknown")

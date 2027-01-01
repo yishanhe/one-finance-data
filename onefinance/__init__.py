@@ -40,10 +40,12 @@ from onefinance.core.models import (
     TreasuryRate,
 )
 from onefinance.core.series import PriceSeries
+from onefinance.core.units import comparable_values
 from onefinance.indicators import TechnicalIndicators, compute_indicators
 
 __all__ = [
     # Client
+    "comparable_values",
     "OneFinanceClient",
     "AsyncOneFinanceClient",
     # Models

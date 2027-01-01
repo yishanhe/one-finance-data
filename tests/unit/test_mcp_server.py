@@ -387,7 +387,8 @@ async def test_financial_quality_matches_cli() -> None:
             FinancialRatios(
                 symbol="TEST",
                 period="current",
-                enterprise_value=1100,
+                enterprise_value=1_100_000_000,
+                raw_values={"enterprise_value": 1100},
                 source_fields={"enterprise_value": "enterpriseValue"},
                 source="finnhub",
                 fetched_at=NOW,
@@ -416,7 +417,8 @@ async def test_financial_quality_matches_cli() -> None:
             if command == "financials":
                 assert actual["metadata"]["derived_candidates"][0]["value"] == 40
             else:
-                assert actual["metadata"]["metrics"]["enterprise_value"]["unit"] == "millions"
+                ev = actual["metadata"]["metrics"]["enterprise_value"]
+                assert ev["unit"] == "currency" and ev["source_unit"] == "millions"
 
 
 @pytest.mark.asyncio

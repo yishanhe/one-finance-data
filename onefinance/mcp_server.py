@@ -216,7 +216,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Check period_basis for issuer vs calendar labels and period_kind before
         summing flows. Quarterly requests can include cumulative ytd amounts.
         Filing and acceptance times can differ by field in comparative rows.
-        Check metadata.quality_issues and metadata.derived_candidates.
+        Capital expenditure is a positive outlay. Check currency_confirmed,
+        split_basis in citations, metadata.quality_issues and metadata.derived_candidates.
         """
         return _call(
             "financials",
@@ -229,7 +230,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_ratios(symbol: str, period: Period = "annual") -> dict[str, Any]:
         """Valuation, margin, and return ratios (P/E, ROE, margins, ...).
 
-        Check metadata.metrics for units and basis.
+        Enterprise value uses whole currency units. Check raw_values and
+        metadata.metrics for original units and basis.
         """
         return _call(
             "ratios",

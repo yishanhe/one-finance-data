@@ -467,11 +467,12 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         self, item: dict[str, Any], symbol: str, now: datetime
     ) -> IncomeStatement:
         calendar = _statement_period(item)
-        currency = item.get("reportedCurrency", "USD")[:3].upper()
+        currency = (item.get("reportedCurrency") or "USD")[:3].upper()
         return IncomeStatement(
             symbol=symbol,
             **calendar,
             currency=currency,
+            currency_confirmed=bool(item.get("reportedCurrency")),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(
@@ -487,11 +488,12 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
 
     def _normalise_balance(self, item: dict[str, Any], symbol: str, now: datetime) -> BalanceSheet:
         calendar = _statement_period(item, instant=True)
-        currency = item.get("reportedCurrency", "USD")[:3].upper()
+        currency = (item.get("reportedCurrency") or "USD")[:3].upper()
         return BalanceSheet(
             symbol=symbol,
             **calendar,
             currency=currency,
+            currency_confirmed=bool(item.get("reportedCurrency")),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(
@@ -507,16 +509,18 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
 
     def _normalise_cashflow(self, item: dict[str, Any], symbol: str, now: datetime) -> CashFlow:
         calendar = _statement_period(item)
-        currency = item.get("reportedCurrency", "USD")[:3].upper()
+        currency = (item.get("reportedCurrency") or "USD")[:3].upper()
         return CashFlow(
             symbol=symbol,
             **calendar,
             currency=currency,
+            currency_confirmed=bool(item.get("reportedCurrency")),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(
                 _CASHFLOW_FIELDS,
                 lambda key: _safe_float(item.get(key)),
+                signed_capex=True,
                 currency=currency,
                 end=calendar["fiscal_date"],
                 start=calendar["fiscal_start"],

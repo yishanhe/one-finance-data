@@ -164,7 +164,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "info": ["ofclient info AAPL"],
     "infos": ["ofclient infos AAPL MSFT"],
     "insiders": ["ofclient insiders AAPL --since 2024-01-01"],
-    "ratios": ["ofclient ratios AAPL --period annual", "ofclient ratios AAPL --fresh"],
+    "ratios": [
+        "ofclient ratios AAPL --period annual",
+        "ofclient ratios AAPL --fresh",
+        "ofclient ratios AAPL --provider finnhub",
+    ],
     "earnings": ["ofclient earnings AAPL"],
     "options": ["ofclient options AAPL", "ofclient options AAPL --expiration 2027-01-15"],
     "actions": ["ofclient actions AAPL"],

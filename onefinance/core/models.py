@@ -111,6 +111,7 @@ class StatementCitation(FinanceModel):
     unit: str
     source_field: str | None = None
     raw_value: float | None = None
+    split_basis: str | None = None
     start: date | None = None
     end: date
     tag: str | None = None
@@ -134,6 +135,7 @@ class _FiscalRecord(FinanceModel):
 
 
 class _FinancialStatement(_FiscalRecord):
+    currency_confirmed: bool = False
     fiscal_date: date
     fiscal_start: date | None = None
     period_days: int | None = None
@@ -279,6 +281,7 @@ class FinancialRatios(FinanceModel):
     period: str
     fiscal_date: date | None = None
     source_fields: dict[str, str] = Field(default_factory=dict)
+    raw_values: dict[str, float] = Field(default_factory=dict)
     pe_ratio: float | None = None
     pb_ratio: float | None = None
     ps_ratio: float | None = None

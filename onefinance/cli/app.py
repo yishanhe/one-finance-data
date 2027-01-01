@@ -739,7 +739,8 @@ def financials(
       Fundamental analysis, DCF modeling, period-over-period comparisons.
       Check period_basis for issuer vs calendar labels. Only sum discrete
       quarterly flows. A quarterly request can include period_kind=ytd.
-      Inspect metadata.quality_issues for missing values and accounting conflicts.
+      Capital expenditure is a positive outlay. Use --citations for original
+      values and split basis. Check currency_confirmed and metadata.quality_issues.
 
     WHEN NOT TO USE
       For pre-computed ratios use `ofclient ratios`.
@@ -1007,7 +1008,8 @@ def ratios(
     use --fresh to force short-TTL fetch with premium providers first.
 
     WHEN TO USE
-      Valuation screening, comparative analysis.
+      Valuation screening, comparative analysis. Enterprise value is in whole
+      currency units. See raw_values and metadata.metrics for source units.
 
     WHEN NOT TO USE
       For raw financial statements use `ofclient financials`.
@@ -1015,6 +1017,7 @@ def ratios(
     EXAMPLES
       ofclient ratios AAPL --period annual
       ofclient ratios AAPL --period annual --fresh
+      ofclient ratios AAPL --provider finnhub
     """
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
     if effective_dry_run:

@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any
 
 from onefinance.core.models import StatementCitation
+from onefinance.core.units import statement_unit, unit_matches
 
 type FieldMap = Mapping[str, str | tuple[str, ...]]
 
@@ -24,14 +25,6 @@ def sec_reference(cik: Any, accession: Any) -> tuple[str | None, str | None]:
     return accession, f"https://www.sec.gov/Archives/edgar/data/{path}"
 
 
-def _unit(name: str, currency: str) -> str:
-    if name.startswith("weighted_avg_shares_"):
-        return "shares"
-    if name.startswith("eps_"):
-        return f"{currency}/shares"
-    return currency
-
-
 def statement_fields(
     fields: FieldMap,
     lookup: Callable[[str], float | None],
@@ -46,6 +39,7 @@ def statement_fields(
     url: str | None = None,
     xbrl_units: Mapping[str, str | None] | None = None,
     absolute: tuple[str, ...] = (),
+    signed_capex: bool = False,
     derive_fcf: bool = False,
 ) -> dict[str, Any]:
     """Choose the first usable field, preserving zero and the original sign."""
@@ -58,11 +52,16 @@ def statement_fields(
             if raw is None:
                 continue
             values[name] = abs(raw) if name in absolute else raw
+            if signed_capex and name == "capital_expenditure":
+                # Invert the signed cash movement, preserving any reversal.
+                values[name] = -raw
             unit = xbrl_units.get(key) if xbrl_units is not None else None
+            expected = statement_unit(name, currency)
             citations[name] = StatementCitation(
                 source_field=key,
                 raw_value=raw,
-                unit=unit or _unit(name, currency),
+                unit=unit or expected,
+                split_basis=accession if expected != currency else None,
                 tag=key.replace("us-gaap_", "us-gaap:", 1) if xbrl_units is not None else None,
                 start=start,
                 end=end,
@@ -77,7 +76,14 @@ def statement_fields(
     if derive_fcf:
         ocf, capex = values["operating_cash_flow"], values["capital_expenditure"]
         values["free_cash_flow"] = None
-        if ocf is not None and capex is not None:
+        if (
+            ocf is not None
+            and capex is not None
+            and all(
+                unit_matches(key, citations[key].unit, currency)
+                for key in ("operating_cash_flow", "capital_expenditure")
+            )
+        ):
             values["free_cash_flow"] = ocf - capex
             citations["free_cash_flow"] = StatementCitation(
                 unit=currency,

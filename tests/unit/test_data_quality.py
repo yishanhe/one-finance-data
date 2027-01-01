@@ -11,7 +11,9 @@ import pandas as pd  # type: ignore[import-untyped]
 import pytest
 from pydantic import ValidationError
 
+from onefinance import comparable_values
 from onefinance.core.client import OneFinanceClient
+from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import PriceBar
 from onefinance.core.quality import normalize_ratios
 from onefinance.indicators.core import compute_indicators, price_metadata
@@ -130,6 +132,7 @@ def test_ratio_semantics_survive_disk_cache(tmp_path: Path) -> None:
                     "includes_nonrecurring": "unknown",
                 }
                 assert metrics["dividend_yield"]["unit"] == "fraction"
+                assert response["data"][0]["raw_values"]["dividend_yield"] == 0.33
                 assert response["data"][0]["net_margin"] == 0.50031
                 assert response["data"][0]["dividend_yield"] == pytest.approx(0.0033)
 
@@ -389,6 +392,8 @@ def test_cash_reconciliation_signed_capex_and_missing_fx() -> None:
         datetime.now(UTC),
     )
     assert row.cash_beginning == 10 and row.cash_ending == 23
+    assert row.capital_expenditure == 4
+    assert row.citations["capital_expenditure"].raw_value == -4
     outflow = row.model_copy(update={"source": "edgar", "capital_expenditure": 4})
     unknown_fx = row.model_copy(update={"fx_effect_on_cash": None, "cash_ending": 0})
     assert statement_quality([row, outflow, unknown_fx])["quality_issues"] == []
@@ -400,3 +405,80 @@ def test_cash_reconciliation_signed_capex_and_missing_fx() -> None:
         "cash_ending": 23,
     }
     assert bad.free_cash_flow == 19
+
+
+def test_ratio_scale_and_raw_values() -> None:
+    raw = {"enterpriseValue": 1.5, "roeTTM": 30}
+    values = normalize_ratios("finnhub", raw)
+    assert values["enterprise_value"] == 1_500_000
+    assert values["return_on_equity"] == 0.3
+    assert values["raw_values"] == {"enterprise_value": 1.5, "return_on_equity": 30}
+    assert normalize_ratios("fmp", raw)["enterprise_value"] == 1.5
+
+
+def test_statement_comparability_requires_currency_and_share_basis() -> None:
+    provider = FMPProvider(api_key="test")
+    now = datetime.now(UTC)
+    raw = {"date": "2026-01-31", "revenue": 2, "eps": 1, "weightedAverageShsOut": 2}
+    row = provider._normalise_income({**raw, "reportedCurrency": "USD"}, "ABC", now)
+    other = provider._normalise_income({**raw, "reportedCurrency": "EUR"}, "ABC", now)
+    assumed = provider._normalise_income(raw, "ABC", now)
+    assert comparable_values([row, row], "revenue") == (2, 2)
+    for second in (other, assumed):
+        with pytest.raises(InsufficientDataError, match="currency"):
+            comparable_values([row, second], "revenue")
+    for field in ("eps_basic", "weighted_avg_shares_basic"):
+        with pytest.raises(InsufficientDataError, match="split basis"):
+            comparable_values([row, row], field)
+
+        def tagged(basis: str) -> Any:
+            ref = row.citations[field].model_copy(update={"split_basis": basis})
+            return row.model_copy(update={"citations": {field: ref}})
+
+        assert comparable_values([tagged("A"), tagged("A")], field) == (getattr(row, field),) * 2
+        with pytest.raises(InsufficientDataError, match="split basis"):
+            comparable_values([tagged("A"), tagged("B")], field)
+
+
+def test_yahoo_statement_currency_and_signed_reversal() -> None:
+    with patch("onefinance.providers.yfinance_provider.yf.Ticker") as ticker:
+        ticker.return_value.info = {"currency": "USD", "financialCurrency": "JPY"}
+        ticker.return_value.cashflow = pd.DataFrame(
+            {
+                pd.Timestamp("2025-03-31"): {
+                    "Capital Expenditure": 4,
+                    "Operating Cash Flow": 20,
+                    "Free Cash Flow": 24,
+                }
+            }
+        )
+        row = YFinanceProvider().get_financials("ABC", "cashflow", "annual")[0]
+    assert row.currency == "JPY" and row.currency_confirmed
+    assert comparable_values([row], "capital_expenditure") == (-4,)
+    assert row.citations["capital_expenditure"].raw_value == 4
+
+
+def test_no_mixed_currency_cash_flow() -> None:
+    from onefinance.core.models import CashFlow
+    from onefinance.core.quality import statement_quality
+    from onefinance.providers.finnhub import FinnhubProvider
+
+    facts = [
+        {
+            "concept": "us-gaap_NetCashProvidedByUsedInOperatingActivities",
+            "unit": "eur",
+            "value": 50,
+        },
+        {
+            "concept": "us-gaap_PaymentsToAcquirePropertyPlantAndEquipment",
+            "unit": "usd",
+            "value": 10,
+        },
+    ]
+    entry = {"endDate": "2026-01-31", "report": {"cf": facts}}
+    provider = FinnhubProvider(api_key="test")
+    with patch.object(provider, "_get", return_value={"data": [entry]}):
+        row = provider.get_financials("ABC", "cashflow", "annual")[0]
+    assert isinstance(row, CashFlow)
+    assert row.currency == "EUR" and row.free_cash_flow is None
+    assert statement_quality([row])["quality_issues"][0]["code"] == "unit_mismatch"

@@ -1378,6 +1378,21 @@ The CLI and MCP expose complete component sums in `metadata.derived_candidates`
 when a total is unavailable. Discrepancies above 0.5% of the larger absolute
 amount appear in `metadata.quality_issues`. Reported amounts remain unchanged.
 
+**Comparable units.** Statements use whole currency units. Yahoo uses
+`financialCurrency` ahead of the listing currency. If the provider does
+not establish the currency, `currency_confirmed` is false. A fallback
+currency is for display only. A conflicting fact unit triggers
+`metadata.quality_issues[].code = "unit_mismatch"`.
+
+Python's `from onefinance import comparable_values` supports checks such as
+`comparable_values(rows, "revenue")`. It returns values in input order for
+one issuer and statement type. Missing evidence, incompatible units or
+unconfirmed currencies raise `INSUFFICIENT_DATA`. EPS and share counts
+also require a common `citations[FIELD].split_basis`. A matching filing
+accession allows comparisons within that filing. Different filings may use
+different share bases. No historical split or FX conversion is inferred.
+Check period lengths and dates separately.
+
 **Cash-flow detail.** Yahoo and FMP preserve signed cash movements for
 acquisitions, investments, debt and common shares. Compare `acquisitions_net`
 with the purchase and disposal breakdown, and `net_debt_issuance` with
@@ -1401,8 +1416,10 @@ all inputs on the same row. Missing values remain unknown.
 - Basic EPS uses `net_income_common / weighted_avg_shares_basic` with positive
   shares. The tolerance is at least 0.005 per share for rounding. Diluted EPS
   can require numerator adjustments and is excluded.
-- Free cash flow uses operating cash plus signed capex for Yahoo and FMP,
-  or minus the outlay for EDGAR, Alpha Vantage and Finnhub.
+- Free cash flow uses operating cash minus `capital_expenditure` for every
+  provider. **Migration** — Yahoo and FMP now expose spending as positive
+  outlays and reversals as negative. Remove any caller-side sign inversion.
+  Use `--citations` to recover the signed input in `raw_value`.
 - Cash at period end uses beginning cash plus operating, investing, financing
   and FX cash flows. An absent FX amount skips the check.
 
@@ -1435,6 +1452,11 @@ fiscal dates, which can include past periods. Finnhub rows keep their period
 and parsed fiscal date. `frequency` is annual, quarterly or null. A fiscal end
 does not establish an announcement date. `estimate_as_of` stays null when the
 source omits the consensus timestamp. `fetched_at` only dates retrieval.
+
+`ofclient ratios AAPL --provider finnhub` returns `enterprise_value` in
+whole currency units. Remove any caller-side multiplication by a million.
+`raw_values` preserves the selected provider numbers before scaling.
+`metadata.metrics` identifies source units where conversions apply.
 
 Ratios use fractions for yields, margins and returns. For example, a Yahoo
 yield of 0.33 percentage points becomes `{"dividend_yield": 0.0033}`. Remove

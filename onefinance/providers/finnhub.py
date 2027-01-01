@@ -430,22 +430,29 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
                     return _safe_float(facts.get(key))
 
                 accession, url = sec_reference(entry.get("cik"), entry.get("accessNumber"))
+                # Use the unit of the selected anchor, never the listing currency.
+                units = {c.get("concept", ""): c.get("unit") for c in concepts}
+                anchor = next(iter(candidates.values()))
+                unit = next((units.get(key) for key in anchor if lookup(key) is not None), None)
+                confirmed = isinstance(unit, str) and len(unit) == 3 and unit.isalpha()
+                currency = str(unit).upper() if confirmed else "USD"
                 results.append(
                     model(
                         symbol=sym,
                         **calendar,
-                        currency="USD",
+                        currency=currency,
+                        currency_confirmed=confirmed,
                         source=_SOURCE,
                         fetched_at=now,
                         **statement_fields(
                             candidates,
                             lookup,
-                            currency="USD",
+                            currency=currency,
                             end=fiscal_date,
                             start=calendar["fiscal_start"],
                             filed=calendar["filing_date"],
                             accepted_at=calendar["accepted_at"],
-                            xbrl_units={c.get("concept", ""): c.get("unit") for c in concepts},
+                            xbrl_units=units,
                             form=entry.get("form"),
                             accession=accession,
                             url=url,

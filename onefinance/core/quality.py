@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from onefinance.core.models import BalanceSheet, CashFlow, FinancialRatios, IncomeStatement
-
-type Statement = IncomeStatement | BalanceSheet | CashFlow
+from onefinance.core.units import Statement as Statement
+from onefinance.core.units import unit_matches
 
 _CORE = {
     IncomeStatement: (
@@ -34,7 +34,15 @@ def usable_statement(row: Statement) -> bool:
     return any(getattr(row, field) is not None for field in _CORE[type(row)])
 
 
-_RATIO_META = {"symbol", "period", "fiscal_date", "source_fields", "source", "fetched_at"}
+_RATIO_META = {
+    "symbol",
+    "period",
+    "fiscal_date",
+    "source_fields",
+    "raw_values",
+    "source",
+    "fetched_at",
+}
 _RATIO_VALUES = tuple(f for f in FinancialRatios.model_fields if f not in _RATIO_META)
 
 
@@ -143,13 +151,11 @@ def _cash_checks(row: CashFlow, issues: list[dict[str, Any]]) -> None:
     if ocf is None:
         return
     if capex is not None:
-        # Yahoo and FMP use signed cash flows. EDGAR, Finnhub and AV report outlays.
-        signed = capex if row.source in {"yfinance", "fmp"} else -capex
         _compare(
             row,
             issues,
             "free_cash_flow",
-            ocf + signed,
+            ocf - capex,
             "operating_cash_flow",
             "capital_expenditure",
         )
@@ -229,7 +235,20 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     derived: list[dict[str, Any]] = []
     for row in rows:
-        if isinstance(row, IncomeStatement):
+        incompatible = sorted(
+            key
+            for key, ref in row.citations.items()
+            if not unit_matches(key, ref.unit, row.currency)
+        )
+        if incompatible:
+            issues.append(
+                dict(
+                    fiscal_date=row.fiscal_date.isoformat(),
+                    code="unit_mismatch",
+                    fields=incompatible,
+                )
+            )
+        elif isinstance(row, IncomeStatement):
             candidate, conflict = _gross_profit_checks(row)
             if candidate:
                 derived.append(candidate)
@@ -272,6 +291,11 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
                 }
             )
     return {
+        "statement_units": {
+            "currency_scale": 1,
+            "capital_expenditure": "positive_outlay",
+            "split_basis": "citations[FIELD].split_basis",
+        },
         "data_quality": "partial" if issues or not rows else "complete",
         "missing_fields": sorted(missing),
         "quality_issues": issues,
@@ -373,15 +397,19 @@ def normalize_ratios(provider: str, raw: dict[str, Any]) -> dict[str, Any]:
     from onefinance.providers._utils import _safe_float
 
     fields: dict[str, str] = {}
-    values: dict[str, Any] = {"source_fields": fields}
+    originals: dict[str, float] = {}
+    values: dict[str, Any] = {"source_fields": fields, "raw_values": originals}
     for name, candidates in _FIELDS[provider].items():
         for key in candidates:
             value = _safe_float(raw.get(key))
             if value is not None:
                 fields[name] = key
-                values[name] = (
-                    value / 100 if name in _PERCENT_POINTS.get(provider, set()) else value
-                )
+                originals[name] = value
+                if name in _PERCENT_POINTS.get(provider, set()):
+                    value /= 100
+                elif provider == "finnhub" and name == "enterprise_value":
+                    value *= 1_000_000
+                values[name] = value
                 break
     return values
 
@@ -415,11 +443,15 @@ def ratio_metadata(rows: Sequence[FinancialRatios]) -> dict[str, Any]:
             elif name.endswith("_per_share"):
                 unit = "currency_per_share"
             elif name == "enterprise_value":
-                unit = "millions" if row.source == "finnhub" else "currency"
+                unit = "currency"
             metrics[name] = {
                 "unit": unit,
                 "source_field": key,
                 "basis": _basis(row.source, key),
                 "includes_nonrecurring": "unknown",
             }
+            if name == "enterprise_value" and row.source == "finnhub":
+                metrics[name]["source_unit"] = "millions"
+            elif name in _PERCENT_POINTS.get(row.source, set()):
+                metrics[name]["source_unit"] = "percentage_points"
     return {"metrics": metrics}

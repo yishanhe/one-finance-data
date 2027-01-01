@@ -47,7 +47,7 @@ within a priority. Check each item in its implementation commit.
   - [x] Match recent EDGAR acceptance timestamps to individual facts by accession.
   - [x] Extend citations to other providers and preserve publication times
     where available. Keep unzoned timestamps out of intraday cutoff checks.
-- [ ] R003 **Comparable units** (Reuse)
+- [x] R003 **Comparable units** (Reuse)
   Standardize currency scale, percent versus fraction, capex signs and split
   basis. Preserve raw values and reject incompatible joins.
 - [x] R005 **Accounting checks** (Reuse)

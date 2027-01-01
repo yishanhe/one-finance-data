@@ -170,6 +170,7 @@ def _citation(
     return StatementCitation(
         source_field=fact["tag"],
         raw_value=_safe_float(fact["val"]),
+        split_basis=accession if fact["unit"] in {"USD/shares", "shares"} else None,
         tag="us-gaap:" + fact["tag"],
         unit=fact["unit"],
         form=fact["form"],
@@ -459,6 +460,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         eps_basic=val("eps_basic"),
                         eps_diluted=val("eps_diluted"),
                         currency="USD",
+                        currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
                         net_income_attributable=val("net_income_attributable"),
@@ -478,6 +480,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         total_equity=val("total_equity"),
                         **{field: val(field) for field in CAPITAL_TAGS},
                         currency="USD",
+                        currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
                     )
@@ -505,6 +508,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         else None,
                         dividends_paid=val("dividends_paid"),
                         currency="USD",
+                        currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
                     )

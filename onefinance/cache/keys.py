@@ -44,10 +44,10 @@ def make_key(data_type: str, **params: Any) -> str:
         # Split coverage travels with each bar. Match the range index version.
         normalised["cache_version"] = 3
     elif data_type == "ratios":
-        normalised["cache_version"] = 3
+        normalised["cache_version"] = 4
     elif data_type == "financials":
-        # Preserve metric citations across all statement providers.
-        normalised["cache_version"] = 8
+        # Standardized capex and explicit currency and share basis.
+        normalised["cache_version"] = 9
     elif data_type in {"earnings", "sec_filings"}:
         # Fiscal labels, period spans and SEC acceptance timestamps.
         normalised["cache_version"] = 7

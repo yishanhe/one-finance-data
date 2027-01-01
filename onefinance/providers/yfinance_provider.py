@@ -1513,12 +1513,13 @@ class YFinanceProvider(BaseProvider):
         if df is None or df.empty:
             return []
 
-        # Currency: yfinance DataFrames don't carry currency; default to USD.
+        # An ADR can trade in a currency different from its financial statements.
         try:
-            raw = (ticker.info or {}).get("currency") or "USD"
-            currency = raw.upper()[:3]
+            info = ticker.info or {}
+            reported = info.get("financialCurrency")
+            currency = (reported or info.get("currency") or "USD").upper()[:3]
         except Exception:
-            currency = "USD"
+            reported, currency = None, "USD"
 
         results: list[IncomeStatement | BalanceSheet | CashFlow] = []
         for col in df.columns:
@@ -1542,6 +1543,7 @@ class YFinanceProvider(BaseProvider):
                         else "annual",
                         fiscal_date=col_date,
                         currency=currency,
+                        currency_confirmed=bool(reported),
                         source=_SOURCE,
                         fetched_at=now,
                         **statement_fields(
@@ -1549,6 +1551,7 @@ class YFinanceProvider(BaseProvider):
                             lookup,
                             currency=currency,
                             end=col_date,
+                            signed_capex=True,
                         ),
                     )
                 )

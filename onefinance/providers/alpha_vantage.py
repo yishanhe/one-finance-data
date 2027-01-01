@@ -469,6 +469,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             period_basis="calendar",
             period_kind="quarterly" if period == "quarterly" else "annual",
             currency=currency,
+            currency_confirmed=bool(_av_str(item.get("reportedCurrency"))),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(
@@ -491,6 +492,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             period_basis="calendar",
             period_kind="instant",
             currency=currency,
+            currency_confirmed=bool(_av_str(item.get("reportedCurrency"))),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(
@@ -513,6 +515,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             period_basis="calendar",
             period_kind="quarterly" if period == "quarterly" else "annual",
             currency=currency,
+            currency_confirmed=bool(_av_str(item.get("reportedCurrency"))),
             source=_SOURCE,
             fetched_at=now,
             **statement_fields(

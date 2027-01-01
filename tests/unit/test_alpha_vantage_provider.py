@@ -1029,3 +1029,31 @@ class TestGetEarningsCalendar:
         with patch.object(provider, "_request", return_value=mock_resp):
             entries = provider.get_earnings_calendar()
         assert entries == []
+
+
+def test_income_depth(provider: AlphaVantageProvider) -> None:
+    from datetime import UTC, datetime
+
+    row = provider._normalise_income(
+        dict(
+            fiscalDateEnding="2025-12-31",
+            reportedCurrency="USD",
+            operatingIncome="109",
+            ebit="110",
+            incomeBeforeTax="99",
+            netInterestIncome="-10",
+            incomeTaxExpense="0",
+            interestIncome="1",
+            interestExpense="11",
+            otherNonOperatingIncome="None",
+            operatingExpenses="51",
+        ),
+        "ABC",
+        datetime.now(UTC),
+    )
+    assert row.ebit == 110 and row.operating_income == 109
+    assert row.pretax_income == 99 and row.income_tax_expense == 0 and row.operating_expenses == 51
+    assert (
+        row.interest_income == 1 and row.interest_expense == 11 and row.net_interest_income == -10
+    )
+    assert row.other_nonoperating_income is None and row.preferred_dividends is None

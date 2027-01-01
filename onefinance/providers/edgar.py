@@ -83,6 +83,19 @@ _INCOME_TAGS: dict[str, list[str]] = {
     "net_income": ["NetIncomeLoss", "ProfitLoss"],
     "eps_basic": ["EarningsPerShareBasic"],
     "eps_diluted": ["EarningsPerShareDiluted"],
+    "pretax_income": [
+        (
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+            "ExtraordinaryItemsNoncontrollingInterest"
+        )
+    ],
+    "income_tax_expense": ["IncomeTaxExpenseBenefit"],
+    "interest_income": ["InterestIncomeOperating"],
+    "interest_expense": ["InterestExpense"],
+    "net_interest_income": ["InterestIncomeExpenseNet"],
+    "operating_expenses": ["OperatingExpenses"],
+    "nonoperating_income": ["NonoperatingIncomeExpense"],
+    "preferred_dividends": ["DividendsPreferredStock"],
     "net_income_attributable": ["NetIncomeLoss"],
     "net_income_common": [
         "NetIncomeLossAvailableToCommonStockholdersBasic",
@@ -608,6 +621,14 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
+                        pretax_income=val("pretax_income"),
+                        income_tax_expense=val("income_tax_expense"),
+                        interest_income=val("interest_income"),
+                        interest_expense=val("interest_expense"),
+                        net_interest_income=val("net_interest_income"),
+                        operating_expenses=val("operating_expenses"),
+                        nonoperating_income=val("nonoperating_income"),
+                        preferred_dividends=val("preferred_dividends"),
                         net_income_attributable=val("net_income_attributable"),
                         net_income_common=val("net_income_common"),
                         weighted_avg_shares_basic=val("weighted_avg_shares_basic"),

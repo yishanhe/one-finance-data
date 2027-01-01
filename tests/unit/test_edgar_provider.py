@@ -88,6 +88,19 @@ _FACTS = {
                     },
                 ]
             ),
+            "DividendsPreferredStock": _usd(
+                [
+                    {
+                        "start": "2023-10-01",
+                        "end": "2024-09-28",
+                        "val": 100,
+                        "form": "10-K",
+                        "fp": "FY",
+                        "fy": 2024,
+                        "filed": "2024-11-01",
+                    }
+                ]
+            ),
             "NetIncomeLoss": _usd(
                 [
                     {
@@ -300,6 +313,8 @@ class TestIncomeStatement:
         latest = rows[0]
         assert isinstance(latest, IncomeStatement)
         assert latest.revenue == 391e9
+        assert latest.preferred_dividends == 100
+        assert latest.citations["preferred_dividends"].source_field == "DividendsPreferredStock"
         assert latest.net_income == 93e9
         assert latest.net_income_attributable == 93e9
         assert latest.net_income_common == 93e9

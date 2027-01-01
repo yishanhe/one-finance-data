@@ -178,6 +178,17 @@ class IncomeStatement(_FinancialStatement):
     source: str
     fetched_at: datetime
     # Extended fields (optional — not all providers supply these)
+    # Values reported separately. EBIT and operating income can differ.
+    pretax_income: float | None = None
+    income_tax_expense: float | None = None
+    interest_income: float | None = None
+    interest_expense: float | None = None
+    net_interest_income: float | None = None
+    operating_expenses: float | None = None
+    nonoperating_income: float | None = None
+    other_nonoperating_income: float | None = None
+    preferred_dividends: float | None = None
+    ebit: float | None = None
     ebitda: float | None = None
     research_and_development: float | None = None
     sga_expenses: float | None = None

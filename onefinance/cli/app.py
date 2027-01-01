@@ -834,6 +834,8 @@ def financials(
 
     WHEN TO USE
       Fundamental analysis, DCF modeling, period-over-period comparisons.
+      Income rows separate EBIT, operating income, pretax income, taxes,
+      interest, preferred dividends and nonoperating items when available.
       EDGAR income and cash flows support ytd for cumulative data and
       discrete for individual quarters, including derived Q4 when possible.
       Use ltm for the latest twelve months or ending balances. Inspect

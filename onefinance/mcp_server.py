@@ -363,6 +363,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
+        Income separates ebit from operating_income, gross from net interest
+        and preferred_dividends from net income adjustments.
         Use ltm for the latest twelve months of EDGAR flows or ending balances.
         Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,

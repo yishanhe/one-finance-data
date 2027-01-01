@@ -1328,3 +1328,29 @@ class TestCalendars:
                 fetched_at=splits[0].fetched_at,
             )
         ]
+
+
+def test_income_depth(provider: FMPProvider) -> None:
+    item = dict(
+        date="2025-12-31",
+        period="FY",
+        reportedCurrency="USD",
+        operatingIncome=50,
+        ebit=51,
+        incomeBeforeTax=46,
+        incomeTaxExpense=-1,
+        operatingExpenses=32,
+        totalOtherIncomeExpensesNet=-4,
+        interestIncome=1,
+        interestExpense=5,
+        netInterestIncome=-4,
+        netIncomeDeductions=3,
+    )
+    with patch.object(provider._client, "get", return_value=_mock_response([item])):
+        row = provider.get_financials("ABC", "income", "annual")[0]
+    assert isinstance(row, IncomeStatement)
+    assert row.ebit == 51 and row.operating_income == 50
+    assert row.pretax_income == 46 and row.income_tax_expense == -1
+    assert row.interest_income == 1 and row.interest_expense == 5 and row.net_interest_income == -4
+    assert row.nonoperating_income == -4 and row.operating_expenses == 32
+    assert row.preferred_dividends is None

@@ -107,7 +107,7 @@ within a priority. Check each item in its implementation commit.
   Run fixed cases through CLI, Python, Async and MCP. Track unsupported numbers,
   period mistakes, response size, calls, latency and cost per completed
   analysis.
-- [ ] R017 **Income statement depth** (Adapter)
+- [x] R017 **Income statement depth** (Adapter)
   Add pretax earnings, tax, gross and net interest, operating expense totals,
   nonoperating items and preferred dividends. Distinguish EBIT from operating
   profit.

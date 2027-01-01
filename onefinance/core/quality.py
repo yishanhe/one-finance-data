@@ -9,7 +9,7 @@ from onefinance.core.models import BalanceSheet, CashFlow, FinancialRatios, Inco
 from onefinance.core.units import Statement as Statement
 from onefinance.core.units import unit_matches
 
-_CORE = {
+_CORE: dict[type[Statement], tuple[str, ...]] = {
     IncomeStatement: (
         "revenue",
         "cost_of_revenue",

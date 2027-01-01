@@ -70,6 +70,17 @@ _INCOME_FIELDS: FieldMap = {
     "eps_diluted": "EarningsPerShareDiluted",
     "research_and_development": "ResearchAndDevelopmentExpense",
     "sga_expenses": "SellingGeneralAndAdministrativeExpense",
+    "pretax_income": (
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+        "ExtraordinaryItemsNoncontrollingInterest"
+    ),
+    "income_tax_expense": "IncomeTaxExpenseBenefit",
+    "interest_income": "InterestIncomeOperating",
+    "interest_expense": "InterestExpense",
+    "net_interest_income": "InterestIncomeExpenseNet",
+    "operating_expenses": "OperatingExpenses",
+    "nonoperating_income": "NonoperatingIncomeExpense",
+    "preferred_dividends": "DividendsPreferredStock",
     "net_income_attributable": "NetIncomeLoss",
     "net_income_common": (
         "NetIncomeLossAvailableToCommonStockholdersBasic",
@@ -105,7 +116,7 @@ _CASHFLOW_FIELDS: FieldMap = {
     "stock_based_compensation": "ShareBasedCompensation",
 }
 
-_STATEMENTS = {
+_STATEMENTS: dict[str, tuple[type[IncomeStatement | BalanceSheet | CashFlow], FieldMap]] = {
     "income": (IncomeStatement, _INCOME_FIELDS),
     "balance": (BalanceSheet, _BALANCE_FIELDS),
     "cashflow": (CashFlow, _CASHFLOW_FIELDS),

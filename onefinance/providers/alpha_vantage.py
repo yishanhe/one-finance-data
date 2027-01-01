@@ -60,6 +60,14 @@ _INCOME_FIELDS: FieldMap = {
     "ebitda": "ebitda",
     "research_and_development": "researchAndDevelopment",
     "sga_expenses": "sellingGeneralAndAdministrative",
+    "pretax_income": "incomeBeforeTax",
+    "income_tax_expense": "incomeTaxExpense",
+    "interest_income": "interestIncome",
+    "interest_expense": "interestExpense",
+    "net_interest_income": "netInterestIncome",
+    "operating_expenses": "operatingExpenses",
+    "other_nonoperating_income": "otherNonOperatingIncome",
+    "ebit": "ebit",
     "net_income_attributable": "netIncome",
 }
 

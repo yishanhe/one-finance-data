@@ -296,6 +296,11 @@ class TestGetFinancials:
                 "report": {
                     "ic": [
                         {
+                            "concept": "us-gaap:IncomeTaxExpenseBenefit",
+                            "unit": "USD",
+                            "value": -100,
+                        },
+                        {
                             "concept": "us-gaap:Revenues",
                             "label": "Revenue",
                             "unit": "USD",
@@ -352,6 +357,8 @@ class TestGetFinancials:
         stmt = results[0]
         assert isinstance(stmt, IncomeStatement)
         assert stmt.revenue == 383285000000
+        assert stmt.income_tax_expense == -100
+        assert stmt.ebit is None and stmt.operating_income == 114301000000
         assert stmt.net_income == 96995000000
         assert stmt.net_income_attributable == 96995000000
         assert stmt.period == "2023-FY"

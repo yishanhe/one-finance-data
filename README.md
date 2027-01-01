@@ -1356,6 +1356,23 @@ Income rows include `net_income_attributable` (parent), `net_income_common`
 and the matching weighted share count. Alpha Vantage income statements have
 neither common income nor weighted-share fields.
 
+**Income statement detail.** Inspect `pretax_income`, `income_tax_expense`,
+`operating_expenses`, `interest_income`, `interest_expense` and
+`net_interest_income` independently. A tax benefit may be negative.
+`ebit` is supplied directly by FMP, Yahoo or Alpha Vantage when present.
+Operating income is a separate measure. `nonoperating_income` covers the
+reported net total. `other_nonoperating_income` preserves a narrower
+provider line. Do not add gross and net lines together. Use
+`ofclient financials MSFT --statement income --citations --limit 1`
+to see the original source fields.
+
+`preferred_dividends` uses the preferred dividend line from Yahoo or the
+XBRL concept `DividendsPreferredStock` on EDGAR and Finnhub. It can include
+declared dividends still unpaid. Common-income deductions may include
+other adjustments. Missing fields stay null, including unavailable gross
+interest amounts. EDGAR's discrete and LTM flows include compatible
+additive fields with their component citations.
+
 **Fiscal periods.** On statements and earnings, check `period_basis` before
 joining on `period`. An `issuer` label uses reported fiscal identifiers
 (`fiscal_year`, `fiscal_quarter`). For example, Apple's quarter ending

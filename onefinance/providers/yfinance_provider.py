@@ -82,6 +82,15 @@ _INCOME_FIELDS: FieldMap = {
     "ebitda": "EBITDA",
     "research_and_development": "Research And Development",
     "sga_expenses": ("Selling General And Administration", "Selling General Administrative"),
+    "pretax_income": "Pretax Income",
+    "income_tax_expense": "Tax Provision",
+    "interest_income": "Interest Income",
+    "interest_expense": "Interest Expense",
+    "net_interest_income": "Net Interest Income",
+    "operating_expenses": "Operating Expense",
+    "other_nonoperating_income": "Other Non Operating Income Expenses",
+    "preferred_dividends": "Preferred Stock Dividends",
+    "ebit": "EBIT",
     "net_income_attributable": (
         "Net Income",
         "Net Income From Continuing Operation Net Minority Interest",
@@ -135,7 +144,7 @@ _CASHFLOW_FIELDS: FieldMap = {
     "depreciation_and_amortization": "Depreciation And Amortization",
 }
 
-_STATEMENTS = {
+_STATEMENTS: dict[str, tuple[type[IncomeStatement | BalanceSheet | CashFlow], FieldMap]] = {
     "income": (IncomeStatement, _INCOME_FIELDS),
     "balance": (BalanceSheet, _BALANCE_FIELDS),
     "cashflow": (CashFlow, _CASHFLOW_FIELDS),

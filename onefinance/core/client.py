@@ -2489,6 +2489,7 @@ class OneFinanceClient:
         prospectus: bool = False,
         sections: str | None = None,
         no_cache: bool = False,
+        thesis: dict[str, Any] | None = None,
     ) -> TickerSnapshot:
         """One-call overview of *symbol*: quote, company, indicators, ratios, analyst
         consensus, short interest, next earnings, and an options summary (GEX and
@@ -2500,6 +2501,9 @@ class OneFinanceClient:
         With as_of, return close and EDGAR evidence only. Set prospectus to
         include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.
+        Pass thesis with symbol, session and rules (name, metric, basis, currency,
+        direction at_least or at_most, target, invalidate). On a later as_of
+        pass the saved data.thesis to compare with the original observations.
         """
         from onefinance.core.snapshot import build_snapshot
 
@@ -2511,6 +2515,7 @@ class OneFinanceClient:
             prospectus=prospectus,
             sections=sections,
             claims=claims,
+            thesis=thesis,
             no_cache=no_cache,
         )
 

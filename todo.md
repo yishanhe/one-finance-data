@@ -353,13 +353,15 @@ existing ofclient commands and sharing inputs across analyses.
   verified events from incomplete coverage. Show dated sector and benchmark
   excess returns, curve slope changes and volatility history for the same
   window. Distinguish observed co-movement from inferred causes.
-- [ ] R069 **Thesis monitoring** (History)
+- [x] R069 **Thesis monitoring** (History)
   Accept user expectations and invalidation thresholds. Return prior, latest,
   trend, breached or unknown, event and source. Keep investment decisions with
   the reviewer.
   Link supporting and conflicting observations to the same dated evidence.
   Save the original assumptions and evaluate later outcomes against them
   without incorporating later data into the original assessment.
+  Use `snapshot --as-of --thesis` for the close and quarterly or annual
+  flows. Flag historical replays where outcomes were public at capture.
 - [ ] R127 **Trade plan risk scenarios** (Reuse)
   Evaluate caller-supplied entry levels, capital fractions, stops, targets
   and risk budget. Show unallocated cash, shares, weighted cost, distance in

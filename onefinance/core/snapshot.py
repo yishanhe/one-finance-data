@@ -32,6 +32,7 @@ from onefinance.core.snapshot_research import (
     research_jobs,
     select_sections,
 )
+from onefinance.core.thesis import ThesisReview, assess, read_thesis
 from onefinance.indicators.core import TechnicalIndicators
 
 if TYPE_CHECKING:
@@ -69,18 +70,23 @@ class TickerSnapshot(BaseModel):
     options: OptionsSummary | None = None
     errors: dict[str, PartError] = {}
     evidence: SnapshotEvidence | None = None
+    thesis: ThesisReview | None = None
     research: dict[str, ResearchSection] | None = None
 
     def wire(self) -> dict[str, Any]:
         if self.evidence is not None:
-            return self.model_dump(mode="json", include={"symbol", "evidence", "errors"})
+            keys = {"symbol", "evidence", "errors"}
+            if self.thesis:
+                keys.add("thesis")
+            return self.model_dump(mode="json", include=keys)
         if not self.research:
-            return self.model_dump(mode="json", exclude={"evidence", "research"})
+            return self.model_dump(mode="json", exclude={"evidence", "research", "thesis"})
         omit = {"citations", "vintages", "ltm_coverage"}
         return self.model_dump(
             mode="json",
             exclude={
                 "evidence": True,
+                "thesis": True,
                 "research": {
                     "financials": {"income": {"__all__": omit}, "cashflow": {"__all__": omit}},
                     "valuation": {"ev": {"citations"}},
@@ -114,7 +120,14 @@ class TickerSnapshot(BaseModel):
                 data_quality="partial" if partial else "complete",
                 failed_parts=sorted(self.errors),
             )
-        return self.evidence.metadata() if self.evidence else {}
+        meta = self.evidence.metadata() if self.evidence else {}
+        if self.thesis:
+            if any(check.reason for check in self.thesis.checks):
+                meta["data_quality"] = "partial"
+            meta["sources"] = sorted(
+                set(meta["sources"]) | {o.source for o in self.thesis.original.observations}
+            )
+        return meta
 
 
 def build_snapshot(
@@ -125,6 +138,7 @@ def build_snapshot(
     sections: str | None = None,
     as_of: str | None = None,
     claims: list[dict[str, Any]] | None = None,
+    thesis: dict[str, Any] | None = None,
     prospectus: bool = False,
     no_cache: bool = False,
 ) -> TickerSnapshot:
@@ -133,10 +147,15 @@ def build_snapshot(
     if as_of is not None:
         if names:
             raise InvalidArgumentError("Live research sections cannot be combined with as_of.")
+        plan = read_thesis(thesis, symbol) if thesis is not None else None
+        evidence = build_evidence(client, symbol, as_of, claims, no_cache, prospectus)
         return TickerSnapshot(
             symbol=symbol,
-            evidence=build_evidence(client, symbol, as_of, claims, no_cache, prospectus),
+            evidence=evidence,
+            thesis=assess(client, plan, evidence, no_cache) if plan else None,
         )
+    if thesis is not None:
+        raise InvalidArgumentError("Thesis monitoring requires an as_of date.")
     if prospectus:
         raise InvalidArgumentError("Prospectus evidence requires an as_of date.")
     if claims is not None:

@@ -4216,6 +4216,11 @@ def snapshot(
         "--prospectus",
         help="Include IPO statement cells and distinct YTD flows with --as-of.",
     ),
+    thesis_file: str | None = typer.Option(
+        None,
+        "--thesis",
+        help="JSON plan or saved snapshot for dated threshold checks with --as-of.",
+    ),
     claims_file: str | None = typer.Option(
         None, "--claims", help="JSON array of claims to check against --as-of evidence."
     ),
@@ -4242,6 +4247,7 @@ def snapshot(
       ofclient snapshot MSFT --no-options
       ofclient snapshot AAPL --sections valuation,consensus
       ofclient snapshot AAPL --as-of 2026-12-30
+      ofclient snapshot AAPL --as-of 2026-12-30 --thesis plan.json
       ofclient snapshot ANT --as-of 2026-12-30 --prospectus
     """
     try:
@@ -4257,6 +4263,14 @@ def snapshot(
                 raise InvalidArgumentError("Cannot read claims JSON.") from exc
             if not isinstance(claims, list):
                 raise InvalidArgumentError("Supply an array of claims.")
+        thesis = None
+        if thesis_file is not None:
+            try:
+                thesis = json.loads(Path(thesis_file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read thesis JSON.") from exc
+            if not isinstance(thesis, dict):
+                raise InvalidArgumentError("Supply a thesis object.")
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_snapshot(
@@ -4266,6 +4280,7 @@ def snapshot(
                 prospectus=prospectus,
                 sections=sections,
                 claims=claims,
+                thesis=thesis,
                 no_cache=no_cache,
             )
         meta = {**activity.metadata, **result.metadata(), "failed_parts": sorted(result.errors)}

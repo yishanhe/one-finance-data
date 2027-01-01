@@ -7,10 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from onefinance._clock import use_clock
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.models import IncomeStatement, PriceBar, StatementCitation
 from tests.unit.test_cli_cache_metadata import invoke
+from tests.unit.test_clock import FixedClock
 from tests.unit.test_identity import identity_client
 
 NOW = datetime(2025, 12, 31, 12, tzinfo=UTC)
@@ -319,3 +321,104 @@ def test_unverified_prospectus_keeps_periodic_evidence(
         result = c.get_snapshot("ABC", as_of=DAY, prospectus=True).evidence
         assert result and f"prospectus:{reason}" in result.issues
         assert {o.evidence_id for o in result.observations} == {CLOSE, Q3, FY}
+
+
+@use_clock(FixedClock(instant=datetime(2026, 3, 1, tzinfo=UTC)))
+def test_thesis_keeps_dated_inputs_separate_from_later_outcomes(tmp_path: Path) -> None:
+    plan = {
+        "symbol": "ABC",
+        "session": DAY,
+        "rules": [
+            dict(
+                name="sales",
+                metric="revenue",
+                basis="quarterly",
+                currency="USD",
+                direction="at_least",
+                target=120,
+                invalidate=100,
+            ),
+            dict(
+                name="cap",
+                metric="revenue",
+                basis="quarterly",
+                currency="USD",
+                direction="at_most",
+                target=90,
+                invalidate=95,
+            ),
+            dict(
+                name="floor",
+                metric="close",
+                basis="session_close",
+                currency="USD",
+                direction="at_least",
+                target=155,
+                invalidate=150,
+            ),
+        ],
+    }
+    path = tmp_path / "thesis.json"
+    path.write_text(json.dumps(plan))
+    q3 = _flow("2025-07-01", "2025-09-30", 110)
+    with _client(tmp_path, q3) as c:
+        saved = invoke(c, ["snapshot", "ABC", "--as-of", DAY, "--thesis", str(path)])
+        initial = saved["data"]["thesis"]
+        assert initial["checks"][0]["relation"] == "conflicts"
+        assert initial["checks"][0]["breached"] is False
+        path.write_text(json.dumps(saved))
+        q4 = _flow("2025-10-01", "2025-12-31", 100, accepted=datetime(2026, 2, 5, 15, tzinfo=UTC))
+        assert isinstance(c.get_financials, Mock)
+        assert isinstance(c.get_price_history, Mock)
+        c.get_financials.side_effect = lambda s, statement, period, **kw: (
+            [q4, q3] if statement == "income" and period == "discrete" else []
+        )
+        later = _bar("2026-02-05", 149).model_copy(
+            update={"fetched_at": datetime(2026, 2, 6, tzinfo=UTC)}
+        )
+        c.get_price_history.return_value = [_bar(DAY, 153.37), later]
+        review = invoke(c, ["snapshot", "ABC", "--as-of", "2026-02-05", "--thesis", str(path)])[
+            "data"
+        ]["thesis"]
+        assert review["original"] == initial["original"]
+        assert review["sha256"] == initial["sha256"]
+        sales, cap, floor = review["checks"]
+        assert (sales["prior"], sales["latest"], sales["trend"]) == (110, 100, "down")
+        assert sales["known_at_capture"] is True
+        assert sales["prior_id"] == Q3
+        assert sales["evidence_id"] == cap["evidence_id"] == "ABC.revenue.quarterly.2025-12-31"
+        assert sales["breached"] is False and cap["breached"] is True
+        assert floor["breached"] is True and floor["event"] == "close"
+        c.get_price_history.return_value = [_bar(DAY, 151), later]
+        c.get_financials.side_effect = lambda *a, **kw: [q3]
+        unknown = c.get_snapshot("ABC", as_of="2026-02-05", thesis=review)
+        assert unknown.thesis
+        assert [row.reason for row in unknown.thesis.checks] == [
+            "no_new_period",
+            "no_new_period",
+            "changed_price_basis",
+        ]
+        assert all(row.breached is None for row in unknown.thesis.checks)
+        initial["original"]["plan"]["rules"][0]["target"] = 150
+        with pytest.raises(InvalidArgumentError, match="changed"):
+            c.get_snapshot("ABC", as_of="2026-02-05", thesis=saved)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [dict(invalidate=110), dict(direction="up"), dict(target=True), dict(basis="session_close")],
+)
+def test_reject_ambiguous_thesis_rules(tmp_path: Path, patch: dict[str, object]) -> None:
+    rule = dict(
+        name="sales",
+        metric="revenue",
+        basis="quarterly",
+        currency="USD",
+        direction="at_least",
+        target=100,
+        invalidate=90,
+    )
+    with _client(tmp_path) as c, pytest.raises(InvalidArgumentError):
+        c.get_snapshot(
+            "ABC", as_of=DAY, thesis={"symbol": "ABC", "session": DAY, "rules": [rule | patch]}
+        )

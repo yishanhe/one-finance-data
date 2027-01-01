@@ -1814,6 +1814,55 @@ supports a common price basis for the aggregate. It cannot verify individual
 analysts' publication dates or split adjustments. Check `errors.comparison`
 and `errors.ma50` when comparisons are empty.
 
+## Monitor a thesis
+
+Save a plan as `plan.json`. The session must match the first completed US
+session you select. Example thresholds below are illustrative.
+
+```json
+{
+  "symbol": "AAPL",
+  "session": "2026-08-31",
+  "rules": [
+    {"name": "sales", "metric": "revenue", "basis": "quarterly", "currency": "USD",
+     "direction": "at_least", "target": 130000000000, "invalidate": 100000000000},
+    {"name": "close", "metric": "close", "basis": "session_close", "currency": "USD",
+     "direction": "at_least", "target": 300, "invalidate": 240}
+  ]
+}
+```
+
+```bash
+ofclient snapshot AAPL --as-of 2026-08-31 --thesis plan.json > original.json
+ofclient snapshot AAPL --as-of 2026-12-30 --thesis original.json
+```
+
+Use `thesis=plan` with Python or async `get_snapshot` and MCP
+`get_ticker_snapshot`. Pass the saved envelope or its `data.thesis` on each
+later review. The caller keeps the file. The checksum detects changes to
+the original plan, identity and dated observations. It cannot prove who
+created a plan or when. The session cutoff differs from the actual capture
+time. A later outcome with `known_at_capture=true` was already public when
+the plan was saved. Treat that comparison as a historical reconstruction.
+
+Use 1–50 distinct rule names. Use `session_close` for `close` and
+`quarterly` or `annual` for `revenue`, `operating_income`, `net_income`,
+`operating_cash_flow` or `capital_expenditure`. Enter amounts in base
+currency units and retain the reported sign. With `at_least`, the target
+is met at or above the supplied value. Only a value strictly below
+`invalidate` breaches the rule. With `at_most`, the target is met at or
+below it and only a value strictly above the boundary breaches the rule.
+
+Read `data.thesis.checks`. Each row reports support or conflict with the
+target, breach status and evidence ID. The first run establishes the
+baseline. Later runs compare the latest observation to that original
+value, even when an intermediate review is supplied. Trends compare
+endpoints only. Each prior ID points into `thesis.original.observations`
+and each latest ID into `evidence.observations`. Missing inputs, unchanged
+fiscal periods, incompatible currencies, unresolved listings or a change
+to the original split-adjusted price produce `unknown` with a reason.
+The price check re-reads the original session from the same provider.
+
 ## Dated research evidence
 
 Run `ofclient snapshot AAPL --as-of 2026-12-30` to obtain evidence IDs,

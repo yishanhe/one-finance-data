@@ -321,6 +321,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient snapshot AAPL",
         "ofclient snapshot AAPL --sections valuation,consensus",
         "ofclient snapshot AAPL --as-of 2026-12-30",
+        "ofclient snapshot AAPL --as-of 2026-12-30 --thesis plan.json",
         "ofclient snapshot ANT --as-of 2026-12-30 --prospectus",
     ],
     "warm": ["ofclient warm AAPL MSFT --endpoints price,indicators"],
@@ -1201,6 +1202,11 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
         if name == "snapshot":
             from onefinance.core.snapshot_research import SECTIONS
+            from onefinance.core.thesis import Assessment, Expectation, Plan
+
+            base["thesis_input_fields"] = describe(Plan)["fields"]
+            base["thesis_rule_fields"] = describe(Expectation)["fields"]
+            base["thesis_check_fields"] = describe(Assessment)["fields"]
 
             base["research_sections"] = {k: describe(v)["fields"] for k, v in SECTIONS.items()}
             base["evidence_fields"] = describe(SnapshotEvidence)["fields"]

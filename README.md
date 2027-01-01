@@ -41,7 +41,7 @@ These are computed locally from free data, so they work with no API key:
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
-| `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its source and age. Use `--as-of` for dated close and EDGAR evidence with optional claim checks. |
+| `snapshot` / `get_ticker_snapshot` | One-call overview: quote, company, indicators, ratios, analyst consensus, short interest, next earnings, and a GEX / max-pain summary. Each part keeps its source and age. Use `--as-of` for dated close and EDGAR evidence with optional claim and thesis checks. |
 | `stage` / `get_stage` | Weekly stages, Stage 2 bases, transition outcomes and daily VCP checks. |
 | `patterns` / `get_patterns` | Daily, weekly and cross-timeframe scans with state history and forward returns. The CLI also scans multiple tickers. |
 | `providers budget` | Calls used today and in the last minute per provider, against free-tier limits. |
@@ -1990,6 +1990,15 @@ or a supported difference between compatible periods.
 Historical prices reflect the provider's current split basis. See
 [claim checks](docs/cli-usage.md#dated-research-evidence) for availability,
 comparisons and unknowns.
+
+**Monitor a thesis.** Run
+`ofclient snapshot AAPL --as-of 2026-08-31 --thesis plan.json > original.json`
+and pass `--thesis original.json` on a later completed session. Python and
+MCP take the same `thesis` object. [Define expectations and thresholds](docs/cli-usage.md#monitor-a-thesis)
+for the close or dated quarterly and annual flows. Each rule links to
+evidence and distinguishes missing a target from crossing the invalidation
+threshold. Check `known_at_capture` before treating a historical review
+as a forecast.
 
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.

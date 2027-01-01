@@ -1690,6 +1690,7 @@ def build_server(
         prospectus: bool = False,
         sections: str | None = None,
         no_cache: bool = False,
+        thesis: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """One-call overview of a stock. Use it first, then drill down with other tools.
 
@@ -1704,6 +1705,9 @@ def build_server(
         With as_of, return close and EDGAR evidence only. Set prospectus to
         include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.
+        Pass thesis with symbol, session and rules (name, metric, basis, currency,
+        direction at_least or at_most, target, invalidate). On a later as_of
+        pass the saved data.thesis to compare with the original observations.
         """
         return _call(
             "snapshot",
@@ -1714,6 +1718,7 @@ def build_server(
                 prospectus=prospectus,
                 sections=sections,
                 claims=claims,
+                thesis=thesis,
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),

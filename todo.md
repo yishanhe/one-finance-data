@@ -14,14 +14,9 @@ within a priority. Check each item in its implementation commit.
 - **History** needs versioned observations or historical inputs.
 - **Source** needs additional coverage, permissions or supplied data.
 
-The [TradingAgents 1.0.4 provider contract](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/capabilities.ts#L859-L890)
-and [routing table](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/routes.ts#L10-L28)
-inform R114–R123 and extensions to existing items. Start with US equities and
-the seven tools in [Risk](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/specs/agents/risk.md#L7).
-Reuse existing CLI JSON or MCP stdio, with one TypeScript adapter. Leave
-[local computations](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/catalog.ts#L89-L101)
-and Polymarket with TradingAgents. Each item below describes an outcome
-and can extend existing commands.
+The [TradingAgents research tools](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/catalog.ts)
+are a reference for what an analyst can do with the data. Prefer extending
+existing ofclient commands and sharing inputs across analyses.
 
 ### P0 · Data integrity and comparable companies
 
@@ -98,16 +93,6 @@ and can extend existing commands.
   in Finnhub and Yahoo. Check Alpha Vantage ticker associations before applying
   the limit. Test malformed dates, unrelated symbols and strict time windows
   with no publication evidence.
-- [ ] R115 **TradingAgents provider and routing** (Adapter)
-  Ship an optional TypeScript `DataProvider` example and a minimal upstream
-  registration patch for [engine setup](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/engine/factory.ts#L161-L186)
-  and routes. Verify schema versions, configured executable, timeouts,
-  cancellation and per-turn deduplication. Return typed data for the router
-  to wrap. Retain underlying source, timestamps, stale flags, missing-field
-  reasons and citation IDs. Leave session sync off by default.
-  Map FinanceError codes and retry delays to [router behavior](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/data/router.ts#L21-L36).
-  Fall back only for eligible failures and failed batch members. Test invalid
-  requests, no data, cancellation, quota, partial results and absent adapter.
 
 ### P1 · Equity research and monitoring
 
@@ -243,27 +228,19 @@ and can extend existing commands.
   inputs only for comparisons. Reuse the research inputs already fetched by
   comps. Keep raw evidence accessible and existing tool names compatible.
   Measure schema bytes, calls, duplicate reads and answer correctness.
-- [ ] R116 **Instrument, quote and daily bar compatibility** (Adapter)
-  Resolve bare, class and venue-qualified symbols such as `security:XNAS:AAPL`
-  through identity and search. Verify venue, listing state, currency and price
-  scale. Preserve typed keys and decline unsupported futures, FX, crypto and
-  series explicitly. Map quote time, session, previous close date and ranges.
-  Return completed exchange-local sessions oldest first, inclusive bounds,
-  missing sessions, coverage, older-page boundary and final/provisional state.
-  Label the adjustment basis for all OHLC and volume. A close-only adjustment
-  cannot stand for adjusted OHLC. For `dailyPair`, pin both legs to one actual
-  provider and basis, isolate caches and retry together without mixed fills.
-- [ ] R117 **Statement and filing evidence for TradingAgents** (Adapter)
-  Map annual and discrete quarterly periods newest first with stable cursors,
-  units, start dates, component citations, CIK, acceptance, accession, form,
-  predecessor status and registrant coverage where verified. Support multiple
-  filing forms, map `mdna` to `mda`, extract `financial_statements` and
-  distinguish unavailable sections from incorporation by reference. Reuse the
-  same accession document for section, table and diff reads.
-  Test the [DCF line names](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/valuation.ts#L33-L39)
-  with operating cash flow, SBC and R102 capex variants. Deduct a payment once.
-  Add cited operating cash interest paid excluding capitalized interest,
-  keeping income-statement interest expense separate.
+- [ ] R116 **Comparable price histories** (Adapter)
+  Extend price comparisons to check listing, currency, quotation scale and
+  session dates. Report missing sessions and whether the last bar is final.
+  Distinguish close-only adjustment from consistent OHLC adjustment and label
+  the volume basis separately. Offer strict comparisons with one data source
+  and price basis for every leg. Flag or reject mixed-provider gap fills.
+- [ ] R117 **Filing continuity and cash flow evidence** (Adapter)
+  Trace changes of filer across periods using CIK, predecessor and accession
+  evidence. Flag incomplete histories. Support multi-form searches and direct
+  retrieval of the financial statements section. Distinguish unavailable text
+  from incorporation by reference. Reuse one document for sections, tables
+  and comparisons. Add cited cash interest paid excluding capitalized interest
+  and keep it separate from accrued interest expense.
 - [ ] R118 **Searchable news feed** (Adapter)
   Extend `news` to market-wide, symbol and keyword searches with inclusive UTC
   windows, durable article IDs, newest-first ordering and filter-bound cursors.
@@ -290,26 +267,16 @@ and can extend existing commands.
   Add opt-in financial history, valuation, consensus, ownership, earnings and
   catalyst sections to the current snapshot. Allow partial results and report
   section age.
-  Adapt the same inputs to TradingAgents profile, analyst and calendar reads.
   Separate reporting and listing currencies, date market cap and shares,
-  normalize ratio units and require both cash and debt for net debt. Combine
-  target range, rating distribution, estimates, earnings date and last dividend
-  with independent errors. Verify upstream comps against these profile fields.
-- [ ] R119 **TradingAgents workflow acceptance** (Reuse)
-  Extend R011 with pinned offline TypeScript fixtures. Without a Tauric data
-  key, run quote, price_history, statements, estimates, filings, filing_section
-  and news through the Risk tool registry. Check evidence references, a
-  downstream calculation, provider call counts and partial failures.
-  Verify actual methods behind each tool before enabling an analyst.
-  [Equity](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/specs/agents/equity.md#L7)
-  requires proprietary `tauric_view`. Supply a custom analyst template using
-  supported tools and keep the native dependency explicit.
-- [ ] R120 **Compatible latest technical indicators** (Adapter)
-  Add an opt-in definition set to `indicators` matching the [upstream windows](https://github.com/TauricResearch/TradingAgents/blob/d25ed9596a620534371509bad36966af32d732e0/src/tools/technicals.ts#L54-L68).
-  Test Wilder RSI14, MACD 12/26/9 histogram without the local 2× multiplier,
-  SMA50/200, EMA10/50, Bollinger 20/2, ATR14/5, KDJ9, CCI14, ADX14, z75,
-  one-session ROC percent, MFI14, VWMA20 and PVO12/26. Preserve current defaults.
-  Include settled-through date, price basis, missing bars and volume exclusions.
+  and require both cash and debt for net debt. Combine target range, rating
+  distribution, estimates, earnings date and last dividend with independent
+  errors. Reuse the inputs and definitions in peer comparisons.
+- [ ] R120 **Historical indicator series and crossings** (Reuse)
+  Extend `indicators` with selected dated series, window extrema and crossings
+  with explicit warm-up periods and missing-data flags. Preserve snapshot
+  defaults. Label the MACD histogram multiplier and allow selectable periods
+  and smoothing. Cover KDJ9, CCI14, ATR5, EMA10/50, 75-session z-score,
+  one-session ROC, MFI14, VWMA20 and PVO12/26. Reuse existing calculations.
 - [ ] R061 **Fundamental screens** (Reuse)
   Extend live scan with value, quality, growth, income and short filters.
   Combine with existing technical checks and explain each pass, fail or unknown.
@@ -371,10 +338,13 @@ and can extend existing commands.
   Accept signed legs and quantities. Return executable-side bounds, midpoint,
   net Greeks, expiry payoff, missing contracts, quote skew and multiplier
   uncertainty.
-- [ ] R081 **Return and risk series** (Reuse)
-  Compute total returns, rolling beta, correlation, drawdown, tracking error and
-  downside capture against a specified benchmark. Require comparable adjustment
-  coverage.
+- [ ] R081 **Return and risk comparisons** (Reuse)
+  Compare securities and a benchmark on shared dates using R116. Include
+  total returns, annualized volatility, drawdown depth and recovery, downside
+  capture, historical VaR and expected shortfall, Sharpe, Sortino and Calmar.
+  Give rolling beta, its standard error, alpha, R², tracking error, information
+  ratio and a correlation matrix. Label levels versus returns, risk-free rate,
+  confidence, horizon and sample size. Exclude incomparable or short series.
 - [ ] R085 **Treasury curve summary** (Reuse)
   Show latest maturities, 10Y less 2Y and 10Y less 3M in basis points, changes
   over dated windows and curve shape.
@@ -408,6 +378,9 @@ and can extend existing commands.
 - [ ] R105 **Replay upstream calculations** (History)
   Include raw balance components, price bars and adjustment history to rebuild
   EV and returns before applying the comparison calculation.
+  Reuse dated, cited result fields in later risk and valuation calculations.
+  Preserve units, input IDs and formulas so an agent can verify derived values
+  without refetching the underlying observations.
 - [ ] R104 **Calendar month-end reconciliation** (Adapter)
   Yahoo dated AAPL FY2026 at September 30, while EDGAR reported September 26.
   Link calendar labels to issuer fiscal periods only with independent evidence.
@@ -480,10 +453,18 @@ and can extend existing commands.
 - [ ] R080 **Contract and futures reference** (Source)
   Source adjusted deliverables, timestamped markets, futures roll logic and
   settlement basis. Keep incompatible continuous series distinct.
-- [ ] R082 **Portfolio review** (Reuse)
+- [ ] R082 **Portfolio performance and risk attribution** (Reuse)
   Use supplied weights, cash flows and benchmarks for allocation drift,
-  contribution and performance. Distinguish time-weighted and money-weighted
-  returns.
+  performance attribution and time- versus money-weighted returns. Reuse
+  R081 for the portfolio. Report each holding's contribution to variance,
+  concentration by weight and risk, benchmark beta and uncovered positions.
+  Make currency conversion and rebalancing assumptions explicit.
+- [ ] R124 **Portfolio allocation scenarios** (Reuse)
+  Compare current weights with long-only minimum variance, risk parity and
+  maximum Sharpe allocations using the same return history. Support weight
+  caps, report infeasible constraints and show estimated risk, turnover and
+  the efficient frontier. Disclose covariance and expected return assumptions
+  and distinguish in-sample estimates from realized performance.
 - [ ] R083 **Fund look-through** (Reuse)
   Use dated fund constituents for overlap, issuer and sector concentration.
   Report residual and unobserved weights when holdings are partial.
@@ -540,8 +521,12 @@ and can extend existing commands.
 - [ ] R094 **FX carry** (Source)
   Combine current spot with forward points, rate differentials, currency
   conventions and option volatility. Report hedged and unhedged carry
-  separately. For `referenceRates`, identify the fixing source, publication
-  dates, basis and coverage. Keep FX market closes separate.
+  separately. Distinguish official reference rates from market closes and
+  report the fixing source, publication dates and coverage.
+- [ ] R125 **Event market expectations** (Source)
+  Optionally enrich R066 with event contracts on economic releases and policy
+  decisions. Preserve resolution terms, observation time, liquidity, bid/ask
+  and source. Label implied odds and exclude current quotes from past cutoffs.
 - [ ] R100 **Funding and investor history** (Source)
   Use authorized round-level data, investor and recipient roles, funding terms,
   parent links and deduplication. Report coverage gaps explicitly.

@@ -3744,6 +3744,9 @@ def patterns(
 
 @app.command()
 def comps_replay(
+    include_research: bool = typer.Option(
+        False, "--include-research", help="Return the recorded research batch."
+    ),
     path: str = typer.Argument(..., help="Saved JSON from comps --manifest, or - to read stdin."),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -3767,11 +3770,11 @@ def comps_replay(
         data = payload.get("data", payload)
         if not isinstance(data, dict):
             raise InvalidArgumentError("Missing comparison data.")
-        result = replay_comps(data.get("manifest", data))
+        result = replay_comps(data.get("manifest", data), include_research=include_research)
         _emit(
             make_envelope(
                 "comps-replay",
-                result.model_dump(mode="json"),
+                result.wire(),
                 {**result.metadata(), "offline": True},
             ),
             fmt,
@@ -3797,6 +3800,9 @@ def comps(
     manifest: bool = typer.Option(
         False, "--manifest", help="Embed versioned inputs for offline comps-replay."
     ),
+    include_research: bool = typer.Option(
+        False, "--include-research", help="Return the research batch used for the comparison."
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -3812,6 +3818,7 @@ def comps(
       ofclient comps AAPL --peers MSFT,GOOGL
       ofclient comps AAPL --fields statistics.pe_ratio
       ofclient comps AAPL --peers MSFT --manifest
+      ofclient comps AAPL --peers MSFT --include-research
     """
     try:
         client = _make_client(config)
@@ -3824,11 +3831,10 @@ def comps(
                 request_budget=request_budget,
                 manifest=manifest,
                 no_cache=no_cache,
+                include_research=include_research,
             )
         _emit(
-            make_envelope(
-                "comps", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}
-            ),
+            make_envelope("comps", result.wire(), {**activity.metadata, **result.metadata()}),
             fmt,
             fields=fields,
         )
@@ -5099,6 +5105,9 @@ def version() -> None:
 
 @app.command()
 def mcp(
+    profile: str = typer.Option(
+        "full", "--profile", help="full or research (peer comparisons, earnings and morning notes)."
+    ),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -5110,8 +5119,12 @@ def mcp(
 
     EXAMPLES
       uvx --from 'onefinance[mcp]' ofclient mcp
+      ofclient mcp --profile research
       claude mcp add onefinance -- uvx --from 'onefinance[mcp]' ofclient mcp
     """
+    if profile not in ("full", "research"):
+        _error_exit("mcp", InvalidArgumentError("Choose the full or research MCP profile."))
+        return
     try:
         from onefinance.mcp_server import build_server
     except ImportError:
@@ -5124,7 +5137,7 @@ def mcp(
     except FinanceError as exc:
         _error_exit("mcp", exc)
         return
-    build_server(client).run()
+    build_server(client, profile="research" if profile == "research" else "full").run()
 
 
 register_admin_commands(

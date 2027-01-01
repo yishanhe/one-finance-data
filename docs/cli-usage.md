@@ -917,7 +917,9 @@ reports can use same-day expiry. Otherwise the first later expiry is used.
 The straddle includes time value through expiration. Inspect timestamps,
 session source, missing inputs and the report's estimated status.
 
-**Earnings review.** `ofclient earnings-review MSFT` shows the latest
+### Earnings review inputs
+
+`ofclient earnings-review MSFT` shows the latest
 provider print. It leaves comparisons empty when consensus timing or
 definitions are unknown. For a full comparison, pass a quarterly release
 to `ofclient earnings-review ABC --input release.json` or
@@ -1088,6 +1090,15 @@ recent feed before limiting results. Both UTC dates are inclusive. For a
 session cutoff, use an offset such as `--until 2026-12-30T16:00:00-05:00`.
 Only verified publication times qualify. Inspect `feed_rows` and
 `excluded_undated`. An empty page cannot establish a news-free period.
+
+## Reusing comparison inputs
+
+Use `ofclient comps AAPL --peers MSFT --include-research` to return the
+underlying batch under `data.research`. Add `--manifest` to capture full
+inputs. Run `ofclient comps-replay comparison.json --include-research` to
+recover the recorded batch offline. For peer comparison, earnings and
+morning-note workflows use `ofclient mcp --profile research`. The default
+`ofclient mcp` registers the full catalog.
 
 ## Checking the issuer
 

@@ -13,6 +13,19 @@ async def test_research_benchmark() -> None:
     for row in report["results"]:
         assert row["client_calls"] == (13 if row["case"] == "peers" else 1)
         assert row["latency_ms"] >= 0 and row["response_bytes"] > 0
+    assert report["workflows_correct"]
+    full, research = report["mcp_profiles"]
+    assert full["profile"] == "full" and research["profile"] == "research"
+    assert research["tool_count"] < full["tool_count"]
+    assert 0 < research["schema_bytes"] < full["schema_bytes"]
+    for profile in (full, research):
+        separate, reuse = profile["workflows"]
+        assert separate["correct"] and reuse["correct"]
+        assert separate["scores"] == reuse["scores"]
+        assert separate["duplicate_reads"] == 13 and reuse["duplicate_reads"] == 0
+        assert reuse["tool_calls"] == 3 and separate["tool_calls"] == 6
+        assert reuse["client_calls"] < separate["client_calls"]
+        assert reuse["response_bytes"] > 0
     with pytest.raises(ValueError):
         await benchmark(-1)
 

@@ -11,7 +11,13 @@ from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.manifest import ComparisonInputs, RunManifest, capture, restore
 from onefinance.core.models import FinanceModel
 from onefinance.core.quality import ratio_metadata, statement_quality
-from onefinance.core.research import Budget, ResearchRow, research_symbols, run_research
+from onefinance.core.research import (
+    Budget,
+    ResearchBatch,
+    ResearchRow,
+    research_symbols,
+    run_research,
+)
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -122,6 +128,7 @@ def _percentile(values: list[float], p: float) -> float | None:
 
 class PeerComparison(FinanceModel):
     manifest: RunManifest | None = None
+    research: ResearchBatch | None = None
     target: str
     selection: str
     selection_source: str | None
@@ -137,6 +144,12 @@ class PeerComparison(FinanceModel):
     sources: list[str]
     fetched_at: datetime | None
     benchmark_error: str | None
+
+    def wire(self) -> dict[str, Any]:
+        data = self.model_dump(mode="json", exclude={"research"})
+        if self.research is not None:
+            data["research"] = self.research.wire()
+        return data
 
     def metadata(self) -> dict[str, Any]:
         partial = any(row.errors or row.exclusions for row in self.rows) or any(
@@ -315,6 +328,7 @@ def build_comps(
     request_budget: int,
     no_cache: bool,
     manifest: bool = False,
+    include_research: bool = False,
 ) -> PeerComparison:
     target = research_symbols([symbol], max_workers)[0]
     benchmark = normalize_symbol(benchmark)
@@ -341,15 +355,19 @@ def build_comps(
         selection_fetched_at=stamp,
         omitted_peers=omitted,
     )
-    return _calculate(inputs, capture(inputs) if manifest else None)
+    return _calculate(inputs, capture(inputs) if manifest else None, include_research)
 
 
-def replay_comps(manifest: RunManifest | dict[str, Any]) -> PeerComparison:
+def replay_comps(
+    manifest: RunManifest | dict[str, Any], *, include_research: bool = False
+) -> PeerComparison:
     """Validate and recompute a captured comparison without any providers."""
-    return _calculate(*restore(manifest))
+    return _calculate(*restore(manifest), include_research=include_research)
 
 
-def _calculate(inputs: ComparisonInputs, manifest: RunManifest | None) -> PeerComparison:
+def _calculate(
+    inputs: ComparisonInputs, manifest: RunManifest | None, include_research: bool = False
+) -> PeerComparison:
     pack = inputs.pack
     source, stamp = inputs.selection_source, inputs.selection_fetched_at
     perf = pack.benchmark_return
@@ -357,6 +375,7 @@ def _calculate(inputs: ComparisonInputs, manifest: RunManifest | None) -> PeerCo
     return PeerComparison(
         target=rows[0].symbol,
         manifest=manifest,
+        research=pack if include_research else None,
         selection=inputs.selection,
         selection_source=source,
         selection_fetched_at=stamp,

@@ -236,7 +236,7 @@ existing ofclient commands and sharing inputs across analyses.
   Infer period from a saved bridge unless explicitly contradicted. Match
   disclosed fiscal ends before limiting the display. Test CRM quarterly EPS
   including the prior-year column outside the default three periods.
-- [ ] R113 **Agent tool selection and reuse** (Reuse)
+- [x] R113 **Agent tool selection and reuse** (Reuse)
   Benchmark a compact opt-in MCP tool set against the full catalog with R011.
   Update the earnings workflow to start with preview and request cited review
   inputs only for comparisons. Reuse the research inputs already fetched by

@@ -260,7 +260,9 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
     "comps-replay": ["ofclient comps-replay comparison.json"],
+    "mcp": ["ofclient mcp", "ofclient mcp --profile research"],
     "comps": [
+        "ofclient comps AAPL --peers MSFT --include-research",
         "ofclient comps AAPL --peers MSFT --manifest",
         "ofclient comps AAPL --peers MSFT,GOOGL",
         "ofclient comps AAPL --peers MSFT,GOOGL --fields statistics.pe_ratio",
@@ -1037,6 +1039,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name in {"comps", "comps-replay"}:
             base["row_fields"] = describe(PeerRow)["fields"]
             base["statistics_fields"] = describe(PeerStats)["fields"]
+            base["research_fields"] = describe(ResearchBatch)["fields"]
+            base["research_row_fields"] = describe(ResearchRow)["fields"]
         if name == "research":
             base["row_fields"] = describe(ResearchRow)["fields"]
         if name == "financials":

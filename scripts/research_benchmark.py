@@ -19,7 +19,7 @@ from onefinance._clock import use_clock
 from onefinance.cli.app import app
 from onefinance.core.async_client import AsyncOneFinanceClient
 from onefinance.core.client import OneFinanceClient
-from onefinance.core.models import EarningsRecord
+from onefinance.core.models import EarningsCalendarEntry, EarningsRecord, ForwardEstimates
 from onefinance.mcp_server import build_server
 from tests.unit.test_clock import FixedClock
 from tests.unit.test_comps import row_fixture
@@ -109,6 +109,30 @@ def _fixture(path: Path) -> OneFinanceClient:
     client.get_financials = Mock(side_effect=financials)  # type: ignore[method-assign]
     client.get_quotes = Mock(side_effect=quotes)  # type: ignore[method-assign]
     client.get_earnings = Mock(return_value=[earnings])  # type: ignore[method-assign]
+    client.get_next_earnings = Mock(  # type: ignore[method-assign]
+        return_value=EarningsCalendarEntry(
+            symbol="ABC",
+            report_date=date(2026, 1, 22),
+            time_of_day="amc",
+            date_is_estimate=False,
+            source="fixture",
+            fetched_at=NOW,
+        )
+    )
+    client.get_forward_estimates = Mock(  # type: ignore[method-assign]
+        return_value=[
+            ForwardEstimates(
+                symbol="ABC",
+                period="2025-Q4",
+                frequency="quarterly",
+                fiscal_date=date(2025, 12, 31),
+                eps_estimate=3,
+                source="fixture",
+                fetched_at=NOW,
+            )
+        ]
+    )
+    client.get_options_expirations = Mock(return_value=[])  # type: ignore[method-assign]
     return client
 
 
@@ -138,6 +162,105 @@ def score(case: str, data: Any) -> dict[str, int]:
     )
 
 
+def _bytes(data: Any) -> int:
+    return len(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+def _read_count(calls: list[Mock]) -> tuple[int, int]:
+    """Equal fixture endpoint and arguments indicate a repeated client read."""
+    reads = [
+        (index, repr(call.args), repr(sorted(call.kwargs.items())))
+        for index, mock in enumerate(calls)
+        for call in mock.call_args_list
+    ]
+    return len(reads), len(reads) - len(set(reads))
+
+
+async def _profiles(client: OneFinanceClient, calls: list[Mock]) -> list[dict[str, Any]]:
+    """Run both access patterns on both catalogs to isolate schema savings."""
+    profiles = []
+    for profile in ("full", "research"):
+        server = build_server(client, profile=profile)
+        catalog = [
+            t.model_dump(mode="json", by_alias=True, exclude_none=True)
+            for t in await server.list_tools()
+        ]
+        plans = []
+        for reuse in (False, True):
+            for mock in calls:
+                mock.reset_mock()
+            sizes: list[int] = []
+
+            async def read(name: str, **kwargs: Any) -> Any:
+                output = await server.call_tool(name, kwargs)
+                payload = getattr(output, "structured_content", None)
+                sizes.append(_bytes(payload))
+                if not payload or payload.get("status") != "success":
+                    raise ValueError("missing benchmark output")
+                return payload["data"]
+
+            failure = None
+            scores = {}
+            try:
+                comps = await read("get_comps", symbol="ABC", peers=["XYZ"], include_research=reuse)
+                raw = (
+                    comps["research"]
+                    if reuse
+                    else await read("get_research", symbols=["ABC", "XYZ"])
+                )
+                scores["peers"] = score("peers", comps)
+                scores["peers"]["missing_fields"] += int(
+                    [r["symbol"] for r in raw["rows"]] != ["ABC", "XYZ"]
+                    or raw["rows"][0]["income"][0]["revenue"] != 500
+                    or raw["rows"][0]["income"][0]["fiscal_date"] != "2025-12-15"
+                )
+                if reuse:
+                    preview = await read("get_earnings_preview", symbol="ABC", peers=[])
+                    event, forecast, history = (
+                        preview["upcoming"],
+                        preview["consensus"],
+                        preview["history"],
+                    )
+                else:
+                    event = await read("get_next_earnings", symbol="ABC")
+                    forecast = await read("get_forward_estimates", symbol="ABC")
+                    history = await read("get_earnings", symbol="ABC")
+                scores["earnings"] = score("earnings", history)
+                scores["earnings"]["period_mistakes"] += int(
+                    event["report_date"] != "2026-01-22"
+                    or forecast[0]["fiscal_date"] != "2025-12-31"
+                )
+                scores["earnings"]["unsupported_numbers"] += int(forecast[0]["eps_estimate"] != 3)
+                scores["morning"] = score(
+                    "morning", await read("get_quotes", symbols=["ABC", "XYZ"])
+                )
+            except Exception as exc:
+                failure = type(exc).__name__
+            count, duplicates = _read_count(calls)
+            plans.append(
+                dict(
+                    workflow="reuse" if reuse else "separate",
+                    tool_calls=len(sizes),
+                    client_calls=count,
+                    duplicate_reads=duplicates,
+                    response_bytes=sum(sizes),
+                    correct=failure is None
+                    and not any(v for case in scores.values() for v in case.values()),
+                    scores=scores,
+                    error=failure,
+                )
+            )
+        profiles.append(
+            dict(
+                profile=profile,
+                tool_count=len(catalog),
+                schema_bytes=_bytes(catalog),
+                workflows=plans,
+            )
+        )
+    return profiles
+
+
 async def benchmark(cost_per_call: float = 0) -> dict[str, Any]:
     if not math.isfinite(cost_per_call) or cost_per_call < 0:
         raise ValueError("Expected a finite, nonnegative per-call cost.")
@@ -156,6 +279,9 @@ async def benchmark(cost_per_call: float = 0) -> dict[str, Any]:
                 "get_infos",
                 "get_price_history",
                 "get_earnings",
+                "get_next_earnings",
+                "get_forward_estimates",
+                "get_options_expirations",
                 "get_ratios",
                 "get_financials",
             )
@@ -200,7 +326,7 @@ async def benchmark(cost_per_call: float = 0) -> dict[str, Any]:
                 )
                 quality = score(case, data)
                 count = sum(m.call_count for m in calls)
-                size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode())
+                size = _bytes(payload)
                 results.append(
                     dict(
                         case=case,
@@ -214,9 +340,12 @@ async def benchmark(cost_per_call: float = 0) -> dict[str, Any]:
                         modeled_cost_usd=count * cost_per_call,
                     )
                 )
+        profiles = await _profiles(client, calls)
     completed = sum(r["completed"] for r in results)
     return dict(
-        fixture_version=1,
+        fixture_version=2,
+        mcp_profiles=profiles,
+        workflows_correct=all(w["correct"] for p in profiles for w in p["workflows"]),
         offline=True,
         cost_per_client_call_usd=cost_per_call,
         completed=completed,
@@ -235,4 +364,6 @@ if __name__ == "__main__":
     )
     report = asyncio.run(benchmark(parser.parse_args().cost_per_call))
     print(json.dumps(report, indent=2))
-    raise SystemExit(int(report["completed"] != report["attempts"]))
+    raise SystemExit(
+        int(report["completed"] != report["attempts"] or not report["workflows_correct"])
+    )

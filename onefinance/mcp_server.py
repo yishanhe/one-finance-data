@@ -186,6 +186,9 @@ def _compact(
     meta.update(total_rows=len(rows), rows=len(output), next_offset=next_offset)
     if comps:
         data["rows"] = output
+        if (research := data.get("research")) is not None:
+            visible = {row["symbol"] for row in output}
+            research["rows"] = [r for r in research["rows"] if r["symbol"] in visible]
         if selected:
             data["statistics"] = {k: v for k, v in data["statistics"].items() if k in selected}
         meta["errors_by_symbol"] = {r["symbol"]: r["errors"] for r in rows if r["errors"]}
@@ -237,7 +240,51 @@ def _with_price_age(envelope: dict[str, Any]) -> dict[str, Any]:
     return envelope
 
 
-def build_server(client: OneFinanceClient | None = None) -> MCPServer:
+# Keep the workflow tools and their evidence paths under the same names.
+_RESEARCH_TOOLS = frozenset(
+    {
+        "search_symbols",
+        "get_identity",
+        "get_ticker_snapshot",
+        "get_quotes",
+        "get_quote",
+        "get_price_history",
+        "get_indicators",
+        "get_comps",
+        "replay_comps",
+        "get_research",
+        "get_statement_check",
+        "get_financials",
+        "get_ratios",
+        "get_earnings_preview",
+        "get_earnings_review",
+        "get_earnings",
+        "get_next_earnings",
+        "get_forward_estimates",
+        "get_sec_filings",
+        "get_sec_filing_section",
+        "get_exhibits",
+        "get_adjustments",
+        "get_guidance",
+        "get_market_status",
+        "get_news",
+        "get_earnings_calendar",
+        "get_economic_calendar",
+        "check_providers",
+    }
+)
+
+_RESEARCH_INSTRUCTIONS = """
+Start earnings work with get_earnings_preview. Use get_earnings_review for
+comparisons with cited inputs. For peers, get_comps(include_research=True)
+includes the same research inputs used to compute the metrics. Inspect
+coverage and exclusions before requesting missing raw evidence.
+"""
+
+
+def build_server(
+    client: OneFinanceClient | None = None, *, profile: Literal["full", "research"] = "full"
+) -> MCPServer:
     """Build the MCP server. A client is created lazily from env/config if not given."""
     holder: dict[str, OneFinanceClient] = {}
     if client is not None:
@@ -248,8 +295,16 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
             holder["client"] = OneFinanceClient()
         return holder["client"]
 
-    server = MCPServer(name="onefinance", version=__version__, instructions=_INSTRUCTIONS)
-    tool = server.tool(annotations=_READ_ONLY)
+    if profile not in ("full", "research"):
+        raise InvalidArgumentError("Choose the full or research MCP profile.")
+    instructions = _INSTRUCTIONS + (_RESEARCH_INSTRUCTIONS if profile == "research" else "")
+    server = MCPServer(name="onefinance", version=__version__, instructions=instructions)
+    register = server.tool(annotations=_READ_ONLY)
+
+    def tool[F: Callable[..., Any]](fn: F) -> F:
+        if profile == "full" or fn.__name__ in _RESEARCH_TOOLS:
+            register(fn)
+        return fn
 
     @tool
     def search_symbols(query: str, limit: int = 10) -> dict[str, Any]:
@@ -1335,13 +1390,14 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool
-    def replay_comps(manifest: dict[str, Any]) -> dict[str, Any]:
+    def replay_comps(manifest: dict[str, Any], include_research: bool = False) -> dict[str, Any]:
         """Recompute peer comparison from get_comps data.manifest offline without provider calls."""
         from onefinance.core.comps import replay_comps as replay
 
         return _call(
             "comps-replay",
-            lambda: replay(manifest),
+            lambda: replay(manifest, include_research=include_research),
+            serialize=lambda r: r.wire(),
             quality=lambda r: {**r.metadata(), "offline": True},
         )
 
@@ -1358,8 +1414,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         offset: int = 0,
         limit: int | None = None,
         evidence_id: str | None = None,
+        include_research: bool = False,
     ) -> dict[str, Any]:
         """Compare FY growth, margins, returns, leverage and valuations.
+        Use include_research=True for the underlying batch without a second get_research call.
         Set manifest=True to support offline replay_comps.
         Statistics exclude the target. Premium uses a positive peer median.
         Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
@@ -1379,7 +1437,9 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
                 request_budget=request_budget,
                 manifest=manifest,
                 no_cache=no_cache,
+                include_research=include_research,
             ),
+            serialize=lambda r: r.wire(),
             quality=lambda r: r.metadata(),
         )
         return _compact(envelope, metrics, offset, limit, evidence_id)

@@ -860,6 +860,7 @@ class AsyncOneFinanceClient:
         request_budget: int = 64,
         manifest: bool = False,
         no_cache: bool = False,
+        include_research: bool = False,
     ) -> PeerComparison:
         return await asyncio.to_thread(
             self._client.get_comps,
@@ -870,6 +871,7 @@ class AsyncOneFinanceClient:
             request_budget=request_budget,
             manifest=manifest,
             no_cache=no_cache,
+            include_research=include_research,
         )
 
     async def get_research(

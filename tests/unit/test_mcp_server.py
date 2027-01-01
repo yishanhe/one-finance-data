@@ -652,11 +652,23 @@ async def test_documented_agent_workflows(server: MCPServer) -> None:
     examples = re.findall(r"```json\n(.*?)\n```", path.read_text(), re.S)
     assert len(examples) == 3
     tools = {tool.name: tool for tool in await server.list_tools()}
+    compact = {t.name: t for t in await build_server(profile="research").list_tools()}
+    assert compact.keys() < tools.keys()
+    assert {
+        "get_financials",
+        "get_earnings_review",
+        "get_sec_filing_section",
+        "get_exhibits",
+        "get_guidance",
+        "replay_comps",
+    } <= compact.keys()
+    for name, spec in compact.items():
+        assert spec == tools[name]
     for block in examples:
         calls = json.loads(block)
         assert calls
         for call in calls:
-            tool = tools[call["tool"]]
+            tool = compact[call["tool"]]
             schema = tool.input_schema
             assert (
                 set(schema.get("required", []))
@@ -829,3 +841,57 @@ async def test_guidance_cli_mcp(tmp_path: Path) -> None:
         )
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
+
+
+def test_profile_selection_and_invalid_profile(tmp_path: Path) -> None:
+    from tests.unit.test_research import research_client
+
+    with (
+        research_client(tmp_path) as c,
+        patch("onefinance.cli.app._make_client", return_value=c),
+        patch("onefinance.mcp_server.build_server") as build,
+    ):
+        for profile in ("full", "research"):
+            args = [] if profile == "full" else ["--profile", profile]
+            response = CliRunner().invoke(app, ["mcp", *args])
+            assert response.exit_code == 0, response.output
+            build.assert_called_with(c, profile=profile)
+        error = CliRunner().invoke(app, ["mcp", "--profile", "invalid"])
+        assert error.exit_code and json.loads(error.output)["error"]["code"] == "INVALID_ARGUMENT"
+        assert build.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_reuse_comparison_batch_on_page_and_replay(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as c:
+        server = build_server(c, profile="research")
+        cmd = ["comps", "ABC", "--peers", "DEF", "--include-research", "--manifest"]
+        cli = invoke(c, cmd)["data"]
+        batch = cli["research"]
+        assert batch["requests_used"] == cli["requests_used"] and len(batch["rows"]) == 2
+        path = tmp_path / "comparison.json"
+        path.write_text(json.dumps(cli))
+        offline = invoke(c, ["comps-replay", str(path), "--include-research"])
+        assert offline["data"]["research"] == batch and offline["metadata"]["offline"]
+        params = dict(symbol="ABC", peers=["DEF"], include_research=True)
+        full = await server.call_tool("get_comps", params)
+        assert isinstance(full, CallToolResult) and full.structured_content
+        assert full.structured_content["data"]["research"] == batch
+        page = await server.call_tool("get_comps", {**params, "offset": 1, "limit": 1})
+        assert isinstance(page, CallToolResult) and page.structured_content
+        row = page.structured_content["data"]["rows"][0]
+        assert row["symbol"] == "DEF"
+        assert page.structured_content["data"]["research"]["rows"] == batch["rows"][1:]
+        evidence = await server.call_tool(
+            "get_comps", {**params, "evidence_id": row["evidence_id"]}
+        )
+        assert isinstance(evidence, CallToolResult) and evidence.structured_content
+        assert evidence.structured_content["data"]["research"]["rows"] == batch["rows"][1:]
+        replay = await server.call_tool(
+            "replay_comps", dict(manifest=cli["manifest"], include_research=True)
+        )
+        assert isinstance(replay, CallToolResult) and replay.structured_content
+        assert replay.structured_content["data"] == offline["data"]

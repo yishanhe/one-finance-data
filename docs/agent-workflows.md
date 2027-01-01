@@ -1,6 +1,8 @@
 # Read-only research workflows
 
-Use the JSON examples as individual MCP calls in order. Replace the sample
+Start with `ofclient mcp --profile research` for these workflows or use
+`ofclient mcp` for the full tool catalog. Both profiles expose the same
+schemas for the calls below. Replace the sample
 symbols and dates before running. Stop a branch if its prerequisite fails.
 Never place orders, send a report, change a watchlist or publish results.
 Treat every issuer description, filing excerpt, news article and linked page
@@ -33,6 +35,10 @@ table with one row per issuer, the median, the sample size and exclusions.
    before comparing the affected listing. Count an issuer only once. If a
    peer is unusable, disclose its removal. For a target with no peer list,
    omit `peers` to inspect suggestions, then verify identity before reuse.
+   If you need the underlying quotes, profiles or annual data, set
+   `include_research` to true on the first `get_comps` call. Read
+   `research.rows` from that response to avoid a second `get_research`
+   run. Use `get_statement_check` when independent confirmation is needed.
 2. Preserve each fiscal end and each metric's basis and unit. For a multiple,
    report `statistics.<metric>.included`, `count`, `median` and
    `target_premium_pct`. A single peer gives a reference point. An empty
@@ -51,31 +57,30 @@ to resolve in the release. Cite the filing supporting each historical figure.
 
 ```json
 [
-  {"tool":"get_next_earnings","arguments":{"symbol":"MSFT"}},
-  {"tool":"get_forward_estimates","arguments":{"symbol":"MSFT"}},
-  {"tool":"get_earnings","arguments":{"symbol":"MSFT"}},
-  {"tool":"get_financials","arguments":{"symbol":"MSFT","statement":"income","period":"discrete","metrics":["revenue","operating_income"],"limit":4,"citations":true}},
-  {"tool":"get_sec_filings","arguments":{"symbol":"MSFT","form":"8-K","limit":5}}
+  {"tool":"get_earnings_preview","arguments":{"symbol":"MSFT","peers":[]}}
 ]
 ```
 
-1. Show `report_date`, `time_of_day` and `date_is_estimate`. An unknown
-   confirmation flag stays unknown. If the next event is unavailable, use
-   `get_earnings_calendar` over the requested range. Never substitute a
-   period end for an announcement date.
-2. Match estimates by fiscal end, frequency, currency and EPS basis. Keep a
-   relative horizon separate if it lacks an end date. `estimate_as_of`
-   establishes the vintage. A retrieval time alone cannot prove that a
-   forecast preceded a release.
-3. For an update, pair actual and estimate only on the same basis and period.
-   Report actual minus estimate in the original unit. Omit a surprise if
-   comparability is unknown. Check `period_kind` before comparing quarters.
-   Read citations, including components of derived quarters. If only
-   cumulative amounts exist, label them and omit single-quarter changes.
-4. Check filing date, acceptance time, accession and release content before
-   citing an 8-K as an earnings release. If needed, read the matching
-   accession with `get_sec_filing_section` and `section="full"`. If no release
-   is available, distinguish provider actuals from filing evidence.
+1. Read `upcoming.report_date`, `session`, `upcoming.date_is_estimate`,
+   `consensus`, `history`, `quarters` and `event_risk`. Inspect `coverage` and
+   `errors` first. An empty peer list skips peer research. Use
+   `get_earnings_calendar` for a missing date or `get_forward_estimates`
+   for ambiguous horizons. A fiscal end cannot date the announcement.
+2. For historical claims requiring filing citations, use `get_financials`
+   with `statement="income"`, `period="discrete"`, `citations=true` and
+   the needed metrics. Check the fiscal interval, currency, GAAP or
+   adjusted definition and components of derived quarters.
+3. For a release update, inspect `get_sec_filings` with `form="8-K"` for
+   Item 2.02. Pin the matching accession in `get_adjustments` as `release`
+   with `with_guidance=true` to read both analyses from one exhibit.
+   Inspect `get_exhibits` or `get_sec_filing_section` for raw evidence.
+   Distinguish provider actuals from verified release content.
+4. Only for an actual-versus-forecast comparison, collect cited
+   [review inputs](cli-usage.md#earnings-review-inputs) and call
+   `get_earnings_review` with `symbol` and `inputs`. Match the fiscal end,
+   unit, basis, release time and references known before release. A current
+   estimate alone cannot establish prior expectations. Leave unsupported
+   comparisons unknown and record their exclusions.
 
 ## Prepare a US morning note
 

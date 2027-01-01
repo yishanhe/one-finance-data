@@ -76,12 +76,35 @@ call (default zero). Total modeled cost includes failed attempts and is
 divided by completed cases. The benchmark excludes network and model costs
 and does not evaluate generated prose.
 
+`mcp_profiles` compares the full and research catalogs using the same
+fixtures. `schema_bytes` measures the UTF-8 JSON tool list including
+descriptions and annotations. Both catalogs run separate calls and a
+workflow reusing research and earnings preview results. Each reports
+tool calls, client calls, repeated reads with identical arguments,
+combined response bytes and correctness against fixed claims. These
+are scripted calls, so they measure coverage and overhead only.
+
 onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for weekly stages, technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
 
 ```bash
 # Claude Code
 claude mcp add onefinance -- uvx --from 'onefinance[mcp]' ofclient mcp
 ```
+
+For a smaller catalog, run `ofclient mcp --profile research` or
+`build_server(profile="research")` from `onefinance.mcp_server`. This
+profile includes tools for peer comparisons, earnings updates, morning
+notes and supporting evidence. The default profile is `full`. Both use
+the same names and schemas for shared tools.
+
+Use `get_earnings_preview` first and request `get_earnings_review` with
+cited inputs when comparing actuals to earlier expectations. On
+`get_comps` and `replay_comps`, set `include_research=True` to return
+the underlying research batch without repeating any data requests.
+CLI and MCP use the compact `research` format. MCP pages include raw
+inputs only for the displayed companies. The optional manifest always
+captures the full comparison for offline replay. Use `get_financials`
+with citations for original statement evidence.
 
 For smaller MCP responses, pass `metrics`, `offset` and `limit` to
 `get_financials` or `get_comps`. For example, call `get_financials` with
@@ -334,6 +357,7 @@ ofclient capabilities --availability  # local routes, plan gates, cooldowns
 ofclient capabilities         # machine-readable command manifest (JSON)
 ofclient version              # package + schema version
 ofclient mcp                  # run the MCP server over stdio (needs onefinance[mcp])
+ofclient mcp --profile research  # peer, earnings and morning-note tools
 
 # Market data
 ofclient price AAPL --range 1y

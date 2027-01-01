@@ -319,6 +319,24 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_adjustments(
+        symbol: str,
+        limit: int = 3,
+        disclosures: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+        Supply signed adjustments in whole currency units or per diluted share.
+        Inspect exclusions, citations and residuals. Vendor normalization is separate."""
+        return _call(
+            "adjustments",
+            lambda: c().get_adjustments(
+                symbol, limit=limit, disclosures=disclosures, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_share_bridge(symbol: str, limit: int = 3, no_cache: bool = False) -> dict[str, Any]:
         """Check ending and weighted shares, dilution and EPS numerator warnings.
         Annual EDGAR activity can overlap. Never sum component counts or reapply splits.

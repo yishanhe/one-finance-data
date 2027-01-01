@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.comps import PeerComparison
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
@@ -772,6 +773,19 @@ class OneFinanceClient:
         from onefinance.core.identity import identity_check
 
         return identity_check(self, symbols, no_cache)
+
+    def get_adjustments(
+        self,
+        symbol: str,
+        *,
+        limit: int = 3,
+        disclosures: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> AdjustmentBridge:
+        """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures."""
+        from onefinance.core.adjustments import build_adjustments
+
+        return build_adjustments(self, symbol, limit, no_cache, disclosures)
 
     def get_share_bridge(
         self, symbol: str, *, limit: int = 3, no_cache: bool = False

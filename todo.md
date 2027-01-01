@@ -126,7 +126,7 @@ within a priority. Check each item in its implementation commit.
   Separate period-end, basic and diluted weighted shares. Trace buybacks,
   issuance, options, awards and splits. Flag potential EPS numerator
   adjustments.
-- [ ] R021 **Reported and adjusted bridge** (Adapter)
+- [x] R021 **Reported and adjusted bridge** (Adapter)
   Store GAAP and adjusted EPS, EBIT and EBITDA separately. Identify exceptional
   items, amortization, SBC and tax impacts with source citations.
 - [ ] R022 **Point-in-time fundamentals** (History)
@@ -192,6 +192,9 @@ within a priority. Check each item in its implementation commit.
   Index material items and attachments, especially earnings releases. Return
   item, URL, acceptance time and paginated evidence. Full primary documents
   already exist.
+- [ ] R106 **Extract issuer reconciliations from release exhibits** (Adapter)
+  Populate R021 disclosure inputs from R047 exhibits with table coordinates.
+  Keep ambiguous definitions and units unverified.
 - [ ] R048 **Filing comparisons** (Reuse)
   Diff comparable MD&A, risks, litigation and market-risk sections across
   accessions. Return added, changed and removed passages with offsets on both

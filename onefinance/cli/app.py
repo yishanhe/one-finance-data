@@ -749,6 +749,56 @@ def identity(
 
 
 @app.command()
+def adjustments(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    limit: int = typer.Option(3, min=1, max=20, help="Latest regular fiscal years."),
+    disclosure_file: str | None = typer.Option(
+        None, "--disclosures", help="JSON file with signed, cited issuer reconciliations."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare annual vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
+    Supply signed adjustments in whole currency units or per diluted share.
+    Inspect exclusions, citations and residuals. Vendor normalization is separate.
+
+    EXAMPLES
+      ofclient adjustments MSFT --limit 1
+    """
+    try:
+        from pathlib import Path
+
+        disclosures = None
+        if disclosure_file:
+            try:
+                disclosures = json.loads(Path(disclosure_file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read disclosure JSON.") from exc
+            if not isinstance(disclosures, list):
+                raise InvalidArgumentError("Supply a JSON array of disclosures.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_adjustments(
+                symbol, limit=limit, disclosures=disclosures, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "adjustments",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("adjustments", exc)
+
+
+@app.command()
 def shares(
     symbol: str = typer.Argument(..., help="Ticker with annual EDGAR statements."),
     limit: int = typer.Option(3, min=1, max=20, help="Latest regular fiscal years."),

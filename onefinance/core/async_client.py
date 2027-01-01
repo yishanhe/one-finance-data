@@ -49,6 +49,7 @@ from onefinance.core.models import (
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.comps import PeerComparison
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
@@ -252,6 +253,22 @@ class AsyncOneFinanceClient:
 
     async def get_identity(self, symbols: list[str], *, no_cache: bool = False) -> IdentityCheck:
         return await asyncio.to_thread(self._client.get_identity, symbols, no_cache=no_cache)
+
+    async def get_adjustments(
+        self,
+        symbol: str,
+        *,
+        limit: int = 3,
+        disclosures: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> AdjustmentBridge:
+        return await asyncio.to_thread(
+            self._client.get_adjustments,
+            symbol,
+            limit=limit,
+            disclosures=disclosures,
+            no_cache=no_cache,
+        )
 
     async def get_share_bridge(
         self, symbol: str, *, limit: int = 3, no_cache: bool = False

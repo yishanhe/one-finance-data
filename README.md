@@ -1357,6 +1357,32 @@ Income rows include `net_income_attributable` (parent), `net_income_common`
 and the matching weighted share count. Alpha Vantage income statements have
 neither common income nor weighted-share fields.
 
+**Reported and adjusted results.** `ofclient adjustments MSFT --limit 1`
+and `get_adjustments("MSFT", limit=1)` separate annual Yahoo base values
+from vendor-normalized income and EBITDA. EBIT and EBITDA definitions
+vary. Neither is a standardized GAAP subtotal. Context includes exceptional
+items, tax effects, intangible amortization and same-period stock compensation
+with field citations. These lines may overlap and are never added automatically.
+
+To reconcile issuer figures, pass `--disclosures file.json` or a list as
+`disclosures` in Python, Async or MCP. Each record must match the ticker,
+exact fiscal end and confirmed currency. Use `eps_diluted` per diluted
+share or `ebit` and `ebitda` in whole currency units. This fictional example
+shows signed amounts and source references.
+
+```json
+[{"symbol":"ABC","fiscal_date":"2025-12-31","currency":"USD","metric":"eps_diluted",
+  "reported":2.0,"adjusted":2.12,"citation":"FY25 release, p. 5",
+  "items":[{"category":"amortization","label":"Acquired technology","amount":0.15,"citation":"p. 5 row 2"},
+           {"category":"tax","label":"Tax impact","amount":-0.03,"citation":"p. 5 row 3"}]}]
+```
+
+Categories are `exceptional`, `amortization`, `sbc`, `tax` and `other`.
+Inspect `issuer`, `exclusions` and the residual (adjusted minus base and
+signed items). `reconciled` checks arithmetic and the vendor base to half
+a cent with a small floating point tolerance. Verify the supplied citations
+separately. Missing disclosures stay missing.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

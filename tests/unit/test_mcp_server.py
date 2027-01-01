@@ -685,3 +685,26 @@ async def test_shares_cli_and_mcp(tmp_path: Path) -> None:
         )
         assert isinstance(response, CallToolResult) and response.structured_content
         assert response.structured_content["data"] == cli["data"]
+
+
+@pytest.mark.asyncio
+async def test_adjustments_cli_mcp(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_adjustments import disclosure
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_comps import row_fixture
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        assert isinstance(client.get_financials, Mock)
+        client.get_financials.side_effect = [row_fixture().income, []] * 2
+        path = tmp_path / "adjustments.json"
+        path.write_text(json.dumps([disclosure()]))
+        result = invoke(client, ["adjustments", "ABC", "--disclosures", str(path)])
+        response = await build_server(client).call_tool(
+            "get_adjustments", {"symbol": "ABC", "disclosures": [disclosure()]}
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]
+        assert result["data"]["periods"][0]["issuer"]["ebitda"]["status"] == "reconciled"

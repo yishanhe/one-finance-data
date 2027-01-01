@@ -64,6 +64,7 @@ _FRESHNESS: dict[str, str] = {
     "options-analytics": "B",
     "gex": "B",
     "identity": "A",
+    "adjustments": "A",
     "shares": "A",
     "statement-check": "A",
     "comps": "B",
@@ -203,6 +204,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
     "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
+    "adjustments": ["ofclient adjustments MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
         "ofclient shares NVDA --fields periods.0.dilution_pct",
@@ -797,6 +799,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.audit.models import AuditEntry, AuditStats
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
+    from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
@@ -848,6 +851,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "market-status": m.MarketStatus,
         "industry": m.SectorInfo,
         "identity": IdentityCheck,
+        "adjustments": AdjustmentBridge,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
         "comps-replay": PeerComparison,
@@ -880,6 +884,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "identity":
             base["row_fields"] = describe(Listing)["fields"]
+        if name == "adjustments":
+            base["period_fields"] = describe(AdjustmentPeriod)["fields"]
         if name == "shares":
             base["period_fields"] = describe(SharePeriod)["fields"]
         if name == "statement-check":

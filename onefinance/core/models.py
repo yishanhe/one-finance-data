@@ -190,6 +190,11 @@ class IncomeStatement(_FinancialStatement):
     preferred_dividends: float | None = None
     ebit: float | None = None
     ebitda: float | None = None
+    normalized_ebitda: float | None = None
+    normalized_income: float | None = None
+    unusual_items: float | None = None
+    unusual_tax_effect: float | None = None
+    intangible_amortization: float | None = None
     research_and_development: float | None = None
     sga_expenses: float | None = None
     # Parent-attributable earnings and period-weighted share counts.

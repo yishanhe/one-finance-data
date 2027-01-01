@@ -422,6 +422,7 @@ ofclient identity GOOG GOOGL                 # share classes and common issuer
 ofclient identity BABA TSM                  # ordinary shares per ADS
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
+ofclient insiders AAPL --activity --codes P,S --filings 10  # recent EDGAR transactions and clusters
 ofclient ratios AAPL --period annual --fresh
 ofclient earnings AAPL
 ofclient estimates AAPL                     # forward-looking analyst estimates
@@ -2396,6 +2397,7 @@ Agents and scripts can depend on the CLI and MCP output contract:
 | `get_ratios` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
 | `get_earnings` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
 | `get_insider_trades` | ✓§ | ✓ | — | ✓ | — | — | — | — | — | — |
+| [`get_insider_activity`](docs/cli-usage.md#form-4-activity) | — | — | — | — | — | — | ✓ | — | — | — |
 | `get_dcf` | ✓ | — | — | — | — | — | — | — | — | — |
 | `get_news` | — | ✓ | — | ✓ | ✓ | ✓ | — | — | ✓ | — |
 | `get_corporate_actions` | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — |

@@ -1318,6 +1318,44 @@ contexts, table coordinates and dimensions before comparing figures.
   primary text for applicable dates, thresholds and exclusions before
   assessing compliance.
 
+## Form 4 activity
+
+```bash
+ofclient insiders AAPL --activity --since 2026-10-01 --until 2026-12-30 --as-of 2026-12-31 --filings 20
+ofclient insiders AAPL --activity --codes P,S --offset 0 --limit 10
+```
+
+Use `get_insider_activity` from Python, Async or MCP. The default CLI and
+`get_insider_trades` retain their provider-based list. Activity uses recent
+EDGAR submissions for the issuer CIK, which can include other share classes.
+Check the reported security and symbol. Each row links to a raw XML table
+by accession, `derivative` and zero-based `row`.
+
+- `--as-of` requires a known acceptance time and limits the filing date,
+  acceptance and transaction through the end of the New York date, including
+  after-hours filings. `--filings` examines the latest 1–50 eligible filings
+  (default 10). `--since` and `--until` bound trade dates inclusively.
+  A late filing can disclose an earlier trade. Inspect `more_filings` and
+  `scanned` even for an empty result. History is always partial.
+- Code and date filters precede aggregation and paging. Follow `next_offset`
+  with unchanged filters (default 30 rows, maximum 200). The feed can change
+  between requests. Counts and net cover the full filtered sample.
+- Per [SEC Form 4 instruction 8](https://www.sec.gov/files/form4.pdf),
+  P and S include private trades. `venue_mentions` records phrases in linked
+  footnotes. The 10b5-1 checkbox applies to the filing and may cover only
+  some rows. Check the footnotes before inferring intent.
+- `net_usd` adds purchases and subtracts sales of non-derivative common or
+  ordinary shares, using reported prices and shares. It excludes swaps,
+  inconsistent directions, grants, exercises, F payments (tax or exercise)
+  and S rows with explicit tax-cover wording in linked footnotes. Unmarked
+  tax sales may remain. See `category`, `exclusion` and `signed_usd`.
+  Missing eligible quantities or prices, failures, 4/A amendments or no
+  eligible trades leave the net unknown.
+- `distinct_owners` counts all matching owner CIKs. Buyers and sellers
+  include unpriced qualifying trades. A joint row contributes its value
+  once. A cluster requires at least two distinct single-owner filers on
+  the same trade date and side. Joint rows cannot establish a cluster.
+
 ## Publication windows
 
 `ofclient news AAPL --since 2026-12-23 --until 2026-12-30` filters the

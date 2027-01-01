@@ -2075,6 +2075,23 @@ def infos(
 def insiders(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     since: str | None = typer.Option(None, "--since", help="Filter from date YYYY-MM-DD"),
+    activity: bool = typer.Option(
+        False, "--activity", help="Review cited SEC XML transactions and clusters."
+    ),
+    until: str | None = typer.Option(
+        None, "--until", help="Activity through this transaction date inclusive."
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Only filings accepted by end of date, New York time."
+    ),
+    codes: str | None = typer.Option(None, "--codes", help="Activity codes such as P,S or A,F,M."),
+    filings: int | None = typer.Option(
+        None, "--filings", help="Inspect 1 to 50 recent filings (default 10)."
+    ),
+    offset: int | None = typer.Option(None, "--offset", help="Activity row offset (default 0)."),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Activity page size, 1 to 200 (default 30)."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2084,31 +2101,70 @@ def insiders(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Fetch insider trades (SEC Form 4 filings). Type A endpoint — cached 1 day.
+    Fetch insider trades or inspect SEC Form 4 XML with --activity.
 
-    WHEN TO USE
-      Monitoring executive buy/sell activity.
-
-    WHEN NOT TO USE
-      Not useful for short-term price analysis.
+    Activity filters apply before paging. P/S can include private trades.
+    Check more_filings, amendments and failures before interpreting the net.
 
     EXAMPLES
       ofclient insiders AAPL
       ofclient insiders AAPL --since 2024-01-01
+      ofclient insiders AAPL --activity --codes P,S --filings 10
     """
-    since_d = date.fromisoformat(since) if since else None
-
-    effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
-    if effective_dry_run:
-        from onefinance.cache.keys import make_key
-
-        client = _make_client(config)
-        key = make_key("insider_trades", symbol=normalize_symbol(symbol), since=since_d)
-        _dry_run_response("insiders", key, client, no_cache=no_cache)
-        return
+    from onefinance.core.insider_activity import filters
 
     try:
+        count = 10 if filings is None else filings
+        skip = 0 if offset is None else offset
+        size = 30 if limit is None else limit
+        if not activity and any(
+            v is not None for v in (until, as_of, codes, filings, offset, limit)
+        ):
+            raise InvalidArgumentError("Use --activity for Form 4 filters and pagination.")
+        if activity and provider not in (None, "edgar"):
+            raise InvalidArgumentError("Form 4 activity requires EDGAR.")
+        since_d, _, _, _ = filters(since, until, as_of, codes, count, skip, size)
         client = _make_client(config)
+        if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
+            from onefinance.cache.keys import make_key
+
+            if activity:
+                print_json(
+                    make_dry_run_envelope(
+                        "insiders",
+                        {
+                            "symbol": normalize_symbol(symbol),
+                            "provider": "edgar",
+                            "activity": True,
+                            "max_documents": count,
+                            "requests": ["sec_filings", "sec_filing_text"],
+                        },
+                    )
+                )
+                return
+            key = make_key("insider_trades", symbol=normalize_symbol(symbol), since=since_d)
+            _dry_run_response("insiders", key, client, no_cache=no_cache)
+            return
+        if activity:
+            with capture_cache_activity() as cache:
+                page = client.get_insider_activity(
+                    symbol,
+                    since=since_d,
+                    until=until,
+                    as_of=as_of,
+                    codes=codes,
+                    filings=count,
+                    offset=skip,
+                    limit=size,
+                    no_cache=no_cache,
+                )
+            _emit(
+                make_envelope(
+                    "insiders", page.model_dump(mode="json"), {**cache.metadata, **page.metadata()}
+                ),
+                fmt,
+            )
+            return
         results = client.get_insider_trades(
             symbol,
             since=since_d,

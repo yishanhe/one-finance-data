@@ -1433,6 +1433,40 @@ def build_server(
         return _call("ratings", lambda: c().get_rating_changes(symbol))
 
     @tool
+    def get_insider_activity(
+        symbol: str,
+        since: date | None = None,
+        until: date | None = None,
+        as_of: date | None = None,
+        codes: str | None = None,
+        filings: int = 10,
+        offset: int = 0,
+        limit: int = 30,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Inspect 1 to 50 recent SEC Form 4 filings with transaction codes and owners.
+
+        Filter transaction dates inclusively. as_of limits filing acceptance through
+        the New York date. P,S may include private trades. Inspect amendments, failures
+        and more_filings. Aggregates cover all matches in the scanned filings.
+        """
+        return _call(
+            "insiders",
+            lambda: c().get_insider_activity(
+                symbol,
+                since=since,
+                until=until,
+                as_of=as_of,
+                codes=codes,
+                filings=filings,
+                offset=offset,
+                limit=limit,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_insider_trades(symbol: str, since: date | None = None) -> dict[str, Any]:
         """SEC Form 4 insider transactions."""
         return _call("insiders", lambda: c().get_insider_trades(symbol, since))

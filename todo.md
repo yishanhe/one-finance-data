@@ -282,7 +282,7 @@ existing ofclient commands and sharing inputs across analyses.
   exposure. Separate the carrying value of convertible notes from principal
   and cash interest. Show the effect of conversion at an IPO separately
   from the pre-offering balance and subsequent reported debt.
-- [ ] R055 **Insider activity** (Adapter)
+- [x] R055 **Insider activity** (Adapter)
   Classify Form 4 open-market trades versus grants, exercises and tax sales.
   Aggregate net dollars, distinct insiders and clusters over selectable windows.
   Preserve transaction codes, owner, derivative terms, shares after trade,
@@ -410,6 +410,11 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R139 **Form 4 revisions and ownership overlap** (History)
+  Link 4/A changes to original transactions before computing corrected
+  totals. Detect duplicate reports across affiliated owners and separate
+  plan-covered trades using row evidence. Use R132 to page older filings
+  with a stable cutoff and disclose unsearched ranges.
 - [ ] R138 **Debt exposure after hedging and foreign issuance** (Adapter)
   Extend R053 to non-USD face amounts, explicit FX conversions, swap direction,
   reset schedules, floors and caps. Reconcile contractual borrowing exposure

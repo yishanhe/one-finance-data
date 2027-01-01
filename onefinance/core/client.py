@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from onefinance.core.filing_tables import FilingTables
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
+    from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
@@ -1273,6 +1274,26 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             fetch_fn=fetch_statements,
+        )
+
+    def get_insider_activity(
+        self,
+        symbol: str,
+        *,
+        since: date | str | None = None,
+        until: date | str | None = None,
+        as_of: date | str | None = None,
+        codes: str | None = None,
+        filings: int = 10,
+        offset: int = 0,
+        limit: int = 30,
+        no_cache: bool = False,
+    ) -> InsiderActivity:
+        """Review EDGAR Form 4 XML. Filter transaction dates separately from filing availability."""
+        from onefinance.core.insider_activity import build_activity
+
+        return build_activity(
+            self, symbol, since, until, as_of, codes, filings, offset, limit, no_cache
         )
 
     def get_insider_trades(

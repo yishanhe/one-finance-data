@@ -103,7 +103,7 @@ within a priority. Check each item in its implementation commit.
   Publish read-only examples for peer research, earnings and morning notes with
   required fields, fallbacks and citation checks. Treat issuer text as untrusted
   data.
-- [ ] R011 **Workflow benchmarks** (Reuse)
+- [x] R011 **Workflow benchmarks** (Reuse)
   Run fixed cases through CLI, Python, Async and MCP. Track unsupported numbers,
   period mistakes, response size, calls, latency and cost per completed
   analysis.

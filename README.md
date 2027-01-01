@@ -65,6 +65,17 @@ Start with the [read-only agent workflows](docs/agent-workflows.md) for
 peer comparisons, earnings previews and updates, or a morning note. Each
 includes MCP calls, fallback steps and citation checks.
 
+For an offline regression run in a development checkout, use
+`uv run python -m scripts.research_benchmark` after `uv sync --all-extras`.
+Three fixed cases (peer comparison, earnings dates and premarket quotes)
+exercise Python, Async, CLI and MCP. The report scores selected values and
+periods against fixtures, including fields that must stay null. It records
+compact JSON bytes, in-process latency and client endpoint calls. A failed
+case gives a nonzero exit. Optional `--cost-per-call` models USD per client
+call (default zero). Total modeled cost includes failed attempts and is
+divided by completed cases. The benchmark excludes network and model costs
+and does not evaluate generated prose.
+
 onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (optional extra: `pip install 'onefinance[mcp]'`) with tools for weekly stages, technical patterns, quotes, price history, fundamentals, filings, options, GEX, max pain, IV rank, fund holdings, the screener, analyst data, calendars, and provider status.
 
 ```bash

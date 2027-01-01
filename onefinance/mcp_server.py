@@ -31,6 +31,7 @@ from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.quality import ratio_metadata, statement_quality
 from onefinance.core.series import PriceSeries
 from onefinance.options.core import chain_quote_summary
+from onefinance.options.strategy import StrategyLeg
 
 _INSTRUCTIONS = """\
 Financial market data (US equities, ETFs, options, filings, macro) from several
@@ -1816,6 +1817,35 @@ def build_server(
             ),
             quality=chain_quote_summary,
             serialize=lambda chain: chain.wire(),
+        )
+
+    @tool
+    def get_option_strategy(
+        symbol: str,
+        legs: list[StrategyLeg],
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Price 2 to 24 signed option legs on one underlying. No orders are placed.
+
+        Each leg needs expiration (YYYY-MM-DD), kind (call or put), strike and
+        integer quantity (positive long, negative short). Net bid and ask are
+        position totals. Check issues, quote_skew_seconds and payoff_by_expiry.
+        Set model_greeks with continuous annual risk_free_rate and dividend_yield
+        fractions to fill missing Greeks using the European approximation."""
+        return _call(
+            "option_strategy",
+            lambda: c().get_option_strategy(
+                symbol,
+                legs=[leg.model_dump() for leg in legs],
+                model_greeks=model_greeks,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+                no_cache=no_cache,
+            ),
+            quality=lambda result: result.metadata(),
         )
 
     @tool

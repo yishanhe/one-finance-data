@@ -498,6 +498,32 @@ Provider values, including zero, take precedence. Each contract lists
 `metadata.excluded_contracts` for stale inputs, missing IV or an unverified
 100-share multiplier. A complete calculation does not guarantee a live market.
 
+## Multi-leg option quotes
+
+```bash
+ofclient options AAPL --leg 2027-01-15:call:335:1 --leg 2027-01-15:call:340:-1
+```
+
+Python, Async and full MCP expose `get_option_strategy("AAPL", legs=[...])`.
+Supply 2–24 distinct legs with `expiration` (YYYY-MM-DD), `kind` (call or put),
+`strike` and signed integer `quantity` (positive long, negative short).
+Use the same optional modeling inputs as above. One spot quote serves all expiries.
+
+- Prices and Greeks include quantities and the 100-share multiplier.
+  `net_ask` buys long legs at ask and sells shorts at bid. A positive value
+  is a debit. `net_bid` uses the opposite sides. `mid` needs both bounds.
+  Separate quotes do not guarantee simultaneous execution or available size.
+- Inspect each leg's `issues` and the underlying contract. Missing or ambiguous
+  contracts and unverified multipliers block basket totals. A missing Greek
+  blocks only its own total. Yahoo has no bid/ask timestamp, so
+  `quote_skew_seconds` stays null and quality is partial even with prices.
+- `payoff_by_expiry` shows signed intrinsic value and P&L after the midpoint
+  premium at zero and every strike. Interpolate linearly between points, then
+  use `slope_above_last_strike`. Each date covers only legs expiring that day.
+  Groups with missing contracts or uncertain deliverables are omitted.
+  These [expiry payoffs](https://www.optionseducation.org/strategies/all-strategies/bull-call-spread-debit-call-spread)
+  exclude fees, financing, early exercise and assignment.
+
 ## Volatility
 
 ```bash

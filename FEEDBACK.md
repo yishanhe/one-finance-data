@@ -16,11 +16,9 @@ attempts and user requests separately.
 
 ### P1 · Derivatives and overnight data
 
-- [ ] **Multi-leg pricing and contract data.** Contracts now carry
+- [ ] **Option contract data.** Contracts now carry
   `quote_quality`, a valid-market `mid`, `last_trade_time` and `multiplier`.
   Massive's published Greeks and `quote_time` are mapped. Still open:
-  - a multi-leg request with signed size, net bid/ask, midpoint, net Greeks,
-    missing legs and timestamp skew
   - adjusted deliverables (Yahoo reports only `REGULAR`)
   - per-contract quote age on Yahoo, which publishes no bid/ask time
 - [ ] **Futures roll convention and settlement basis.** `NQ=F` and `ES=F` now

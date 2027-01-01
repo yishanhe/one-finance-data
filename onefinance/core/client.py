@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.indicators.series_history import IndicatorHistory
     from onefinance.options.core import GEXSnapshot, MaxPainResult
+    from onefinance.options.strategy import OptionStrategy
 
 from onefinance.audit._capture import CacheActivity, capture_cache_activity, merge_activity
 from onefinance.audit._recorder import AuditContext, AuditRecorder
@@ -2765,6 +2766,30 @@ class OneFinanceClient:
         except FinanceError as exc:
             return model_chain(chain, None, get_clock().now(), rates, exc.effective_code)
         return model_chain(chain, quote, get_clock().now(), rates)
+
+    def get_option_strategy(
+        self,
+        symbol: str,
+        *,
+        legs: list[dict[str, Any]],
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> OptionStrategy:
+        """Price 2 to 24 signed option legs on one underlying. No orders are placed.
+
+        Each leg needs expiration (YYYY-MM-DD), kind (call or put), strike and
+        integer quantity (positive long, negative short). Net bid and ask are
+        position totals. Check issues, quote_skew_seconds and payoff_by_expiry.
+        Set model_greeks with continuous annual risk_free_rate and dividend_yield
+        fractions to fill missing Greeks using the European approximation."""
+        from onefinance.options.strategy import build_strategy
+
+        return build_strategy(
+            self, symbol, legs, model_greeks, risk_free_rate, dividend_yield, no_cache, provider
+        )
 
     def get_options_analytics(
         self,

@@ -218,6 +218,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "earnings": ["ofclient earnings AAPL"],
     "options": [
         "ofclient options AAPL",
+        "ofclient options AAPL --leg 2027-01-15:call:335:1 --leg 2027-01-15:call:340:-1",
         "ofclient options AAPL --expiration 2027-01-15",
         "ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005",
     ],
@@ -373,7 +374,13 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
     ("options", "--greeks"): {
-        "requires": ["--expiration", "--risk-free-rate", "--dividend-yield"],
+        "requires": ["--risk-free-rate", "--dividend-yield"],
+        "requires_one_of": ["--expiration", "--leg"],
+    },
+    ("options", "--leg"): {
+        "excludes": ["--expiration"],
+        "repeatable": True,
+        "syntax": "YYYY-MM-DD:call|put:STRIKE:QUANTITY",
     },
     ("volatility", "--implied"): {"excludes": ["--as-of"]},
     ("scan", "--earnings-versions"): {"requires": ["--exclude-earnings-days"]},
@@ -1431,10 +1438,18 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         return base
     if name == "options":
+        from onefinance.options.strategy import OptionStrategy, StrategyLeg
+
         return {
             "data_shape": "list",
             "item_type": "date",
             "fields": [],
+            "with_legs": {
+                "data_shape": "dict",
+                **describe(OptionStrategy),
+                "leg_fields": describe(StrategyLeg)["fields"],
+                "python_method": "get_option_strategy",
+            },
             "with_expiration": {"data_shape": "dict", **describe(m.OptionChain)},
             "contract_fields": describe(m.OptionContract)["fields"],
             "greek_model_fields": describe(m.GreekModel)["fields"],

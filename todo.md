@@ -394,7 +394,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R078 **Modeled Greeks** (Reuse)
   Extend current gamma logic to delta, theta, vega and rho. Keep supplied Greeks
   and show model, exercise style, dividend, rate, time and units.
-- [ ] R079 **Multi-leg pricing** (Reuse)
+- [x] R079 **Multi-leg pricing** (Reuse)
   Accept signed legs and quantities. Return executable-side bounds, midpoint,
   net Greeks, expiry payoff, missing contracts, quote skew and multiplier
   uncertainty.

@@ -36,6 +36,7 @@ These are computed locally from free data, so they work with no API key:
 | `options-walls` (CLI) | Primary and secondary call and put walls by strike, with open interest and expiration coverage. |
 | `gex` / `get_gex` | Dealer gamma exposure by strike, total GEX, and the **gamma flip** level. When the provider has no greeks (Yahoo), gamma is estimated with Black-Scholes from each contract's IV, and `gamma_source` says so. |
 | `maxpain` / `get_max_pain` | Max-pain strike for an expiration, with the pain curve. |
+| `options --leg` / `get_option_strategy` | Signed multi-leg totals, net Greeks, quote timing and expiry payoff. |
 | `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions. Add `--implied` for matched ATM IV spreads. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
@@ -2832,6 +2833,32 @@ Provider values, including zero, take precedence. Each contract lists
 `modeled_greeks` and a `greek_exclusion` if gaps remain. Check these and
 `metadata.excluded_contracts` for stale inputs, missing IV or an unverified
 100-share multiplier. A complete calculation does not guarantee a live market.
+
+## Multi-leg option quotes
+
+```bash
+ofclient options AAPL --leg 2027-01-15:call:335:1 --leg 2027-01-15:call:340:-1
+```
+
+Python, Async and full MCP expose `get_option_strategy("AAPL", legs=[...])`.
+Supply 2–24 distinct legs with `expiration` (YYYY-MM-DD), `kind` (call or put),
+`strike` and signed integer `quantity` (positive long, negative short).
+Use the same optional modeling inputs as above. One spot quote serves all expiries.
+
+- Prices and Greeks include quantities and the 100-share multiplier.
+  `net_ask` buys long legs at ask and sells shorts at bid. A positive value
+  is a debit. `net_bid` uses the opposite sides. `mid` needs both bounds.
+  Separate quotes do not guarantee simultaneous execution or available size.
+- Inspect each leg's `issues` and the underlying contract. Missing or ambiguous
+  contracts and unverified multipliers block basket totals. A missing Greek
+  blocks only its own total. Yahoo has no bid/ask timestamp, so
+  `quote_skew_seconds` stays null and quality is partial even with prices.
+- `payoff_by_expiry` shows signed intrinsic value and P&L after the midpoint
+  premium at zero and every strike. Interpolate linearly between points, then
+  use `slope_above_last_strike`. Each date covers only legs expiring that day.
+  Groups with missing contracts or uncertain deliverables are omitted.
+  These [expiry payoffs](https://www.optionseducation.org/strategies/all-strategies/bull-call-spread-debit-call-spread)
+  exclude fees, financing, early exercise and assignment.
 
 ## Volatility
 

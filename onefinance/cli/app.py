@@ -161,7 +161,8 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use volatility NVDA for realized volatility. Add --implied for ATM IV spreads.
-      Use options with --expiration and --greeks to estimate missing option sensitivities.
+      Use options with --expiration for a chain or repeat --leg for a strategy.
+      Add --greeks to estimate missing option sensitivities.
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
@@ -2758,6 +2759,19 @@ def holders(
         _error_exit("holders", exc)
 
 
+def _option_leg(value: str) -> dict[str, Any]:
+    try:
+        expiry, kind, strike, quantity = value.split(":")
+        return dict(
+            expiration=date.fromisoformat(expiry),
+            kind=kind,
+            strike=float(strike),
+            quantity=int(quantity),
+        )
+    except ValueError as exc:
+        raise InvalidArgumentError("Use --leg YYYY-MM-DD:call|put:STRIKE:QUANTITY.") from exc
+
+
 @app.command()
 def options(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
@@ -2765,7 +2779,12 @@ def options(
         None,
         "--expiration",
         "-e",
-        help="YYYY-MM-DD. If omitted, returns available expiration dates.",
+        help="YYYY-MM-DD for one chain. Omit with --leg.",
+    ),
+    leg: list[str] | None = typer.Option(
+        None,
+        "--leg",
+        help="Repeat YYYY-MM-DD:call|put:STRIKE:QUANTITY. Positive long, negative short.",
     ),
     greeks: bool = typer.Option(
         False, "--greeks", help="Estimate missing Greeks on standard contracts."
@@ -2785,68 +2804,84 @@ def options(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Two distinct outputs from one command, gated by --expiration:
-      no --expiration  -> a plain list of available expiration DATE STRINGS
-                           (e.g. ["2026-06-19", ...]), NOT an option chain.
-      --expiration DATE -> the actual option chain (calls/puts, strikes,
-                           provider Greeks) for that date. Use --greeks to fill gaps.
-
-      First-time callers often expect a chain from the bare form and get
-      confused by a list of dates instead — this is that behavior, working
-      as designed. Always pass --expiration once you know which date you want.
+    List expiration dates. Pass --expiration for one chain or repeat --leg
+    for a signed basket. Use --greeks to fill missing sensitivities.
 
     EXAMPLES
       ofclient options AAPL                        # list expiration dates
       ofclient options AAPL --expiration 2026-06-19 # the actual chain
       ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005
+      ofclient options AAPL --leg 2027-01-15:call:335:1 --leg 2027-01-15:call:340:-1
     """
+    if leg and expiration:
+        raise InvalidArgumentError("Each --leg has an expiry. Omit --expiration.")
+    legs = [_option_leg(value) for value in leg or []]
     if greeks or risk_free_rate is not None or dividend_yield is not None:
         from onefinance.options.greeks import model_inputs
 
         model_inputs(greeks, risk_free_rate, dividend_yield)
-        if not expiration:
-            raise InvalidArgumentError("--greeks requires --expiration.")
+        if not expiration and not legs:
+            raise InvalidArgumentError("--greeks requires --expiration or --leg.")
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
+        from onefinance.options.strategy import validate_legs
 
         client = _make_client(config)
-        if not expiration:
-            key = make_key("options_expirations", symbol=normalize_symbol(symbol))
-            _dry_run_response("options", key, client, no_cache=no_cache)
-        else:
+        sym = normalize_symbol(symbol)
+        if legs:
+            expiries = sorted({row.expiration for row in validate_legs(legs)})
+        elif expiration:
             try:
-                exp_d = date.fromisoformat(expiration)
-            except ValueError:
-                _error_exit(
-                    "options",
-                    InvalidArgumentError(f"Invalid expiration date: {expiration}. Use YYYY-MM-DD."),
-                )
-            sym = normalize_symbol(symbol)
-            key = make_key("option_chain", symbol=sym, expiration=exp_d)
-            if greeks:
-                spot_key = make_key("quote", symbol=sym)
-                chain_hit = not no_cache and client.cache.get(key) is not None
-                spot_hit = not no_cache and (
-                    client.cache.get(spot_key) is not None
-                    or client._compatible_quote(sym, True) is not None
-                )
-                print_json(
-                    make_dry_run_envelope(
-                        "options",
-                        {
-                            "would_fetch": not (chain_hit and spot_hit),
-                            "cache_hit_predicted": chain_hit and spot_hit,
-                            "cache_hits": {key: chain_hit, spot_key: spot_hit},
-                        },
-                    )
-                )
-            else:
-                _dry_run_response("options", key, client, no_cache=no_cache)
+                expiries = [date.fromisoformat(expiration)]
+            except ValueError as exc:
+                raise InvalidArgumentError("Use --expiration YYYY-MM-DD.") from exc
+        else:
+            key = make_key("options_expirations", symbol=sym)
+            _dry_run_response("options", key, client, no_cache=no_cache)
+            return
+        keys = [make_key("option_chain", symbol=sym, expiration=d) for d in expiries]
+        if not legs and not greeks:
+            _dry_run_response("options", keys[0], client, no_cache=no_cache)
+            return
+        hits = {key: not no_cache and client.cache.get(key) is not None for key in keys}
+        if greeks:
+            spot_key = make_key("quote", symbol=sym)
+            hits[spot_key] = not no_cache and (
+                client.cache.get(spot_key) is not None
+                or client._compatible_quote(sym, True) is not None
+            )
+        hit = all(hits.values())
+        print_json(
+            make_dry_run_envelope(
+                "options",
+                {
+                    "would_fetch": not hit,
+                    "cache_hit_predicted": hit,
+                    "cache_hits": hits,
+                },
+            )
+        )
         return
 
     try:
         client = _make_client(config)
-        if not expiration:
+        if legs:
+            strategy = client.get_option_strategy(
+                symbol,
+                legs=legs,
+                no_cache=no_cache,
+                provider=provider,
+                model_greeks=greeks,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+            )
+            _emit(
+                make_envelope(
+                    "option_strategy", strategy.model_dump(mode="json"), strategy.metadata()
+                ),
+                fmt,
+            )
+        elif not expiration:
             dates = client.get_options_expirations(symbol, no_cache=no_cache, provider=provider)
             data = [d.isoformat() for d in dates]
             _emit(

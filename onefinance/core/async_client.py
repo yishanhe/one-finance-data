@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.indicators.series_history import IndicatorHistory
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
+    from onefinance.options.strategy import OptionStrategy
 
 R = TypeVar("R")
 
@@ -1206,6 +1207,35 @@ class AsyncOneFinanceClient:
             model_greeks=model_greeks,
             risk_free_rate=risk_free_rate,
             dividend_yield=dividend_yield,
+        )
+
+    async def get_option_strategy(
+        self,
+        symbol: str,
+        *,
+        legs: list[dict[str, Any]],
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> OptionStrategy:
+        """Price 2 to 24 signed option legs on one underlying. No orders are placed.
+
+        Each leg needs expiration (YYYY-MM-DD), kind (call or put), strike and
+        integer quantity (positive long, negative short). Net bid and ask are
+        position totals. Check issues, quote_skew_seconds and payoff_by_expiry.
+        Set model_greeks with continuous annual risk_free_rate and dividend_yield
+        fractions to fill missing Greeks using the European approximation."""
+        return await asyncio.to_thread(
+            self._client.get_option_strategy,
+            symbol,
+            legs=legs,
+            model_greeks=model_greeks,
+            risk_free_rate=risk_free_rate,
+            dividend_yield=dividend_yield,
+            no_cache=no_cache,
+            provider=provider,
         )
 
     async def get_options_analytics(

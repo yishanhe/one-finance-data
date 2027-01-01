@@ -160,7 +160,7 @@ within a priority. Check each item in its implementation commit.
   Add high, low, mean, median, contributor count and dispersion by metric.
   Extend EPS and revenue to EBITDA, DPS, margins and segment estimates where
   available.
-- [ ] R037 **Next twelve months** (Adapter)
+- [x] R037 **Next twelve months** (Adapter)
   Aggregate the next four distinct unreported quarters per metric. Show coverage
   and missing periods. Keep FY1 and FY2 separate and make incomplete NTM null.
 - [ ] R038 **Estimate revisions** (History)

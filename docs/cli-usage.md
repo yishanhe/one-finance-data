@@ -861,6 +861,21 @@ mean, reported median, range (`dispersion` = high − low) and consistency
 issue. Unreported fields stay null. FMP can also supply EBITDA, EBIT and
 net income. No DPS, segment or margin forecasts are inferred from totals.
 
+**Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
+returns four forecast slots, coverage and missing slots by metric, plus
+separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated
+rows, supply the last announced fiscal quarter end with `--last-reported`
+or use live Yahoo EPS actuals with announcement dates. Dated slots allow
+16 days around regular quarter boundaries to accommodate 52/53-week years.
+A stale anchor, conflicting rows or inconsistent units suppress affected
+totals. Missing quarters stay empty even if a fifth quarter is available.
+
+`ofclient ntm ABC --input estimates.json --last-reported 2025-12-31`
+accepts an estimates envelope or a row array from one source and snapshot.
+Python and MCP accept the row array as `estimates`. Use consistent share
+units across forecasts. Unknown currency or EPS methodology remains null.
+Yahoo often supplies only two quarters, yielding partial coverage.
+
 ## Combined technical and fundamental screens
 
 ```bash

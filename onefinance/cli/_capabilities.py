@@ -70,6 +70,7 @@ _FRESHNESS: dict[str, str] = {
     "dcf-model": "A",
     "scenarios": "A",
     "bands": "A",
+    "ntm": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -219,6 +220,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": ["ofclient bands MSFT --months 12"],
+    "ntm": ["ofclient ntm MSFT"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -821,6 +823,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.identity import IdentityCheck, Listing
+    from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.shares import ShareBridge, SharePeriod
@@ -879,6 +882,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "dcf-model": DiscountedCashFlow,
         "scenarios": Scenarios,
         "bands": ValuationBands,
+        "ntm": NextTwelveMonths,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -921,6 +925,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "dcf-model":
             base["projection_fields"] = describe(Projection)["fields"]
             base["sensitivity_fields"] = describe(Sensitivity)["fields"]
+        if name == "ntm":
+            base["metric_fields"] = describe(FourQuarterMetric)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

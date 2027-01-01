@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
+    from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.research import ResearchBatch
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.series import PriceReference, PriceSeries
@@ -881,6 +882,27 @@ class OneFinanceClient:
 
         return build_bands(
             self, symbol, metric=metric, months=months, vintages=vintages, no_cache=no_cache
+        )
+
+    def get_ntm(
+        self,
+        symbol: str,
+        *,
+        provider: str | None = None,
+        last_reported: str | None = None,
+        estimates: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> NextTwelveMonths:
+        """Sum four unreported quarters per metric and keep FY1 and FY2 separate."""
+        from onefinance.core.ntm import build_ntm
+
+        return build_ntm(
+            self,
+            symbol,
+            provider=provider,
+            last_reported=last_reported,
+            estimates=estimates,
+            no_cache=no_cache,
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

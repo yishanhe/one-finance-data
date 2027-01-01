@@ -1037,6 +1037,62 @@ def bands(
 
 
 @app.command()
+def ntm(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    last_reported: str | None = typer.Option(
+        None, "--last-reported", help="Last reported fiscal quarter end YYYY-MM-DD."
+    ),
+    path: str | None = typer.Option(
+        None, "--input", help="Saved estimates JSON. Provide --last-reported for dated rows."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Sum four unreported quarters per metric and keep FY1 and FY2 separate.
+
+    EXAMPLES
+      ofclient ntm MSFT
+    """
+    try:
+        from pathlib import Path
+
+        estimates = None
+        if path:
+            try:
+                raw = json.loads(Path(path).read_text(encoding="utf-8"))
+                estimates = raw.get("data") if isinstance(raw, dict) else raw
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read estimates JSON.") from exc
+            if not isinstance(estimates, list):
+                raise InvalidArgumentError("Expected estimates rows.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_ntm(
+                symbol,
+                provider=provider,
+                last_reported=last_reported,
+                estimates=estimates,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "ntm",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("ntm", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

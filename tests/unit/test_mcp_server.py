@@ -764,3 +764,23 @@ async def test_dcf_model_cli_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert len(result["data"]["projections"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_ntm_input_cli_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_ntm import snapshot
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        path = tmp_path / "input.json"
+        path.write_text(json.dumps({"data": snapshot()}))
+        result = invoke(
+            client, ["ntm", "ABC", "--last-reported", "2025-12-31", "--input", str(path)]
+        )
+        response = await build_server(client).call_tool(
+            "get_ntm", dict(symbol="ABC", last_reported="2025-12-31", estimates=snapshot())
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]
+        assert result["metadata"]["cache_status"] == "bypass"

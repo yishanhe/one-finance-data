@@ -432,6 +432,27 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_ntm(
+        symbol: str,
+        provider: str | None = None,
+        last_reported: str | None = None,
+        estimates: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Sum four unreported quarters per metric and keep FY1 and FY2 separate."""
+        return _call(
+            "ntm",
+            lambda: c().get_ntm(
+                symbol,
+                provider=provider,
+                last_reported=last_reported,
+                estimates=estimates,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

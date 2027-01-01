@@ -16,16 +16,13 @@ attempts and user requests separately.
 
 ### P1 · Derivatives and overnight data
 
-- [ ] **Modeled Greeks and multi-leg pricing.** Contracts now carry
+- [ ] **Multi-leg pricing and contract data.** Contracts now carry
   `quote_quality`, a valid-market `mid`, `last_trade_time` and `multiplier`.
   Massive's published Greeks and `quote_time` are mapped. Still open:
-  - modeled Greeks for Yahoo chains, with model, spot and time, IV, rate,
-    dividend and units
   - a multi-leg request with signed size, net bid/ask, midpoint, net Greeks,
     missing legs and timestamp skew
   - adjusted deliverables (Yahoo reports only `REGULAR`)
   - per-contract quote age on Yahoo, which publishes no bid/ask time
-  These need a design decision on the rate and dividend sources.
 - [ ] **Futures roll convention and settlement basis.** `NQ=F` and `ES=F` now
   validate and quote. Quotes report `contract_expiry` and `underlying_contract`
   raw from Yahoo; on 2026-12-15 they disagreed (expiry 2026-12-18, contract

@@ -2730,13 +2730,24 @@ class OneFinanceClient:
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
     ) -> OptionChain:
-        """Fetch the option chain for *symbol* and *expiration*."""
+        """Option chain with optional European model estimates for missing Greeks.
+
+        Set model_greeks with risk_free_rate and dividend_yield as continuous
+        annual fractions. Read greek_model, modeled_greeks and greek_exclusion.
+        Existing provider Greeks are preserved."""
+        from onefinance._clock import get_clock
+        from onefinance.options.greeks import model_chain, model_inputs
+
+        rates = model_inputs(model_greeks, risk_free_rate, dividend_yield)
         sym = normalize_symbol(symbol)
         cache_key = make_key("option_chain", symbol=sym, expiration=expiration)
         effective_ttl = ttl if ttl is not None else ttl_for_option_chain()
 
-        return self._cached_fetch(
+        chain = self._cached_fetch(
             cache_key=cache_key,
             endpoint="option_chain",
             ttl=effective_ttl,
@@ -2745,6 +2756,15 @@ class OneFinanceClient:
             symbol=sym,
             fetch_fn=lambda p: p.get_option_chain(sym, expiration),
         )
+        if rates is None:
+            return chain
+        if chain.symbol != sym or chain.expiration_date != expiration:
+            raise InsufficientDataError("Underlying or expiry mismatch.")
+        try:
+            quote = self.get_quote(sym, no_cache=no_cache)
+        except FinanceError as exc:
+            return model_chain(chain, None, get_clock().now(), rates, exc.effective_code)
+        return model_chain(chain, quote, get_clock().now(), rates)
 
     def get_options_analytics(
         self,

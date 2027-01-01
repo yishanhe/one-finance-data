@@ -391,7 +391,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R076 **Implied versus realized** (Reuse)
   Match ATM IV maturity to a documented historical window. Show spread in
   volatility points, interpolation, sample size and tenor mismatch.
-- [ ] R078 **Modeled Greeks** (Reuse)
+- [x] R078 **Modeled Greeks** (Reuse)
   Extend current gamma logic to delta, theta, vega and rho. Keep supplied Greeks
   and show model, exercise style, dividend, rate, time and units.
 - [ ] R079 **Multi-leg pricing** (Reuse)

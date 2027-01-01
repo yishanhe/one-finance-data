@@ -216,7 +216,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient ratios AAPL --provider finnhub",
     ],
     "earnings": ["ofclient earnings AAPL"],
-    "options": ["ofclient options AAPL", "ofclient options AAPL --expiration 2027-01-15"],
+    "options": [
+        "ofclient options AAPL",
+        "ofclient options AAPL --expiration 2027-01-15",
+        "ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005",
+    ],
     "actions": ["ofclient actions AAPL"],
     "analyst": ["ofclient analyst AAPL"],
     "dcf": ["ofclient dcf AAPL"],
@@ -368,6 +372,9 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--max-debt-equity"): {"minimum": 0},
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
+    ("options", "--greeks"): {
+        "requires": ["--expiration", "--risk-free-rate", "--dividend-yield"],
+    },
     ("volatility", "--implied"): {"excludes": ["--as-of"]},
     ("scan", "--earnings-versions"): {"requires": ["--exclude-earnings-days"]},
     ("scan", "--membership"): {"requires": ["--replay"]},
@@ -1429,6 +1436,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             "item_type": "date",
             "fields": [],
             "with_expiration": {"data_shape": "dict", **describe(m.OptionChain)},
+            "contract_fields": describe(m.OptionContract)["fields"],
+            "greek_model_fields": describe(m.GreekModel)["fields"],
         }
     audit_fields = [f.name for f in fields(AuditEntry)]
     if name == "mcp":

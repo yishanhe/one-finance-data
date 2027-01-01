@@ -641,6 +641,32 @@ class RatingChange(FinanceModel):
 # ---------------------------------------------------------------------------
 
 
+class GreekModel(FinanceModel):
+    model: str = "Black-Scholes-Merton"
+    exercise_style: str = "European approximation"
+    assumptions: str = (
+        "Caller-supplied continuous annual rates. No early exercise or discrete dividends."
+    )
+    risk_free_rate: float
+    dividend_yield: float
+    valued_at: datetime
+    expires_at: datetime
+    years: float
+    day_count: str = "ACT/365"
+    spot: float | None
+    spot_time: datetime | None
+    spot_source: str | None
+    spot_fetched_at: datetime | None
+    error: str | None
+    units: dict[str, str] = {
+        "delta": "price per spot unit",
+        "gamma": "delta per spot unit",
+        "theta": "price per calendar day",
+        "vega": "price per volatility point",
+        "rho": "price per percentage point of rate",
+    }
+
+
 class OptionContract(FinanceModel):
     """A single options contract (call or put).
 
@@ -664,6 +690,8 @@ class OptionContract(FinanceModel):
     vega: float | None = None
     rho: float | None = None
     smv_vol: float | None = None
+    modeled_greeks: list[str] = []
+    greek_exclusion: str | None = None
     # Observation times. Yahoo has only the last trade; Massive also times the quote.
     last_trade_time: datetime | None = None
     quote_time: datetime | None = None
@@ -696,6 +724,15 @@ class OptionChain(FinanceModel):
     puts: list[OptionContract]
     source: str
     fetched_at: datetime
+    greek_model: GreekModel | None = None
+
+    def wire(self) -> dict[str, object]:
+        if self.greek_model:
+            return self.model_dump(mode="json")
+        raw = {"__all__": {"modeled_greeks", "greek_exclusion"}}
+        return self.model_dump(
+            mode="json", exclude={"greek_model": True, "calls": raw, "puts": raw}
+        )
 
 
 # ---------------------------------------------------------------------------

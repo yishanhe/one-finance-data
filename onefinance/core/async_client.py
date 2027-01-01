@@ -1187,7 +1187,15 @@ class AsyncOneFinanceClient:
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
     ) -> OptionChain:
+        """Option chain with optional European model estimates for missing Greeks.
+
+        Set model_greeks with risk_free_rate and dividend_yield as continuous
+        annual fractions. Read greek_model, modeled_greeks and greek_exclusion.
+        Existing provider Greeks are preserved."""
         return await asyncio.to_thread(
             self._client.get_option_chain,
             symbol,
@@ -1195,6 +1203,9 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+            model_greeks=model_greeks,
+            risk_free_rate=risk_free_rate,
+            dividend_yield=dividend_yield,
         )
 
     async def get_options_analytics(

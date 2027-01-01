@@ -475,6 +475,29 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
 
+## Option sensitivities
+
+```bash
+ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005
+```
+
+Python, Async and MCP expose `get_option_chain(..., model_greeks=True,
+risk_free_rate=0.04, dividend_yield=0.005)`. Both inputs are required annual
+continuous fractions. The example assumes 4% interest and a 0.5% dividend yield.
+The selected provider supplies the chain. Spot uses normal quote routing.
+`--dry-run` checks both cache entries. The raw chain stays unchanged.
+
+`greek_model` records the spot, timestamps, inputs and units. The
+[Black–Scholes–Merton model](https://www.macroption.com/black-scholes-formula/)
+uses each contract's IV and actual time to 16:00 Eastern on expiry divided by
+365 days. This European approximation omits early exercise and discrete dividends.
+Per-share delta and gamma use a unit spot change, theta uses a calendar day,
+and vega and rho use one percentage point of IV and interest respectively.
+Provider values, including zero, take precedence. Each contract lists
+`modeled_greeks` and a `greek_exclusion` if gaps remain. Check these and
+`metadata.excluded_contracts` for stale inputs, missing IV or an unverified
+100-share multiplier. A complete calculation does not guarantee a live market.
+
 ## Volatility
 
 ```bash

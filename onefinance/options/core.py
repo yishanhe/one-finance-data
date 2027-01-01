@@ -48,10 +48,25 @@ def chain_quote_summary(chain: OptionChain) -> dict[str, object]:
     counts: dict[str, int] = defaultdict(int)
     for contract in (*chain.calls, *chain.puts):
         counts[contract.quote_quality or "unknown"] += 1
-    return {
+    summary: dict[str, object] = {
         "market_session": "open" if is_market_open_now() else "closed",
         "quote_quality_counts": dict(sorted(counts.items())),
     }
+    if chain.greek_model:
+        sources = {chain.source, "caller"}
+        if chain.greek_model.spot_source:
+            sources.add(chain.greek_model.spot_source)
+        contracts = [*chain.calls, *chain.puts]
+        missing = sum(c.greek_exclusion is not None for c in contracts)
+        summary.update(
+            sources=sorted(sources),
+            modeled_contracts=sum(bool(c.modeled_greeks) for c in contracts),
+            excluded_contracts=missing,
+            data_quality="partial"
+            if missing or chain.greek_model.error or not contracts
+            else "complete",
+        )
+    return summary
 
 
 class GEXStrike(BaseModel):
@@ -308,6 +323,12 @@ def _norm_pdf(x: float) -> float:
     return math.exp(-0.5 * x * x) / _SQRT_2PI
 
 
+def _d1(spot: float, strike: float, years: float, iv: float, rate: float, dividend: float) -> float:
+    return (math.log(spot) - math.log(strike) + (rate - dividend + 0.5 * iv**2) * years) / (
+        iv * math.sqrt(years)
+    )
+
+
 def black_scholes_gamma(
     spot_price: float,
     strike: float,
@@ -328,10 +349,7 @@ def black_scholes_gamma(
     if spot_price <= 0 or strike <= 0 or time_to_expiry_years <= 0 or implied_volatility <= 0:
         return None
     sqrt_t = math.sqrt(time_to_expiry_years)
-    d1 = (
-        math.log(spot_price / strike)
-        + (risk_free_rate + 0.5 * implied_volatility**2) * time_to_expiry_years
-    ) / (implied_volatility * sqrt_t)
+    d1 = _d1(spot_price, strike, time_to_expiry_years, implied_volatility, risk_free_rate, 0)
     denom = spot_price * implied_volatility * sqrt_t
     return _norm_pdf(d1) / denom if denom > 0 else None
 

@@ -28,7 +28,6 @@ from onefinance.audit._capture import capture_cache_activity
 from onefinance.cli.format import make_envelope, records, statement_records
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InvalidArgumentError
-from onefinance.core.models import OptionChain
 from onefinance.core.quality import ratio_metadata, statement_quality
 from onefinance.core.series import PriceSeries
 from onefinance.options.core import chain_quote_summary
@@ -1792,17 +1791,32 @@ def build_server(
         return _call("options", lambda: c().get_options_expirations(symbol))
 
     @tool
-    def get_option_chain(symbol: str, expiration: date) -> dict[str, Any]:
-        """Full option chain (calls and puts) for one expiration date."""
-        chains: list[OptionChain] = []
+    def get_option_chain(
+        symbol: str,
+        expiration: date,
+        model_greeks: bool = False,
+        risk_free_rate: float | None = None,
+        dividend_yield: float | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Option chain with optional European model estimates for missing Greeks.
 
-        def fetch() -> OptionChain:
-            chains.append(c().get_option_chain(symbol, expiration))
-            return chains[0]
-
-        envelope = _call("options", fetch)
-        envelope["metadata"].update(chain_quote_summary(chains[0]))
-        return envelope
+        Set model_greeks with risk_free_rate and dividend_yield as continuous
+        annual fractions. Read greek_model, modeled_greeks and greek_exclusion.
+        Existing provider Greeks are preserved."""
+        return _call(
+            "options",
+            lambda: c().get_option_chain(
+                symbol,
+                expiration,
+                no_cache=no_cache,
+                model_greeks=model_greeks,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+            ),
+            quality=chain_quote_summary,
+            serialize=lambda chain: chain.wire(),
+        )
 
     @tool
     def get_options_analytics(symbol: str) -> dict[str, Any]:

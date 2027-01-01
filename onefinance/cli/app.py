@@ -161,6 +161,7 @@ app = typer.Typer(
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
       Use volatility NVDA for realized volatility. Add --implied for ATM IV spreads.
+      Use options with --expiration and --greeks to estimate missing option sensitivities.
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
@@ -2766,6 +2767,15 @@ def options(
         "-e",
         help="YYYY-MM-DD. If omitted, returns available expiration dates.",
     ),
+    greeks: bool = typer.Option(
+        False, "--greeks", help="Estimate missing Greeks on standard contracts."
+    ),
+    risk_free_rate: float | None = typer.Option(
+        None, help="Continuous annual rate as a fraction. Required with --greeks."
+    ),
+    dividend_yield: float | None = typer.Option(
+        None, help="Continuous annual yield as a fraction. Required with --greeks."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2779,7 +2789,7 @@ def options(
       no --expiration  -> a plain list of available expiration DATE STRINGS
                            (e.g. ["2026-06-19", ...]), NOT an option chain.
       --expiration DATE -> the actual option chain (calls/puts, strikes,
-                           greeks if the provider supports them) for that date.
+                           provider Greeks) for that date. Use --greeks to fill gaps.
 
       First-time callers often expect a chain from the bare form and get
       confused by a list of dates instead — this is that behavior, working
@@ -2788,8 +2798,14 @@ def options(
     EXAMPLES
       ofclient options AAPL                        # list expiration dates
       ofclient options AAPL --expiration 2026-06-19 # the actual chain
-      ofclient options AAPL -e 2026-06-19 --format table
+      ofclient options AAPL -e 2027-01-15 --greeks --risk-free-rate 0.04 --dividend-yield 0.005
     """
+    if greeks or risk_free_rate is not None or dividend_yield is not None:
+        from onefinance.options.greeks import model_inputs
+
+        model_inputs(greeks, risk_free_rate, dividend_yield)
+        if not expiration:
+            raise InvalidArgumentError("--greeks requires --expiration.")
     if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
         from onefinance.cache.keys import make_key
 
@@ -2805,8 +2821,27 @@ def options(
                     "options",
                     InvalidArgumentError(f"Invalid expiration date: {expiration}. Use YYYY-MM-DD."),
                 )
-            key = make_key("option_chain", symbol=normalize_symbol(symbol), expiration=exp_d)
-            _dry_run_response("options", key, client, no_cache=no_cache)
+            sym = normalize_symbol(symbol)
+            key = make_key("option_chain", symbol=sym, expiration=exp_d)
+            if greeks:
+                spot_key = make_key("quote", symbol=sym)
+                chain_hit = not no_cache and client.cache.get(key) is not None
+                spot_hit = not no_cache and (
+                    client.cache.get(spot_key) is not None
+                    or client._compatible_quote(sym, True) is not None
+                )
+                print_json(
+                    make_dry_run_envelope(
+                        "options",
+                        {
+                            "would_fetch": not (chain_hit and spot_hit),
+                            "cache_hit_predicted": chain_hit and spot_hit,
+                            "cache_hits": {key: chain_hit, spot_key: spot_hit},
+                        },
+                    )
+                )
+            else:
+                _dry_run_response("options", key, client, no_cache=no_cache)
         return
 
     try:
@@ -2829,8 +2864,16 @@ def options(
                     InvalidArgumentError(f"Invalid expiration date: {expiration}. Use YYYY-MM-DD."),
                 )
                 return
-            chain = client.get_option_chain(symbol, exp_d, no_cache=no_cache, provider=provider)
-            chain_data = chain.model_dump(mode="json")
+            chain = client.get_option_chain(
+                symbol,
+                exp_d,
+                no_cache=no_cache,
+                provider=provider,
+                model_greeks=greeks,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+            )
+            chain_data = chain.wire()
             _emit(
                 make_envelope(
                     "option_chain",

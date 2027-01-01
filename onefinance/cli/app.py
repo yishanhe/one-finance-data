@@ -1283,8 +1283,12 @@ def earnings_preview(
 ) -> None:
     """Preview the report date, consensus, eight quarters, peer prints and ATM risk.
 
+    The straddle expires after the reaction session and includes non-event time.
+    Inspect bid_move_pct, ask_move_pct, warnings and skipped_expiries.
+
     EXAMPLES
       ofclient earnings-preview MSFT --peer AAPL
+      ofclient earnings-preview AAPL --fields event_risk,skipped_expiries
     """
     try:
         client = _make_client(config)

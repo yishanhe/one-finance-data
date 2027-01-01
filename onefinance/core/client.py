@@ -1016,7 +1016,10 @@ class OneFinanceClient:
     def get_earnings_preview(
         self, symbol: str, *, peers: list[str] | None = None, no_cache: bool = False
     ) -> EarningsPreview:
-        """Preview the report date, consensus, eight quarters, peer prints and ATM risk."""
+        """Preview the report date, consensus, eight quarters, peer prints and ATM risk.
+
+        The straddle expires after the reaction session and includes non-event time.
+        Inspect bid_move_pct, ask_move_pct, warnings and skipped_expiries."""
         from onefinance.core.preview import build_preview
 
         return build_preview(self, symbol, peers=peers, no_cache=no_cache)

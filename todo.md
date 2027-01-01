@@ -383,7 +383,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R074 **Realized volatility** (Reuse)
   Return annualized close-to-close volatility over 20, 60 and 90 sessions with
   basis, sample size, missing sessions and corporate-action treatment.
-- [ ] R075 **Earnings implied move** (Reuse)
+- [x] R075 **Earnings implied move** (Reuse)
   Find a liquid same-strike ATM straddle expiring after the reaction session.
   Return midpoint over spot, bid-ask range, quote quality and time to expiry.
   This includes non-event time. Extend R039's existing event-risk calculation

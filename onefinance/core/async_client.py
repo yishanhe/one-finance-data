@@ -474,7 +474,10 @@ class AsyncOneFinanceClient:
     async def get_earnings_preview(
         self, symbol: str, *, peers: list[str] | None = None, no_cache: bool = False
     ) -> EarningsPreview:
-        """Preview the report date, consensus, eight quarters, peer prints and ATM risk."""
+        """Preview the report date, consensus, eight quarters, peer prints and ATM risk.
+
+        The straddle expires after the reaction session and includes non-event time.
+        Inspect bid_move_pct, ask_move_pct, warnings and skipped_expiries."""
         return await asyncio.to_thread(
             self._client.get_earnings_preview, symbol, peers=peers, no_cache=no_cache
         )

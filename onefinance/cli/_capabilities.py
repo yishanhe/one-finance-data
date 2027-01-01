@@ -295,7 +295,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "bands": ["ofclient bands MSFT --months 12"],
     "ntm": ["ofclient ntm MSFT"],
     "revisions": ["ofclient revisions MSFT --provider alpha_vantage"],
-    "earnings-preview": ["ofclient earnings-preview MSFT --peer AAPL"],
+    "earnings-preview": [
+        "ofclient earnings-preview MSFT --peer AAPL",
+        "ofclient earnings-preview AAPL --fields event_risk,skipped_expiries",
+    ],
     "earnings-review": ["ofclient earnings-review ABC --input release.json"],
     "reactions": ["ofclient reactions MSFT --benchmark SPY"],
     "model-diff": ["ofclient model-diff ABC --baseline before.json --current after.json"],
@@ -1302,6 +1305,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "Repeat filters with --cursor metadata.next_cursor. History may be incomplete."
             )
         if name == "earnings-preview":
+            from onefinance.options.atm import MAX_DISTANCE_PCT, MAX_SPREAD_PCT, LegMarket
+
+            base["leg_fields"] = describe(LegMarket)["fields"]
+            base["atm_max_distance_pct"] = MAX_DISTANCE_PCT
+            base["leg_max_spread_pct"] = MAX_SPREAD_PCT
             base["quarter_fields"] = describe(QuarterPrint)["fields"]
             base["event_risk_fields"] = describe(EventRisk)["fields"]
         if name == "earnings-review":

@@ -619,7 +619,10 @@ def build_server(
     def get_earnings_preview(
         symbol: str, peers: list[str] | None = None, no_cache: bool = False
     ) -> dict[str, Any]:
-        """Preview the report date, consensus, eight quarters, peer prints and ATM risk."""
+        """Preview the report date, consensus, eight quarters, peer prints and ATM risk.
+
+        The straddle expires after the reaction session and includes non-event time.
+        Inspect bid_move_pct, ask_move_pct, warnings and skipped_expiries."""
         return _call(
             "earnings-preview",
             lambda: c().get_earnings_preview(symbol, peers=peers, no_cache=no_cache),

@@ -1704,11 +1704,25 @@ print per peer. Repeat `--peer` up to eight times or use the default
 three suggested peers. Coverage counts are independent across metrics.
 Earnings history and EDGAR EPS can use different definitions.
 
-Event risk uses the nearest common strike's two-sided call and put
-midpoints divided by spot, expressed as a percentage. Only before-open
-reports can use same-day expiry. Otherwise the first later expiry is used.
-The straddle includes time value through expiration. Inspect timestamps,
-session source, missing inputs and the report's estimated status.
+Use `ofclient earnings-preview AAPL --fields event_risk,skipped_expiries`
+to inspect the straddle. The first three expirations strictly after the
+reaction session are tried in order. A before-open or during-session
+report uses that session. After-close, unknown timing and closed dates
+use the next US session. Check `timing_assumed` and the date's estimate
+flag. If today's report could already be public, the move is withheld.
+
+Select the closest same-strike standard 100-share call and put within
+2% of spot, breaking ties at the lower strike. Both legs need a positive
+two-sided market, spread at most 20% of midpoint and positive volume or
+open interest. Duplicate standard legs are ambiguous. Spot, chain and
+known quote times must be from the latest completed US session or later.
+Yahoo has no quote times. Check `warnings` and `quote_skew_seconds`
+before interpreting the bid and ask as simultaneous.
+
+The move is the sum of the two midpoints divided by spot, in percent.
+`bid_move_pct` and `ask_move_pct` use the two bids and two asks.
+Time to expiry assumes 16:00 New York time. The price includes all
+remaining time through expiry, including days after the reaction.
 
 **Earnings review.** `ofclient earnings-review MSFT` shows the latest
 provider print. It leaves comparisons empty when consensus timing or

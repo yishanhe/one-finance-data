@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from onefinance._clock import get_clock
+from onefinance.cache.manager import _xnys_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import (
@@ -17,9 +18,9 @@ from onefinance.core.models import (
     IncomeStatement,
     OptionChain,
     Quote,
-    option_quote_quality,
 )
 from onefinance.core.trends import amount, divide
+from onefinance.options.atm import AtmPair, atm_pair
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -35,17 +36,18 @@ class QuarterPrint(FinanceModel):
     source: str
 
 
-class EventRisk(FinanceModel):
-    expiry: date
-    spot: float
-    price_time: datetime
-    strike: float
+class EventRisk(AtmPair):
+    reaction_date: date
+    timing_assumed: bool
     call_mid: float
     put_mid: float
+    straddle_mid: float
+    straddle_bid: float
+    straddle_ask: float
+    bid_move_pct: float
     implied_move_pct: float
-    price_source: str
-    chain_source: str
-    chain_fetched_at: datetime
+    ask_move_pct: float
+    includes_non_event_time: bool = True
 
 
 class EarningsPreview(FinanceModel):
@@ -58,6 +60,7 @@ class EarningsPreview(FinanceModel):
     quarters: list[QuarterPrint]
     peers: dict[str, EarningsRecord]
     event_risk: EventRisk | None
+    skipped_expiries: dict[str, str]
     coverage: dict[str, int]
     errors: dict[str, str]
     sources: list[str]
@@ -68,6 +71,7 @@ class EarningsPreview(FinanceModel):
             self.errors
             or any(self.coverage[k] < 8 for k in ("revenue", "eps", "operating_margin"))
             or self.coverage["surprises"] < 8
+            or (self.event_risk and self.event_risk.warnings)
             or not self.session
             or not self.upcoming
             or self.upcoming.date_is_estimate is None
@@ -75,30 +79,38 @@ class EarningsPreview(FinanceModel):
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
 
-def event_risk(quote: Quote, chain: OptionChain) -> EventRisk | None:
-    calls = {x.strike: x for x in chain.calls if x.multiplier in (None, 100) and x.strike > 0}
-    puts = {x.strike: x for x in chain.puts if x.multiplier in (None, 100) and x.strike > 0}
-    common = calls.keys() & puts.keys()
-    if not common or quote.price <= 0 or quote.symbol != chain.symbol:
+def _reaction_date(day: date, session: str | None) -> date | None:
+    first, last, sessions = _xnys_sessions()
+    if not first <= day <= last:
         return None
-    strike = min(common, key=lambda x: (abs(quote.price - x), x))
-    mids = []
-    for leg in (calls[strike], puts[strike]):
-        _, mid = option_quote_quality(leg.bid, leg.ask)
-        if not mid or not leg.bid or leg.bid <= 0:
-            return None
-        mids.append(mid)
+    if session in ("bmo", "dmh") and day in sessions:
+        return day
+    return min((d for d in sessions if d > day), default=None)
+
+
+def event_risk(
+    quote: Quote, chain: OptionChain, reaction: date, *, timing_assumed: bool = False
+) -> EventRisk | None:
+    if chain.expiration_date <= reaction:
+        return None
+    pair = atm_pair(quote, chain, get_clock().now())
+    if pair is None:
+        return None
+    bid = pair.call.bid + pair.put.bid
+    ask = pair.call.ask + pair.put.ask
+    mid = pair.call.mid + pair.put.mid
     return EventRisk(
-        expiry=chain.expiration_date,
-        spot=quote.price,
-        price_time=quote.timestamp,
-        strike=strike,
-        call_mid=mids[0],
-        put_mid=mids[1],
-        implied_move_pct=100 * sum(mids) / quote.price,
-        price_source=quote.source,
-        chain_source=chain.source,
-        chain_fetched_at=chain.fetched_at,
+        **pair.model_dump(),
+        reaction_date=reaction,
+        timing_assumed=timing_assumed,
+        call_mid=pair.call.mid,
+        put_mid=pair.put.mid,
+        straddle_mid=mid,
+        straddle_bid=bid,
+        straddle_ask=ask,
+        bid_move_pct=100 * bid / pair.spot,
+        implied_move_pct=100 * mid / pair.spot,
+        ask_move_pct=100 * ask / pair.spot,
     )
 
 
@@ -129,7 +141,8 @@ def build_preview(
     names = list(dict.fromkeys(normalize_symbol(p) for p in peers or []))
     if len(names) > 8:
         raise InvalidArgumentError("Choose at most eight peers.")
-    today = get_clock().now().astimezone(ZoneInfo("America/New_York")).date()
+    now = get_clock().now().astimezone(ZoneInfo("America/New_York"))
+    today = now.date()
     errors: dict[str, str] = {}
     inputs: list[Any] = []
     upcoming = None
@@ -238,27 +251,54 @@ def build_preview(
             inputs.append(prior[0])
 
     risk = None
+    skipped: dict[str, str] = {}
     if upcoming:
-        try:
-            expiries = client.get_options_expirations(symbol, no_cache=no_cache)
-            expiry = min(
-                (
-                    d
-                    for d in expiries
-                    if d > upcoming.report_date or (d == upcoming.report_date and session == "bmo")
-                ),
-                default=None,
-            )
-            if expiry:
-                quote = client.get_quote(symbol, no_cache=no_cache)
-                chain = client.get_option_chain(symbol, expiry, no_cache=no_cache)
-                inputs.extend([quote, chain])
-                if chain.expiration_date == expiry and quote.symbol == symbol:
-                    risk = event_risk(quote, chain)
-            if risk is None:
-                errors["event_risk"] = "NO_VALID_ATM_PAIR" if expiry else "NO_COVERING_EXPIRY"
-        except FinanceError as exc:
-            errors["event_risk"] = exc.effective_code
+        reaction = _reaction_date(upcoming.report_date, session)
+        if not reaction:
+            errors["event_risk"] = "OUTSIDE_SESSION_CALENDAR"
+        elif upcoming.report_date == today and (session != "amc" or now.time() >= time(16)):
+            errors["event_risk"] = "REPORT_MAY_HAVE_OCCURRED"
+        else:
+            try:
+                expiries = sorted(set(client.get_options_expirations(symbol, no_cache=no_cache)))
+                candidates = []
+                for expiry in expiries:
+                    if expiry <= reaction:
+                        skipped[str(expiry)] = "NOT_AFTER_REACTION"
+                    else:
+                        candidates.append(expiry)
+                if candidates:
+                    quote = client.get_quote(symbol, no_cache=no_cache)
+                    inputs.append(quote)
+                    for expiry in candidates[:3]:
+                        try:
+                            chain = client.get_option_chain(symbol, expiry, no_cache=no_cache)
+                        except FinanceError as exc:
+                            skipped[str(expiry)] = exc.effective_code
+                            continue
+                        inputs.append(chain)
+                        if (
+                            chain.expiration_date != expiry
+                            or quote.symbol != symbol
+                            or chain.symbol != symbol
+                        ):
+                            skipped[str(expiry)] = "MISMATCHED_CHAIN"
+                            continue
+                        risk = event_risk(
+                            quote,
+                            chain,
+                            reaction,
+                            timing_assumed=session not in ("bmo", "dmh", "amc"),
+                        )
+                        if risk:
+                            break
+                        skipped[str(expiry)] = "NO_VALID_ATM_PAIR"
+                if risk is None:
+                    errors["event_risk"] = (
+                        "NO_VALID_ATM_PAIR" if candidates else "NO_COVERING_EXPIRY"
+                    )
+            except FinanceError as exc:
+                errors["event_risk"] = exc.effective_code
     return EarningsPreview(
         symbol=symbol,
         upcoming=upcoming,
@@ -269,6 +309,7 @@ def build_preview(
         quarters=quarters,
         peers=peer_rows,
         event_risk=risk,
+        skipped_expiries=skipped,
         errors=errors,
         coverage=dict(
             prints=len(history),

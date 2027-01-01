@@ -988,6 +988,55 @@ def scenarios(
 
 
 @app.command()
+def bands(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    metric: str = typer.Option(
+        "pe_ratio", "--metric", help="pe_ratio, price_to_sales, pb_ratio, fcf_yield or forward_pe."
+    ),
+    months: int = typer.Option(
+        60, "--months", min=1, max=120, help="Monthly samples including the latest settled close."
+    ),
+    path: str | None = typer.Option(
+        None, "--vintages", help="JSON file with same-session NTM EPS observations."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare monthly valuation samples using then-public facts or dated NTM EPS.
+
+    EXAMPLES
+      ofclient bands MSFT --months 12
+    """
+    try:
+        from pathlib import Path
+
+        try:
+            vintages = json.loads(Path(path).read_text(encoding="utf-8")) if path else None
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read estimate vintages.") from exc
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_bands(
+                symbol, metric=metric, months=months, vintages=vintages, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "bands",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("bands", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

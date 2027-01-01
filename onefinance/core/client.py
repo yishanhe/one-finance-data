@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
+    from onefinance.core.bands import ValuationBands
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -864,6 +865,22 @@ class OneFinanceClient:
 
         return build_scenarios(
             self, symbol, cases=cases, metric=metric, peers=peers, no_cache=no_cache
+        )
+
+    def get_bands(
+        self,
+        symbol: str,
+        *,
+        metric: str = "pe_ratio",
+        months: int = 60,
+        vintages: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> ValuationBands:
+        """Compare monthly valuation samples using then-public facts or dated NTM EPS."""
+        from onefinance.core.bands import build_bands
+
+        return build_bands(
+            self, symbol, metric=metric, months=months, vintages=vintages, no_cache=no_cache
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

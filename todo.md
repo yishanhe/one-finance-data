@@ -153,7 +153,7 @@ within a priority. Check each item in its implementation commit.
   Translate peer quartiles or user multiples to implied price ranges. Attribute
   target changes to earnings, multiples, debt and shares. Preserve bull, base
   and bear inputs.
-- [ ] R032 **Historical valuation bands** (History)
+- [x] R032 **Historical valuation bands** (History)
   Align historical prices with then-known denominators. Show median, range,
   percentile and sample size. Require estimate vintages for forward bands.
 - [ ] R036 **Consensus breadth** (Adapter)
@@ -295,6 +295,9 @@ within a priority. Check each item in its implementation commit.
 - [ ] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.
   Require explicit FX and listing conversions for cross-border comparisons.
+- [ ] R107 **Historical enterprise value bands** (History)
+  Extend R032 to EV/Sales and EV/EBITDA when historical debt, preferred
+  equity, minority interest, cash and EBITDA are supported by dated facts.
 - [ ] R033 **Sector-specific valuation** (Reuse)
   Offer bank P/TBV and ROE, REIT FFO and NAV, software EV/sales and growth plus
   margin where supported. Mark unsuitable metrics explicitly.

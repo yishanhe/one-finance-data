@@ -9,7 +9,7 @@ from onefinance.core.client import OneFinanceClient
 from onefinance.core.models import CorporateAction, PriceBar
 from onefinance.indicators.historical import historical_rows
 from onefinance.providers.edgar import SecEdgarProvider
-from tests.unit.test_edgar_provider import _eps, _usd, _versions
+from tests.unit.test_edgar_provider import _eps, _shares, _usd, _versions
 
 
 def test_historical_cutoff_cache_and_amendments(tmp_path: Path) -> None:
@@ -46,6 +46,7 @@ def test_historical_ratios_and_splits(tmp_path: Path) -> None:
                 Assets=_usd([dict(base, val=80), dict(base, end="2023-09-30", val=70)]),
                 StockholdersEquity=_usd([dict(base, val=50), dict(base, end="2023-09-30", val=30)]),
                 DebtLongtermAndShorttermCombinedAmount=_usd([dict(base, val=20)]),
+                CommonStockSharesOutstanding=_shares([dict(base, val=10)]),
                 EarningsPerShareDiluted=_eps([dict(base, start="2023-10-01", val=2)]),
             )
         return payload
@@ -84,6 +85,10 @@ def test_historical_ratios_and_splits(tmp_path: Path) -> None:
         assert row["values"] == pytest.approx(
             dict(pe_ratio=15, return_on_equity=0.25, debt_to_equity=0.4, net_margin=0.1)
         )
+        cap = historical_rows(client, "AAPL", [end], [bar], {"price_to_sales", "pb_ratio"}, False)[
+            end
+        ]
+        assert cap["values"] == pytest.approx(dict(price_to_sales=3, pb_ratio=6))
         actions.return_value = [split.model_copy(update={"date": date(2024, 10, 1)})]
         row = historical_rows(client, "AAPL", [end], [bar], fields, False)[end]
         assert row["exclusions"]["pe_ratio"] == "split_basis_uncertain"

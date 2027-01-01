@@ -1460,6 +1460,23 @@ Changes start at prior or, by default, base. Contributions replace earnings,
 multiple, net debt then shares in that order, assigning interactions to the
 later input.
 
+**Historical valuation bands.** `ofclient bands MSFT --months 60`
+and `get_bands("MSFT")` sample the last settled close of each month,
+including the latest completed session for the current month. The
+percentile is the percentage of valid observations at or below the
+current value, including ties. Missing current data leaves it null.
+Annual USD EDGAR facts public by each close supply diluted EPS for
+`pe_ratio`, and fiscal year-end common shares for `price_to_sales`,
+`pb_ratio` (parent equity) and `fcf_yield` (CFO less capex as a fraction
+of estimated market cap). Yahoo split checks match historical scans.
+Use US single-class issuers where the quoted share matches the filing.
+
+`--metric forward_pe --vintages estimates.json` requires an array of
+same-session NTM estimates on the contemporaneous share basis. Example
+row `{"symbol":"MSFT","as_of":"2025-01-31T15:00:00-05:00","ntm_eps":10,"currency":"USD","basis":"GAAP","source":"example"}`.
+Use one source and basis. The latest observation by 16:00 ET on each
+sample date qualifies. Missing dates are never filled from live data.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

@@ -415,6 +415,23 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_bands(
+        symbol: str,
+        metric: str = "pe_ratio",
+        months: int = 60,
+        vintages: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare monthly valuation samples using then-public facts or dated NTM EPS."""
+        return _call(
+            "bands",
+            lambda: c().get_bands(
+                symbol, metric=metric, months=months, vintages=vintages, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

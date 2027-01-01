@@ -50,6 +50,7 @@ from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
+    from onefinance.core.bands import ValuationBands
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -346,6 +347,25 @@ class AsyncOneFinanceClient:
             cases=cases,
             metric=metric,
             peers=peers,
+            no_cache=no_cache,
+        )
+
+    async def get_bands(
+        self,
+        symbol: str,
+        *,
+        metric: str = "pe_ratio",
+        months: int = 60,
+        vintages: list[dict[str, Any]] | None = None,
+        no_cache: bool = False,
+    ) -> ValuationBands:
+        """Compare monthly valuation samples using then-public facts or dated NTM EPS."""
+        return await asyncio.to_thread(
+            self._client.get_bands,
+            symbol,
+            metric=metric,
+            months=months,
+            vintages=vintages,
             no_cache=no_cache,
         )
 

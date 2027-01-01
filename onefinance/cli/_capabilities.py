@@ -79,6 +79,7 @@ _FRESHNESS: dict[str, str] = {
     "guidance": "A",
     "exhibits": "A",
     "reconciliations": "A",
+    "release-guidance": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -237,6 +238,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "guidance": ["ofclient guidance ABC --input guidance.json"],
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
+    "release-guidance": ["ofclient release-guidance PLTR"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -846,6 +848,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.reconciliations import IssuerBridge
+    from onefinance.core.release_guidance import Candidate, ReleaseGuidance
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.review import EarningsReview, Reading, Variance
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
@@ -915,6 +918,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "guidance": GuidanceHistory,
         "exhibits": ExhibitPage,
         "reconciliations": IssuerBridge,
+        "release-guidance": ReleaseGuidance,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -981,6 +985,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["residual_fields"] = describe(Residual)["fields"]
         if name == "exhibits":
             base["attachment_fields"] = describe(Attachment)["fields"]
+        if name == "release-guidance":
+            base["candidate_fields"] = describe(Candidate)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

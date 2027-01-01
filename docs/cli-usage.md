@@ -1024,6 +1024,19 @@ ofclient adjustments CRM --period quarterly --limit 5 --disclosures crm.json
 to annual statements. Match the period, currency and exact fiscal ends,
 including prior-year comparatives. Yahoo coverage can limit verification.
 
+**Guidance from releases.** `ofclient release-guidance PLTR --interval
+'Q4 2026=2026-10-01/2026-12-31' > release.json` searches the latest Item 2.02
+EX-99.1. Pin `--accession` or change `--exhibit`. Supply a verified fiscal
+label and dates only when the text omits an explicit start and end.
+`get_release_guidance` returns candidate excerpts with half-open character
+offsets in the exhibit text. Only single, supported ranges with a resolved
+quarter or year enter `packet`. SEC acceptance is the availability timestamp.
+Unqualified dollar revenue uses USD and basis `as_stated`. Adjusted, mixed
+and unresolved rows carry review reasons. This is a line-based search and
+can miss guidance in complex tables or calls. When a packet exists, run
+`ofclient guidance PLTR --input release.json` or pass its packet as `inputs`
+to `get_guidance`. Add comparable actuals or consensus to the packet as needed.
+
 ## Combined technical and fundamental screens
 
 ```bash

@@ -194,7 +194,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R106 **Extract issuer reconciliations from release exhibits** (Adapter)
   Populate R021 disclosure inputs from R047 exhibits with table coordinates.
   Keep ambiguous definitions and units unverified.
-- [ ] R109 **Locate guidance in release exhibits** (Adapter)
+- [x] R109 **Locate guidance in release exhibits** (Adapter)
   Use R047 exhibit links to populate R043 excerpts, fiscal intervals and
   citations. Keep ambiguous ranges and adjusted definitions for review.
 - [ ] R048 **Filing comparisons** (Reuse)

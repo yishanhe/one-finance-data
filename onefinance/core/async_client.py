@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
+    from onefinance.core.release_guidance import ReleaseGuidance
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
@@ -508,6 +509,25 @@ class AsyncOneFinanceClient:
             accession=accession,
             exhibit=exhibit,
             period=period,
+            no_cache=no_cache,
+        )
+
+    async def get_release_guidance(
+        self,
+        symbol: str,
+        *,
+        accession: str | None = None,
+        exhibit: str = "EX-99.1",
+        interval: str | None = None,
+        no_cache: bool = False,
+    ) -> ReleaseGuidance:
+        """Locate cited management guidance ranges in 8-K exhibits."""
+        return await asyncio.to_thread(
+            self._client.get_release_guidance,
+            symbol,
+            accession=accession,
+            exhibit=exhibit,
+            interval=interval,
             no_cache=no_cache,
         )
 

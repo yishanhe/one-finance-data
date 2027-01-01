@@ -574,6 +574,23 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_release_guidance(
+        symbol: str,
+        accession: str | None = None,
+        exhibit: str = "EX-99.1",
+        interval: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Locate cited management guidance ranges in 8-K exhibits."""
+        return _call(
+            "release-guidance",
+            lambda: c().get_release_guidance(
+                symbol, accession=accession, exhibit=exhibit, interval=interval, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

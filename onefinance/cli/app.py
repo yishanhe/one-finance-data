@@ -1356,6 +1356,11 @@ def guidance(
             raise InvalidArgumentError("Cannot read input JSON.") from exc
         if path is not None and not isinstance(inputs, dict):
             raise InvalidArgumentError("Expected a JSON object.")
+        if inputs.get("command") == "release-guidance":
+            data = inputs.get("data")
+            if not isinstance(data, dict) or not isinstance(data.get("packet"), dict):
+                raise InvalidArgumentError("No verified guidance ranges in this release.")
+            inputs = data["packet"]
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_guidance(symbol, inputs=inputs, no_cache=no_cache)
@@ -1460,6 +1465,51 @@ def reconciliations(
         )
     except FinanceError as exc:
         _error_exit("reconciliations", exc)
+
+
+@app.command()
+def release_guidance(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    accession: str | None = typer.Option(
+        None, "--accession", help="EDGAR accession, with or without dashes."
+    ),
+    exhibit: str = typer.Option(
+        "EX-99.1", "--exhibit", help="Release exhibit type in an Item 2.02 filing."
+    ),
+    interval: str | None = typer.Option(
+        None,
+        "--interval",
+        help="Verified fiscal label and dates, e.g. Q4 2026=2026-10-01/2026-12-31.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Locate cited management guidance ranges in 8-K exhibits.
+
+    EXAMPLES
+      ofclient release-guidance PLTR
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_release_guidance(
+                symbol, accession=accession, exhibit=exhibit, interval=interval, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "release-guidance",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("release-guidance", exc)
 
 
 @app.command()

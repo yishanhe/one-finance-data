@@ -170,6 +170,7 @@ app = typer.Typer(
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
+      Use scan --membership history.json --replay 60 for dated constituents.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
       Adjust --max-workers and --min-interval-ms for watchlist data requests.
@@ -3070,6 +3071,9 @@ def scan(
     ),
     sort: str = typer.Option("rs-percentile", help="Sort by rs-percentile, rvol or symbol."),
     replay: int | None = typer.Option(None, help="Replay the last 2–252 sessions."),
+    membership: str | None = typer.Option(
+        None, help="Dated membership JSON file for --replay. Omit other ticker inputs."
+    ),
     holding_days: int | None = typer.Option(
         None, help="Nonoverlapping holding interval in sessions (default 5)."
     ),
@@ -3114,8 +3118,23 @@ def scan(
     """
     from onefinance.indicators.universe import read_symbols
 
+    roster = None
+    if membership is not None:
+        from pathlib import Path
+
+        if symbols or watchlist or symbols_file:
+            raise InvalidArgumentError("Use --membership without other ticker inputs.")
+        try:
+            roster = json.loads(Path(membership).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise InvalidArgumentError("Cannot read --membership as UTF-8 JSON.") from exc
+        if not isinstance(roster, dict):
+            raise InvalidArgumentError("--membership requires a JSON object.")
     result = _make_client(config).get_scan(
-        read_symbols(members(symbols, watchlist, optional=True), symbols_file),
+        None
+        if roster is not None
+        else read_symbols(members(symbols, watchlist, optional=True), symbols_file),
+        membership=roster,
         as_of=as_of,
         benchmark=benchmark,
         stage=stage,

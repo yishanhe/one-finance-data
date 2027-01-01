@@ -366,7 +366,7 @@ existing ofclient commands and sharing inputs across analyses.
   Compare with no fill, slippage and a gap through the stop. Record target
   rationale and time horizon. Flag ambiguous execution order on daily bars.
   Keep this a read-only calculation and reuse R084 for portfolio impact.
-- [ ] R070 **Historical membership** (History)
+- [x] R070 **Historical membership** (History)
   Support dated user-supplied membership intervals first. Preserve removals,
   ticker changes, delistings, source and coverage before claiming survivorship
   control. Apply membership at each scan --replay cutoff.
@@ -410,6 +410,10 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R146 **Holding returns across listing changes** (History)
+  Extend R070 with verified successor exchanges, conversion ratios, settlement
+  dates and cash proceeds. Keep realized losses and unavailable exits distinct.
+  Test a cash acquisition, a ticker change and an unpaid delisting.
 - [ ] R145 **Quarterly share counts across filings** (History)
   Extend R063 where the opening and closing share counts come from separate
   filings. Require verified split coverage from R122 and account for later

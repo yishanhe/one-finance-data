@@ -369,6 +369,8 @@ def daily_prices(
     provider: str | None,
     no_cache: bool,
     days: int = 400,
+    *,
+    allow_trailing: bool = False,
 ) -> PriceSeries:
     """Fetch a contiguous, split-safe window ending on a completed NYSE session."""
     symbol = normalize_symbol(symbol)
@@ -376,7 +378,10 @@ def daily_prices(
         raise InvalidArgumentError(f"{symbol} requires a different session calendar.")
     start, end = daily_window(as_of, days)
     series = client.get_price_series(symbol, start, end, provider=provider, no_cache=no_cache)
-    _validate_daily_series(series, end)
+    # Replay can use a former listing up to its last settled bar. Each signal
+    # still needs a bar exactly on its own date.
+    last = series.bars[-1].date if allow_trailing and series.bars else end
+    _validate_daily_series(series, min(last, end))
     return series
 
 

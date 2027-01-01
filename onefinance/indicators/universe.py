@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from statistics import fmean, pstdev
 from threading import Lock
@@ -106,6 +107,8 @@ def load_histories(
     days: int,
     max_workers: int,
     min_interval_ms: int,
+    *,
+    listing_ends: dict[str, date] | None = None,
 ) -> tuple[dict[str, PriceSeries], dict[str, Row]]:
     """Share one validated history per ticker and preserve caller order and audit context."""
     if not 1 <= max_workers <= 8 or not 0 <= min_interval_ms <= 60000:
@@ -122,6 +125,11 @@ def load_histories(
             if wait > 0:
                 sleep(wait)
             next_start = monotonic() + min_interval_ms / 1000
+        if listing_ends is not None and name != benchmark:
+            cutoff = min(end, listing_ends.get(name, end))
+            return daily_prices(
+                client, name, str(cutoff), provider, no_cache, days, allow_trailing=True
+            )
         return daily_prices(client, name, str(end), provider, no_cache, days)
 
     histories = {}
@@ -137,7 +145,7 @@ def load_histories(
                     raise
                 first_error = first_error or exc
                 errors[name] = exc.to_dict()
-    if first_error and not any(name in histories for name in names):
+    if listing_ends is None and first_error and not any(name in histories for name in names):
         raise first_error
     return histories, errors
 

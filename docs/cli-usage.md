@@ -865,6 +865,45 @@ errors and cohort unavailable lists. --diff cannot be combined with replay.
 Earnings exclusion uses recorded report dates on each replay cutoff.
 get_scan uses replay, holding_days and cost_bps.
 
+**Historical membership.** Pass a dated roster as the only ticker input.
+For example, save this synthetic roster as `history.json` and run
+`ofclient scan --membership history.json --as-of 2024-01-05 --replay 12`.
+Python, Async and MCP accept the same object in `get_scan(membership=..., replay=12,
+as_of="2024-01-05")`.
+
+```json
+{
+  "source": "Example index",
+  "coverage_start": "2023-12-01",
+  "coverage_end": "2024-01-05",
+  "coverage": "partial",
+  "intervals": [
+    {"issuer_id":"1", "symbol":"AAPL", "effective_from":"2023-12-01", "known_from":"2023-12-01"},
+    {"issuer_id":"2", "symbol":"MSFT", "effective_from":"2023-12-01", "known_from":"2023-12-01",
+     "effective_to":"2023-12-22", "known_to":"2023-12-28", "exit_reason":"removed"}
+  ]
+}
+```
+
+Coverage must include every signal and the final date, inclusive. The caller
+declares `complete` or `partial` (default). The tool cannot verify completeness.
+Use the first date a change was public by the US close for `known_from` or
+`known_to`. Membership starts on `effective_from` and ends before `effective_to`.
+Apply a change only after both dates have arrived. Here MSFT stays in the
+December 27 ranking. Supply all three exit fields together. Use `removed`,
+`ticker_change` or `delisted`. For a rename, start a new interval with the
+same stable issuer ID. Use one ticker per issuer at a time. Do not reuse a
+ticker across issuers. Optional fields are `sector`, `industry` and a
+10-digit `cik` string.
+
+`data.membership` shows the history visible at the final close. Each cohort
+reports its own `membership.members` before ranking. In this mode, missing
+signals or holding prices make the affected return and compounded portfolio
+returns null. Inspect `unavailable`, `missing_prices` and individual
+`returns_pct`. Later turnover requires known prior weights. Removal changes
+future selections. The engine does not join renamed tickers or estimate
+delisting proceeds. Missing and incomplete inputs can still bias results.
+
 **Growth and profitability.** `ofclient trends MSFT --limit 3` and
 `get_trends("MSFT", limit=3)` return up to three regular fiscal years
 followed by three discrete quarters from EDGAR. Read `periods[].metrics`

@@ -641,3 +641,123 @@ def test_replay_dividends_and_weight_drift_costs() -> None:
     assert first["traded_pct"] == pytest.approx(100)
     assert second["selected"] == ["FAST", "SLOW"]
     assert second["traded_pct"] > 100  # drift rebalance plus final liquidation
+
+
+def test_replay_membership_uses_disclosure_dates_before_ranking() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.membership import Membership
+
+    rows = [b for b in series(1, 500) if _is_trading_day(b.date)]
+    first, second, tail, end = (rows[i].date for i in (-12, -7, -2, -1))
+
+    def prices(symbol: str, start: date, end: date, **kwargs: Any) -> Any:
+        bars = [b.model_copy(update={"symbol": symbol}) for b in rows if b.date <= end]
+        return build_price_series(symbol, bars, start, end)
+
+    client = Mock()
+    client.get_price_series.side_effect = prices
+    client.get_corporate_actions.return_value = []
+    entry = dict(effective_from=first, known_from=first)
+    roster = dict(
+        source="test index",
+        coverage_start=first,
+        coverage_end=end,
+        coverage="complete",
+        intervals=[
+            dict(
+                issuer_id="1",
+                symbol="old",
+                **entry,
+                effective_to=second,
+                known_to=first,
+                exit_reason="ticker_change",
+            ),
+            dict(issuer_id="1", symbol="NEW", effective_from=second, known_from=second),
+            dict(
+                issuer_id="2",
+                symbol="EXIT",
+                **entry,
+                effective_to=second,
+                known_to=tail,
+                exit_reason="removed",
+            ),
+            dict(
+                issuer_id="3",
+                symbol="LATE",
+                effective_from=first,
+                known_from=second,
+                effective_to=end,
+                known_to=end + timedelta(days=1),
+                exit_reason="removed",
+            ),
+            dict(
+                issuer_id="4",
+                symbol="GONE",
+                **entry,
+                effective_to=second,
+                known_to=second,
+                exit_reason="delisted",
+            ),
+        ],
+    )
+    # The same effective date can have two different answers as reports arrive.
+    history = Membership.parse(roster)
+    assert "EXIT" in history.members_on(second, second)
+    assert "EXIT" not in history.members_on(second, tail)
+    result = OneFinanceClient.get_scan(
+        client, membership=roster, as_of=str(end), replay=12, holding_days=5, cost_bps=10
+    )
+    data = result["data"]
+    assert set(data["results"]) == {"NEW", "LATE"}
+    assert data["membership"]["source"] == "test index"
+    assert "exit_reason" not in data["membership"]["intervals"][3]
+    replay = data["replay"]
+    a, b, c = replay["cohorts"]
+    assert a["membership"]["members"] == {"OLD": "1", "EXIT": "2", "GONE": "4"}
+    assert a["ranked"] == 3 and set(a["selected"]) == {"OLD", "EXIT", "GONE"}
+    assert set(a["unavailable"]) == {"OLD", "GONE"}
+    assert set(a["returns_pct"]) == {"EXIT"}
+    assert a["return_pct"] is None and a["net_return_pct"] is None
+    assert set(b["selected"]) == {"NEW", "EXIT", "LATE"}
+    assert b["return_pct"] is not None and b["traded_pct"] is None
+    assert b["net_return_pct"] is None
+    assert c["membership"]["members"] == {"NEW": "1", "LATE": "3"}
+    assert replay["complete"] == 1 and replay["benchmark_return_pct"] is not None
+    assert replay["compounded_return_pct"] is replay["net_compounded_return_pct"] is None
+    assert result["metadata"]["partial"]
+
+
+def test_replay_missing_history_is_not_an_empty_portfolio() -> None:
+    from onefinance.cache.manager import _is_trading_day
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.errors import InvalidArgumentError
+
+    rows = [b for b in series(1, 500) if _is_trading_day(b.date)]
+    start, end = rows[-12].date, rows[-1].date
+    client = Mock()
+    client.get_corporate_actions.return_value = []
+    client.get_price_series.side_effect = lambda symbol, *args, **kwargs: build_price_series(
+        symbol, rows if symbol == "SPY" else rows[:-9], rows[0].date, end
+    )
+    member = dict(issuer_id="1", symbol="A", effective_from=start, known_from=start)
+    roster = dict(source="sample", coverage_start=start, coverage_end=end, intervals=[member])
+    result = OneFinanceClient.get_scan(client, membership=roster, as_of=str(end), replay=12)
+    data = result["data"]
+    a, b, _ = data["replay"]["cohorts"]
+    assert a["selected"] == ["A"] and a["missing_prices"] == ["A"]
+    assert b["selected"] == [] and b["unavailable"] == ["A"]
+    assert data["results"] == {} and data["membership"]["unavailable"] == ["A"]
+    assert data["replay"]["compounded_return_pct"] is None
+    for bad in (
+        dict(coverage_start=end),
+        dict(intervals=[member, member]),
+        dict(intervals=[dict(member, effective_to=end)]),
+        dict(intervals=[member, dict(member, issuer_id="other")]),
+    ):
+        with pytest.raises(InvalidArgumentError):
+            OneFinanceClient.get_scan(
+                client, membership={**roster, **bad}, as_of=str(end), replay=12
+            )
+    with pytest.raises(InvalidArgumentError):
+        OneFinanceClient.get_scan(client, ["A"], membership=roster, replay=12)

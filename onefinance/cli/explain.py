@@ -1342,7 +1342,11 @@ def _render_scan_history(lines: list[str], data: Row) -> None:
         for cohort in cohorts:
             selected = ", ".join(cohort.get("selected") or []) or "none"
             ret = cohort.get("return_pct")
-            ret_text = f", return {ret:+.2f}%" if ret is not None else " (open)"
+            ret_text = (
+                f", return {ret:+.2f}%"
+                if ret is not None
+                else (" (unavailable)" if cohort.get("end") else " (open)")
+            )
             lines.append(f"  {cohort.get('as_of')} — selected: {selected}{ret_text}")
             for symbol, exp in (cohort.get("explanations") or {}).items():
                 lines.append(f"    {symbol} — {_scan_status(exp['matched'])}")

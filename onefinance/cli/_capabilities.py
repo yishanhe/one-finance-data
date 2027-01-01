@@ -129,6 +129,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient scan AAPL --max-pb 40 --min-roic-pct 10 --min-revenue-growth-pct 5 --explain",
         "ofclient scan AAPL MSFT --min-dividend-yield-pct 1 --min-short-float-pct 2",
         "ofclient scan NVDA AMD MU --rs-min 60 --replay 60 --holding-days 10",
+        "ofclient scan --membership history.json --replay 60 --holding-days 10",
         "ofclient scan NVDA AMD --stage 2 --diff 5",
         "ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only",
         "ofclient scan NVDA AMD --stage 2 --rs-min 80 --explain --format table",
@@ -330,6 +331,7 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--max-debt-equity"): {"minimum": 0},
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
+    ("scan", "--membership"): {"requires": ["--replay"]},
     ("scan", "--holding-days"): {"minimum": 1, "maximum": 252, "requires": ["--replay"]},
     ("scan", "--cost-bps"): {"minimum": 0, "maximum": 1000, "requires": ["--replay"]},
     ("scan", "--diff"): {"minimum": 1, "maximum": 252},
@@ -536,6 +538,15 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
     if name == "scan":
+        from onefinance.core.membership import Membership
+
+        capability["membership"] = dict(
+            input_schema=Membership.model_json_schema(),
+            excludes=["symbols", "--watchlist", "--symbols-file"],
+            dates="US close, effective_from inclusive, effective_to exclusive. "
+            "Supply all exit fields together.",
+            output=["membership", "replay.cohorts[].membership", "replay.cohorts[].unavailable"],
+        )
         live_filters = [
             "--min-roic-pct",
             "--min-revenue-growth-pct",

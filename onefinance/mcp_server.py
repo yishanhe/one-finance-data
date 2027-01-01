@@ -1115,7 +1115,7 @@ def build_server(
 
     @tool
     def get_scan(
-        symbols: list[str],
+        symbols: list[str] | None = None,
         as_of: str | None = None,
         benchmark: str = "SPY",
         stage: int | None = None,
@@ -1145,6 +1145,7 @@ def build_server(
         provider: str | None = None,
         no_cache: bool = False,
         explain: bool = False,
+        membership: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -1153,6 +1154,9 @@ def build_server(
         P/B also works at historical cutoffs. Live scans add FY ROIC, revenue growth,
         dividend yield and short interest as a percent of float.
         Historical ratios use annual EDGAR facts available at each cutoff.
+        For replay, omit symbols to use membership with source, coverage_start, coverage_end
+        and intervals (issuer_id, symbol, effective_from, known_from, optional effective_to,
+        known_to and exit_reason). Dates refer to US closes.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
@@ -1175,6 +1179,7 @@ def build_server(
                 sort=sort,
                 max_workers=max_workers,
                 min_interval_ms=min_interval_ms,
+                membership=membership,
                 replay=replay,
                 holding_days=holding_days,
                 cost_bps=cost_bps,

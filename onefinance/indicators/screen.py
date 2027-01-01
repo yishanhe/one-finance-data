@@ -4,10 +4,12 @@ from datetime import date, timedelta
 from math import isclose, isfinite
 from typing import Any
 
+from onefinance.cache.manager import expected_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
-from onefinance.core.series import build_price_series
+from onefinance.core.membership import Membership
+from onefinance.core.series import build_price_series, daily_window
 from onefinance.indicators.patterns import trend_checks
 from onefinance.indicators.scanner import _NON_MATCHES, PATTERN_NAMES, analyze
 from onefinance.indicators.stage import weekly_stage
@@ -105,7 +107,7 @@ def _live_fundamentals(
 
 def screen(
     client: OneFinanceClient,
-    symbols: list[str],
+    symbols: list[str] | None,
     *,
     as_of: str | None,
     benchmark: str,
@@ -136,6 +138,7 @@ def screen(
     provider: str | None,
     no_cache: bool,
     explain: bool = False,
+    membership: Row | None = None,
 ) -> Row:
     explain_filters = dict(
         stage=stage,
@@ -194,7 +197,6 @@ def screen(
     fundamental_errors: Row = {}
     live_sources: set[str] = set()
     unknown: dict[str, list[str]] = {}
-    names = read_symbols(symbols, None)
     benchmark = normalize_symbol(benchmark)
     selected = (
         list(dict.fromkeys(x.strip().lower() for x in patterns.split(",")))
@@ -227,11 +229,49 @@ def screen(
     if replay is not None and (not 2 <= replay <= 252 or not 1 <= step <= 252 or diff is not None):
         raise InvalidArgumentError("Use --replay 2–252 and holding days 1–252 without diff.")
     days = 1900 + 2 * (diff or replay or 0)
+    roster = None
+    listing_ends = None
+    constituents: dict[date, dict[str, str]] = {}
+    replay_dates: list[date] = []
+    if membership is not None:
+        if symbols or replay is None:
+            raise InvalidArgumentError("Use membership with replay and without a ticker list.")
+        roster = Membership.parse(membership)
+        start, cutoff = daily_window(as_of, 2 * replay + 14)
+        sessions = expected_sessions(benchmark, start, cutoff)
+        if not sessions or len(sessions) < replay:
+            raise InvalidArgumentError("Membership replay requires a supported NYSE calendar.")
+        as_of = str(cutoff)
+        replay_dates = sessions[-replay:]
+        for day in [*replay_dates[:-1:step], cutoff]:
+            constituents[day] = {s: r.issuer_id for s, r in roster.members_on(day, day).items()}
+        names = list(dict.fromkeys(s for group in constituents.values() for s in group))
+        listing_ends = {
+            r.symbol: r.effective_to - timedelta(days=1)
+            for r in roster.intervals
+            if r.exit_reason in ("delisted", "ticker_change")
+            and r.known_to
+            and r.known_to <= cutoff
+            and r.effective_to
+        }
+    else:
+        names = read_symbols(symbols or [], None)
     series, errors = load_histories(
-        client, names, benchmark, as_of, provider, no_cache, days, max_workers, min_interval_ms
+        client,
+        names,
+        benchmark,
+        as_of,
+        provider,
+        no_cache,
+        days,
+        max_workers,
+        min_interval_ms,
+        listing_ends=listing_ends,
     )
     ref = series[benchmark]
     end = ref.end
+    if roster and replay and [b.date for b in ref.bars[-replay:]] != replay_dates:
+        raise InsufficientDataError("Benchmark bars do not match the replay calendar.")
     snapshots: dict[str, dict[date, Row]] = {}
     if historical:
         from onefinance.indicators.historical import historical_rows
@@ -244,8 +284,9 @@ def screen(
         dates = [ref.bars[-1 - lag].date for lag in lags]
         for ticker in names:
             if ticker in series:
+                member_dates = [d for d in dates if not roster or ticker in constituents[d]]
                 snapshots[ticker] = historical_rows(
-                    client, ticker, dates, series[ticker].bars, set(active), no_cache
+                    client, ticker, member_dates, series[ticker].bars, set(active), no_cache
                 )
     earnings_history: dict[str, list[Any] | FinanceError] = {}
 
@@ -255,8 +296,12 @@ def screen(
             s: [b for b in item.bars if end - timedelta(days=1900) <= b.date <= end]
             for s, item in series.items()
         }
-        rows = {s: histories[s] for s in names if histories.get(s)}
-        if not rows and not lag:
+        rows = {
+            s: histories[s]
+            for s in (constituents[end] if roster else names)
+            if histories.get(s) and histories[s][-1].date == end
+        }
+        if not rows and not lag and not roster:
             raise InsufficientDataError("No tickers have usable history.")
         ranks = ranking(rows, histories[benchmark])
         start = end - timedelta(days=400)
@@ -415,6 +460,13 @@ def screen(
 
     results, ranked = evaluate(0)
     data: Row = dict(as_of=end, benchmark=benchmark, ranked=ranked, results=results, errors=errors)
+    partial = bool(errors)
+    if roster:
+        missing = [s for s in constituents[end] if s not in results]
+        data["membership"] = dict(
+            roster.history(end), members=constituents[end], unavailable=missing
+        )
+        partial |= roster.coverage == "partial" or bool(missing)
     if replay:
         if len(ref.bars) < replay:
             raise InsufficientDataError("Benchmark history shorter than --replay.")
@@ -422,6 +474,8 @@ def screen(
 
         cohorts = []
         growth = base = net_growth = 1.0
+        incomplete = False
+        weights_known = True
         weights: dict[str, float] = {}
         closes = {s: {b.date: b.close for b in item.bars} for s, item in series.items()}
         dividends: dict[str, list[tuple[date, float]]] = {}
@@ -452,7 +506,9 @@ def screen(
                 ranked=eligible,
                 selected=picks,
                 unavailable=[
-                    s for s in names if s not in snapshot or snapshot[s]["matched"] is None
+                    s
+                    for s in (constituents[signal.date] if roster else names)
+                    if s not in snapshot or snapshot[s]["matched"] is None
                 ],
                 entry=None,
                 end=None,
@@ -463,6 +519,9 @@ def screen(
                 cost_pct=None,
                 net_return_pct=None,
             )
+            if roster:
+                cohort["membership"] = dict(known_at=signal.date, members=constituents[signal.date])
+                partial |= bool(cohort["unavailable"])
             if historical:
                 cohort["fundamentals"] = {k: v["fundamentals"] for k, v in snapshot.items()}
             if lag >= step + 1:
@@ -485,8 +544,6 @@ def screen(
                     cohort["unavailable"] = list(
                         dict.fromkeys([*cohort["unavailable"], *missing_prices])
                     )
-                held = list(returns)
-                gain = fmean(returns.values()) if returns else 0.0
                 benchmark_gain = _holding_return(
                     closes[benchmark],
                     cash_dividends(benchmark),
@@ -495,35 +552,48 @@ def screen(
                 )
                 if benchmark_gain is None:
                     raise InsufficientDataError("Benchmark history shorter than --replay.")
-                growth *= 1 + gain / 100
                 base *= 1 + benchmark_gain / 100
-                target = {s: 1 / len(held) for s in held} if held else {}
-                traded = sum(
-                    abs(target.get(s, 0.0) - weights.get(s, 0.0))
-                    for s in set(target) | set(weights)
-                )
-                if held and gain > -100:
-                    scale = 1 + gain / 100
-                    weights = {s: target[s] * (1 + returns[s] / 100) / scale for s in held}
-                else:
-                    weights = dict(target)
-                if held and lag - step < step + 1:
-                    traded += sum(weights.values())
-                    weights = {}
-                cost_fraction = traded * cost_bps / 10000
-                net_factor = (1 + gain / 100) * (1 - cost_fraction)
-                net_growth *= net_factor
                 cohort.update(
                     entry=entry_bar.date,
                     end=exit_bar.date,
                     returns_pct=returns,
-                    return_pct=gain,
                     benchmark_return_pct=benchmark_gain,
-                    excess_pp=gain - benchmark_gain,
-                    traded_pct=traded * 100,
-                    cost_pct=cost_fraction * 100,
-                    net_return_pct=(net_factor - 1) * 100,
                 )
+                if roster and cohort["unavailable"]:
+                    # Reweighting across survivors would discard a missing holding.
+                    partial = incomplete = True
+                    weights_known = False
+                    cohort["missing_prices"] = missing_prices
+                else:
+                    held = list(returns)
+                    gain = fmean(returns.values()) if returns else 0.0
+                    growth *= 1 + gain / 100
+                    target = {s: 1 / len(held) for s in held} if held else {}
+                    traded = sum(
+                        abs(target.get(s, 0.0) - weights.get(s, 0.0))
+                        for s in set(target) | set(weights)
+                    )
+                    if held and gain > -100:
+                        scale = 1 + gain / 100
+                        weights = {s: target[s] * (1 + returns[s] / 100) / scale for s in held}
+                    else:
+                        weights = dict(target)
+                    if held and lag - step < step + 1:
+                        traded += sum(weights.values())
+                        weights = {}
+                    cohort.update(return_pct=gain, excess_pp=gain - benchmark_gain)
+                    if weights_known:
+                        cost_fraction = traded * cost_bps / 10000
+                        net_factor = (1 + gain / 100) * (1 - cost_fraction)
+                        net_growth *= net_factor
+                        cohort.update(
+                            traded_pct=traded * 100,
+                            cost_pct=cost_fraction * 100,
+                            net_return_pct=(net_factor - 1) * 100,
+                        )
+                    elif not cost_bps:
+                        cohort["net_return_pct"] = gain
+                    weights_known = True
             if explain_fn is not None:
                 cohort["explanations"] = {
                     s: explain_fn(r, explain_filters)
@@ -531,19 +601,26 @@ def screen(
                     if not matched_only or r["matched"]
                 }
             cohorts.append(cohort)
-        complete = sum(c["end"] is not None for c in cohorts)
+        complete = sum(c["return_pct"] is not None for c in cohorts)
         data["replay"] = dict(
             sessions=replay,
             holding_days=step,
             cost_bps=cost_bps,
             cohorts=cohorts,
             complete=complete,
-            compounded_return_pct=(growth - 1) * 100 if complete else None,
-            net_compounded_return_pct=(net_growth - 1) * 100 if complete else None,
-            benchmark_return_pct=(base - 1) * 100 if complete else None,
+            compounded_return_pct=(growth - 1) * 100 if complete and not incomplete else None,
+            net_compounded_return_pct=(net_growth - 1) * 100
+            if complete and not incomplete
+            else None,
+            benchmark_return_pct=(base - 1) * 100 if complete or incomplete else None,
             warning=(
-                "Fixed input membership may introduce survivorship bias. "
-                "Returns use next-session closes, cash dividends and rebalance costs."
+                (
+                    "User-supplied membership coverage is unverified. "
+                    "Missing signals or prices invalidate affected returns. "
+                    if roster
+                    else "Fixed input membership may introduce survivorship bias. "
+                )
+                + "Returns use next-session closes, cash dividends and rebalance costs."
             ),
             dividend_errors=dividend_errors,
         )
@@ -566,7 +643,7 @@ def screen(
     if explain_fn is not None:
         for row in data["results"].values():
             row["explanation"] = explain_fn(row, explain_filters)
-    metadata = universe_metadata(names, series, bool(errors or unknown))
+    metadata = universe_metadata(names, series, partial or bool(unknown))
     if active:
         basis = "edgar_as_of_fy" if historical else "vendor"
         if active.keys() & _TREND_FIELDS:

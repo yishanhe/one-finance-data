@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
@@ -786,6 +787,12 @@ class OneFinanceClient:
         from onefinance.core.adjustments import build_adjustments
 
         return build_adjustments(self, symbol, limit, no_cache, disclosures)
+
+    def get_trends(self, symbol: str, *, limit: int = 3, no_cache: bool = False) -> TrendHistory:
+        """Measure annual and quarterly growth, margins, returns and cash conversion."""
+        from onefinance.core.trends import build_trends
+
+        return build_trends(self, symbol, limit, no_cache)
 
     def get_share_bridge(
         self, symbol: str, *, limit: int = 3, no_cache: bool = False

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -268,6 +269,13 @@ class AsyncOneFinanceClient:
             limit=limit,
             disclosures=disclosures,
             no_cache=no_cache,
+        )
+
+    async def get_trends(
+        self, symbol: str, *, limit: int = 3, no_cache: bool = False
+    ) -> TrendHistory:
+        return await asyncio.to_thread(
+            self._client.get_trends, symbol, limit=limit, no_cache=no_cache
         )
 
     async def get_share_bridge(

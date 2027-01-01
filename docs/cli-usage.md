@@ -758,6 +758,20 @@ errors and cohort unavailable lists. --diff cannot be combined with replay.
 Earnings exclusion uses recorded report dates on each replay cutoff.
 get_scan uses replay, holding_days and cost_bps.
 
+**Growth and profitability.** `ofclient trends MSFT --limit 3` and
+`get_trends("MSFT", limit=3)` return up to three regular fiscal years
+followed by three discrete quarters from EDGAR. Read `periods[].metrics`
+as fractions except YoY acceleration versus the preceding period in
+percentage points (`_pp`) and margin changes in basis points (`_bps`).
+Growth needs consecutive periods and a positive base. Three-year CAGR
+needs two positive endpoints. Incremental margins divide the change in
+profit by positive YoY revenue growth in currency units. Annual ROE and
+cash conversion use parent income divided by average parent equity and
+operating cash flow divided by positive parent income, respectively.
+ROIC divides operating income after effective tax (0–100%) by average
+parent equity plus debt less cash. Both capital endpoints must be
+positive. See `comparisons`, `exclusions` and `errors` for coverage.
+
 ## Combined technical and fundamental screens
 
 ```bash

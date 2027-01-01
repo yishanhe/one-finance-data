@@ -1383,6 +1383,20 @@ signed items). `reconciled` checks arithmetic and the vendor base to half
 a cent with a small floating point tolerance. Verify the supplied citations
 separately. Missing disclosures stay missing.
 
+**Growth and profitability.** `ofclient trends MSFT --limit 3` and
+`get_trends("MSFT", limit=3)` return up to three regular fiscal years
+followed by three discrete quarters from EDGAR. Read `periods[].metrics`
+as fractions except YoY acceleration versus the preceding period in
+percentage points (`_pp`) and margin changes in basis points (`_bps`).
+Growth needs consecutive periods and a positive base. Three-year CAGR
+needs two positive endpoints. Incremental margins divide the change in
+profit by positive YoY revenue growth in currency units. Annual ROE and
+cash conversion use parent income divided by average parent equity and
+operating cash flow divided by positive parent income, respectively.
+ROIC divides operating income after effective tax (0–100%) by average
+parent equity plus debt less cash. Both capital endpoints must be
+positive. See `comparisons`, `exclusions` and `errors` for coverage.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

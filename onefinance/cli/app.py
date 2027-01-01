@@ -799,6 +799,39 @@ def adjustments(
 
 
 @app.command()
+def trends(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    limit: int = typer.Option(
+        3, min=1, max=20, help="Latest fiscal years and discrete quarters per frequency."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Measure annual and quarterly growth, margins, returns and cash conversion.
+
+    EXAMPLES
+      ofclient trends MSFT --limit 1
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_trends(symbol, limit=limit, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "trends", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("trends", exc)
+
+
+@app.command()
 def shares(
     symbol: str = typer.Argument(..., help="Ticker with annual EDGAR statements."),
     limit: int = typer.Option(3, min=1, max=20, help="Latest regular fiscal years."),

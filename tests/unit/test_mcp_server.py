@@ -708,3 +708,21 @@ async def test_adjustments_cli_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert result["data"]["periods"][0]["issuer"]["ebitda"]["status"] == "reconciled"
+
+
+@pytest.mark.asyncio
+async def test_trends_cli_mcp(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+    from tests.unit.test_trends import income
+
+    with research_client(tmp_path) as client:
+        assert isinstance(client.get_financials, Mock)
+        client.get_financials.side_effect = [[income(2025, 120), income(2024, 100)], [], [], []] * 2
+        result = invoke(client, ["trends", "ABC", "--limit", "1"])
+        response = await build_server(client).call_tool("get_trends", {"symbol": "ABC", "limit": 1})
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]
+        assert result["data"]["periods"][0]["metrics"]["revenue_yoy"] == pytest.approx(0.2)

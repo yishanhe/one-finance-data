@@ -1,0 +1,277 @@
+"""Issuer trends over regular EDGAR fiscal years and discrete quarters."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from onefinance.core._symbols import normalize_symbol
+from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
+from onefinance.core.quality import statement_quality
+from onefinance.core.units import Statement, unit_matches
+from onefinance.providers.edgar import reuse_statement_documents
+
+if TYPE_CHECKING:
+    from onefinance.core.client import OneFinanceClient
+
+
+class TrendPeriod(FinanceModel):
+    fiscal_date: date
+    fiscal_start: date
+    period_kind: str
+    currency: str
+    comparisons: dict[str, date]
+    metrics: dict[str, float | None]
+    exclusions: dict[str, str]
+
+
+class TrendHistory(FinanceModel):
+    symbol: str
+    periods: list[TrendPeriod]
+    errors: dict[str, str]
+    sources: list[str]
+    fetched_at: datetime
+
+    def metadata(self) -> dict[str, Any]:
+        partial = self.errors or any(p.exclusions for p in self.periods)
+        return dict(sources=self.sources, data_quality="partial" if partial else "complete")
+
+
+def amount(row: Statement | None, key: str) -> float | None:
+    if not row or not row.currency_confirmed:
+        return None
+    ref = row.citations.get(key)
+    if not ref or ref.end != row.fiscal_date or not unit_matches(key, ref.unit, row.currency):
+        return None
+    if ref.start != row.fiscal_start and not isinstance(row, BalanceSheet):
+        return None
+    value = getattr(row, key, None)
+    return value if isinstance(value, float) else None
+
+
+def divide(n: float | None, d: float | None) -> float | None:
+    return n / d if n is not None and d is not None and d > 0 else None
+
+
+def effective_tax(fy: IncomeStatement) -> float | None:
+    tax = divide(amount(fy, "income_tax_expense"), amount(fy, "pretax_income"))
+    return tax if tax is not None and 0 <= tax <= 1 else None
+
+
+def _capital(sheet: BalanceSheet | None) -> tuple[float | None, float | None]:
+    equity = amount(sheet, "total_equity")
+    if (
+        not sheet
+        or equity is None
+        or sheet.citations["total_equity"].source_field != "StockholdersEquity"
+    ):
+        return None, None
+    debt = amount(sheet, "total_debt")
+    if sheet.total_debt is None:
+        for c in statement_quality([sheet])["derived_candidates"]:
+            if c["field"] == "total_debt" and all(
+                amount(sheet, k) is not None for k in c["inputs"]
+            ):
+                debt = c["value"]
+                break
+    cash = amount(sheet, "cash_and_equivalents")
+    capital = (
+        equity + debt - cash
+        if cash is not None and debt is not None and min(cash, debt) >= 0
+        else None
+    )
+    return equity, capital
+
+
+def _average(a: float | None, b: float | None) -> float | None:
+    return (a + b) / 2 if a is not None and b is not None and min(a, b) > 0 else None
+
+
+def trend_period(
+    rows: list[IncomeStatement], sheets: dict[date, BalanceSheet], flows: dict[date, CashFlow]
+) -> TrendPeriod:
+    now = rows[0]
+    assert now.fiscal_start
+    annual = now.period_kind == "annual"
+    step = 1 if annual else 4
+    metrics: dict[str, float | None] = {}
+    dates = {}
+    exclusions: dict[str, str] = {}
+
+    def put(key: str, v: float | None) -> None:
+        metrics[key] = v
+        if v is None:
+            lag = (
+                3
+                if key.endswith("_cagr_3y")
+                else step + 1
+                if key.endswith("_acceleration_pp")
+                else 1
+                if "_qoq" in key
+                else step
+                if "_yoy" in key
+                else 0
+            )
+            exclusions[key] = (
+                "insufficient_contiguous_periods"
+                if lag >= len(chain)
+                else "missing_or_incompatible_inputs_or_nonpositive_base"
+            )
+
+    # A missing quarter must never shift the YoY or acceleration reference.
+    chain = [now]
+    for prior in rows[1:]:
+        if (
+            not prior.fiscal_start
+            or prior.fiscal_date + timedelta(days=1) != chain[-1].fiscal_start
+            or prior.currency != now.currency
+            or prior.symbol != now.symbol
+            or prior.period_kind != now.period_kind
+        ):
+            break
+        chain.append(prior)
+        if len(chain) > max(3, step + 1):
+            break
+
+    def val(key: str, i: int = 0) -> float | None:
+        return amount(chain[i], key) if i < len(chain) else None
+
+    def growth(key: str, i: int, lag: int) -> float | None:
+        ratio = divide(val(key, i), val(key, i + lag))
+        return ratio - 1 if ratio is not None else None
+
+    def margin(key: str, i: int) -> float | None:
+        return divide(val(key, i), val("revenue", i))
+
+    for label, offset in ({"yoy": 1, "cagr_3y": 3} if annual else {"qoq": 1, "yoy": 4}).items():
+        if offset < len(chain):
+            dates[label] = chain[offset].fiscal_date
+    for key in ("revenue", "operating_income", "net_income_attributable"):
+        yoy = growth(key, 0, step)
+        prev = growth(key, 1, step)
+        put(key + "_yoy", yoy)
+        put(
+            key + "_yoy_acceleration_pp",
+            100 * (yoy - prev) if yoy is not None and prev is not None else None,
+        )
+        if annual:
+            ratio = divide(val(key), val(key, 3))
+            put(key + "_cagr_3y", ratio ** (1 / 3) - 1 if ratio and ratio > 0 else None)
+        else:
+            put(key + "_qoq", growth(key, 0, 1))
+    for label, key in (
+        ("gross", "gross_profit"),
+        ("operating", "operating_income"),
+        ("net", "net_income_attributable"),
+    ):
+        current = margin(key, 0)
+        put(label + "_margin", current)
+        for suffix, lag in [("yoy", step)] if annual else [("yoy", step), ("qoq", 1)]:
+            previous = margin(key, lag)
+            put(
+                label + "_margin_" + suffix + "_bps",
+                10000 * (current - previous)
+                if current is not None and previous is not None
+                else None,
+            )
+        a, b, x, y = val(key), val(key, step), val("revenue"), val("revenue", step)
+        put(
+            "incremental_" + label + "_margin_yoy",
+            divide(a - b, x - y)
+            if a is not None and b is not None and x is not None and y is not None and y > 0
+            else None,
+        )
+    if annual:
+
+        def sheet_at(d: date) -> BalanceSheet | None:
+            s = sheets.get(d)
+            return s if s and s.currency == now.currency and s.symbol == now.symbol else None
+
+        opening, begin = _capital(sheet_at(now.fiscal_start - timedelta(days=1)))
+        ending, end = _capital(sheet_at(now.fiscal_date))
+        profit = val("net_income_attributable")
+        put("roe", divide(profit, _average(opening, ending)))
+        tax = effective_tax(now)
+        op = val("operating_income")
+        put(
+            "roic",
+            divide(
+                op * (1 - tax) if op is not None and tax is not None else None, _average(begin, end)
+            ),
+        )
+        cf = flows.get(now.fiscal_date)
+        if cf and (
+            cf.fiscal_start != now.fiscal_start
+            or cf.currency != now.currency
+            or cf.symbol != now.symbol
+        ):
+            cf = None
+        put("cash_conversion", divide(amount(cf, "operating_cash_flow"), profit))
+    return TrendPeriod(
+        fiscal_date=now.fiscal_date,
+        fiscal_start=now.fiscal_start,
+        period_kind=now.period_kind,
+        currency=now.currency,
+        comparisons=dates,
+        metrics=metrics,
+        exclusions=exclusions,
+    )
+
+
+def build_trends(client: OneFinanceClient, symbol: str, limit: int, no_cache: bool) -> TrendHistory:
+    symbol = normalize_symbol(symbol)
+    if not 1 <= limit <= 20:
+        raise InvalidArgumentError("Choose 1–20 periods per frequency.")
+    errors = {}
+
+    def fetch(kind: str, period: str = "annual") -> list[Statement]:
+        try:
+            result = client.get_financials(
+                symbol, kind, period, provider="edgar", no_cache=no_cache
+            )
+        except FinanceError as exc:
+            errors[kind + "_" + period] = exc.effective_code
+            return []
+        return sorted(
+            [r for r in result if r.symbol == symbol and r.source == "edgar"],
+            key=lambda r: r.fiscal_date,
+            reverse=True,
+        )
+
+    with reuse_statement_documents():
+        annual = fetch("income")
+        quarters = fetch("income", "discrete")
+        sheets = {
+            r.fiscal_date: r
+            for r in fetch("balance")
+            if isinstance(r, BalanceSheet) and r.period_kind == "instant"
+        }
+        flows = {
+            r.fiscal_date: r
+            for r in fetch("cashflow")
+            if isinstance(r, CashFlow) and r.period_kind == "annual"
+        }
+    periods: list[TrendPeriod] = []
+    for rows, kind in ((annual, "annual"), (quarters, "quarterly")):
+        regular = [
+            r
+            for r in rows
+            if isinstance(r, IncomeStatement) and r.period_kind == kind and r.fiscal_start
+        ]
+        if len(regular) < limit:
+            errors.setdefault(kind, "INSUFFICIENT_HISTORY")
+        periods.extend(
+            trend_period(regular[i:], sheets, flows) for i in range(min(limit, len(regular)))
+        )
+    if not periods:
+        raise InsufficientDataError("No regular EDGAR income periods.")
+    return TrendHistory(
+        symbol=symbol,
+        periods=periods,
+        errors=errors,
+        sources=["edgar"],
+        fetched_at=min(
+            r.fetched_at for r in [*annual, *quarters, *sheets.values(), *flows.values()]
+        ),
+    )

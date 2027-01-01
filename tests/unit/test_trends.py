@@ -1,0 +1,110 @@
+from datetime import date
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from onefinance.core.models import IncomeStatement, StatementCitation
+from onefinance.core.trends import trend_period
+from tests.unit.test_comps import row_fixture
+from tests.unit.test_research import research_client
+from tests.unit.test_valuation import SHEET
+
+
+def income(year: int, revenue: float, q: int = 0) -> IncomeStatement:
+    start = date(year, 3 * q - 2 if q else 1, 1)
+    end = date(year, 3 * q if q else 12, 30 if q in (2, 3) else 31)
+    values = dict(
+        revenue=float(revenue),
+        operating_income=float(revenue - 60),
+        gross_profit=float(revenue - 30),
+        net_income_attributable=float(revenue - 80),
+        pretax_income=40.0,
+        income_tax_expense=10.0,
+    )
+    refs = {k: StatementCitation(start=start, end=end, unit="USD") for k in values}
+    return (
+        row_fixture()
+        .income[0]
+        .model_copy(
+            update=dict(
+                **values,
+                source="edgar",
+                period_kind="quarterly" if q else "annual",
+                fiscal_start=start,
+                fiscal_date=end,
+                citations=refs,
+            )
+        )
+    )
+
+
+def test_annual_trends(tmp_path: Path) -> None:
+    rows = [income(2025 - i, r) for i, r in enumerate([120, 100, 80, 60])]
+    sheets = []
+    for row in rows[:2]:
+        values = dict(total_equity=100.0, total_debt=50.0, cash_and_equivalents=10.0)
+        refs = {
+            k: StatementCitation(
+                unit="USD",
+                end=row.fiscal_date,
+                source_field="StockholdersEquity" if k == "total_equity" else k,
+            )
+            for k in values
+        }
+        sheets.append(
+            SHEET.model_copy(
+                update=dict(
+                    **values,
+                    source="edgar",
+                    period_kind="instant",
+                    fiscal_date=row.fiscal_date,
+                    citations=refs,
+                )
+            )
+        )
+    cash = row_fixture().cashflow
+    assert cash
+    fy = rows[0]
+    cf = cash.model_copy(
+        update=dict(
+            source="edgar",
+            period_kind="annual",
+            fiscal_start=fy.fiscal_start,
+            fiscal_date=fy.fiscal_date,
+            operating_cash_flow=50.0,
+            citations={
+                "operating_cash_flow": StatementCitation(
+                    start=fy.fiscal_start, end=fy.fiscal_date, unit="USD"
+                )
+            },
+        )
+    )
+    with research_client(tmp_path) as client:
+        assert isinstance(client.get_financials, Mock)
+        client.get_financials.side_effect = [rows, [], sheets, [cf]]
+        result = client.get_trends("abc", limit=1)
+    assert result.metadata()["data_quality"] == "partial"
+    m = result.periods[0].metrics
+    assert m["revenue_yoy"] == pytest.approx(0.2)
+    assert m["revenue_yoy_acceleration_pp"] == pytest.approx(-5)
+    assert m["revenue_cagr_3y"] == pytest.approx(2 ** (1 / 3) - 1)
+    assert m["operating_margin_yoy_bps"] == pytest.approx(1000)
+    assert m["incremental_operating_margin_yoy"] == 1
+    assert m["roe"] == 0.4 and m["roic"] == pytest.approx(45 / 140)
+    assert m["cash_conversion"] == 1.25
+    assert m["net_income_attributable_cagr_3y"] is None
+
+
+def test_quarterly_chain() -> None:
+    rows = [income(2025 - i // 4, 120 - i * 10, 4 - i % 4) for i in range(6)]
+    m = trend_period(rows, {}, {}).metrics
+    assert m["revenue_qoq"] == pytest.approx(120 / 110 - 1)
+    assert m["revenue_yoy"] == 0.5 and m["net_income_attributable_yoy"] is None
+    assert m["revenue_yoy_acceleration_pp"] == pytest.approx(100 * (0.5 - (110 / 70 - 1)))
+    rows.pop(2)
+    gap = trend_period(rows, {}, {})
+    assert gap.exclusions["revenue_yoy"] == "insufficient_contiguous_periods"
+    assert gap.metrics["revenue_qoq"] is not None
+    rows[1] = rows[1].model_copy(update={"currency": "EUR"})
+    assert trend_period(rows, {}, {}).metrics["revenue_qoq"] is None

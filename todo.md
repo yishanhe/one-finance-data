@@ -133,7 +133,7 @@ within a priority. Check each item in its implementation commit.
   Build ratios from prices and filings available at each cutoff. Include the
   selection in cache keys. Enable historical scan, diff and replay only when
   inputs qualify. Use annual EDGAR facts at the cutoff close.
-- [ ] R027 **Growth and profitability trends** (Reuse)
+- [x] R027 **Growth and profitability trends** (Reuse)
   Compute YoY and sequential growth, acceleration, CAGR, margin changes in basis
   points, incremental margins, ROIC, ROE and cash conversion with denominator
   policies.

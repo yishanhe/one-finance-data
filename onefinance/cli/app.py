@@ -709,14 +709,14 @@ def quotes(
 # ---------------------------------------------------------------------------
 
 _VALID_STATEMENTS = {"income", "balance", "cashflow"}
-_VALID_PERIODS = {"annual", "quarterly", "ytd", "discrete"}
+_VALID_PERIODS = {"annual", "quarterly", "ytd", "discrete", "ltm"}
 
 
 @app.command()
 def financials(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     statement: str = typer.Option("income", "--statement", help="income|balance|cashflow"),
-    period: str = typer.Option("annual", "--period", help="annual|quarterly|ytd|discrete"),
+    period: str = typer.Option("annual", "--period", help="annual|quarterly|ytd|discrete|ltm"),
     limit: int | None = typer.Option(
         None, "--limit", "-n", help="Max number of periods to return (most recent first)"
     ),
@@ -747,6 +747,8 @@ def financials(
       Fundamental analysis, DCF modeling, period-over-period comparisons.
       EDGAR income and cash flows support ytd for cumulative data and
       discrete for individual quarters, including derived Q4 when possible.
+      Use ltm for the latest twelve months or ending balances. Inspect
+      ltm_coverage for included dates, methods and gaps per metric.
       Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
       enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete
@@ -764,6 +766,7 @@ def financials(
       ofclient financials AAPL --provider edgar --period quarterly --limit 4
       ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2
       ofclient financials AAPL --statement cashflow --period discrete --citations --limit 4
+      ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations
       ofclient financials MSFT --statement balance --period quarterly
     """
     if statement not in _VALID_STATEMENTS:
@@ -777,7 +780,7 @@ def financials(
         _error_exit(
             "financials",
             InvalidArgumentError(
-                f"Invalid period '{period}'. Allowed: annual, quarterly, ytd, discrete"
+                f"Invalid period '{period}'. Allowed: annual, quarterly, ytd, discrete, ltm"
             ),
         )
 

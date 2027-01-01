@@ -140,14 +140,25 @@ class _FiscalRecord(FinanceModel):
     fiscal_quarter: int | None = Field(default=None, ge=1, le=4)
 
 
+class StatementCoverage(FinanceModel):
+    """Per-metric LTM calculation or missing evidence."""
+
+    method: str | None = None
+    included_ends: list[date] = Field(default_factory=list)
+    gaps: list[str] = Field(default_factory=list)
+
+
 class _FinancialStatement(_FiscalRecord):
+    ltm_coverage: dict[str, StatementCoverage] = Field(default_factory=dict)
     as_of: date | None = None
     vintages: dict[str, list[StatementCitation]] = Field(default_factory=dict)
     currency_confirmed: bool = False
     fiscal_date: date
     fiscal_start: date | None = None
     period_days: int | None = None
-    period_kind: Literal["annual", "quarterly", "ytd", "stub", "instant", "unknown"] = "unknown"
+    period_kind: Literal["annual", "quarterly", "ytd", "ltm", "stub", "instant", "unknown"] = (
+        "unknown"
+    )
     filing_date: date | None = None
     accepted_at: datetime | None = None
     acceptance_time_raw: str | None = None

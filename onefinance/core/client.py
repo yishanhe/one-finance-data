@@ -775,6 +775,7 @@ class OneFinanceClient:
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         """Fetch financial statements for *symbol*.
 
+        Use ltm for trailing flows or ending balances with per-field coverage.
         Use ytd or discrete for cumulative or single-quarter EDGAR flows.
         Set as_of to select EDGAR facts available by a completed session.
         vintages retains all eligible reported versions per field. Both
@@ -800,7 +801,8 @@ class OneFinanceClient:
                 )
             else:
                 rows = p.get_financials(sym, statement, period)
-            if not any(usable_statement(row) for row in rows):
+            # Keep the latest window's diagnostics when every LTM metric has gaps.
+            if not any(usable_statement(row) or row.ltm_coverage for row in rows):
                 raise ProviderError(
                     "DATA_NOT_FOUND", f"No usable {statement} statements for {sym}", provider=p.name
                 )

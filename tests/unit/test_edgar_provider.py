@@ -867,3 +867,87 @@ def test_discrete_later_comparative_must_agree(
         assert q2[0].citations["operating_cash_flow"].components["previous"].filed == date(
             2024, 4, 25
         )
+
+
+def test_ltm_complete_quarters_and_citations(tmp_path: Path) -> None:
+    def fake(url: str) -> Any:
+        if "company_tickers" in url:
+            return _TICKERS
+        return {"facts": {"us-gaap": _cumulative_facts()}} if "companyfacts" in url else {}
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=fake),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        args = ["financials", "AAPL", "--period", "ltm", "--statement", "cashflow", "--vintages"]
+        row = invoke(client, args)["data"][0]
+        assert row["period"] == "LTM" and row["period_days"] == 366
+        assert row["operating_cash_flow"] == 100 and row["free_cash_flow"] == 96
+        evidence = row["ltm_coverage"]["operating_cash_flow"]
+        assert evidence["method"] == "four_quarters"
+        assert evidence["included_ends"] == ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31"]
+        assert not evidence["gaps"]
+        assert (
+            row["citations"]["operating_cash_flow"]["components"]["q4_previous"]["raw_value"] == 60
+        )
+        assert row["vintages"]["2024-12-31.operating_cash_flow.current"][0]["raw_value"] == 100
+        assert invoke(client, args)["data"][0] == row
+        past = invoke(client, [*args, "--as-of", "2024-11-01"])
+        assert past["metadata"]["data_quality"] == "partial"
+        assert past["data"][0]["operating_cash_flow"] is None
+        assert (
+            "four_quarters:incomplete_window"
+            in past["data"][0]["ltm_coverage"]["operating_cash_flow"]["gaps"]
+        )
+
+
+def test_ltm_bridge_and_gaps(provider: SecEdgarProvider) -> None:
+    gaap = _cumulative_facts()
+    revenues = gaap["Revenues"]["units"]["USD"]
+    # One current quarter, the previous year and the matching prior quarter.
+    prior = revenues[0]
+    current = dict(prior, fy=2025, start="2025-01-01", end="2025-03-31", filed="2025-04-25", val=25)
+    gaap["Revenues"] = _usd([prior, revenues[3], current])
+    gaap["NetIncomeLoss"] = _usd([current, revenues[3]])
+    with patch.object(
+        provider, "_get_json", side_effect=[_TICKERS, {"facts": {"us-gaap": gaap}}, {}]
+    ):
+        row = provider.get_financials("AAPL", "income", "ltm")[0]
+    assert isinstance(row, IncomeStatement)
+    assert row.revenue == 115 and row.net_income is None and row.eps_diluted is None
+    assert row.fiscal_start == date(2024, 4, 1) and row.fiscal_date == date(2025, 3, 31)
+    assert row.ltm_coverage["revenue"].method == "fy_plus_ytd_less_prior"
+    assert row.citations["revenue"].components["prior_ytd"].raw_value == 10
+    assert "fy_plus_ytd_less_prior:missing:2024-03-31" in row.ltm_coverage["net_income"].gaps
+    assert row.ltm_coverage["eps_diluted"].gaps == ["non_additive"]
+
+
+@pytest.mark.parametrize("issue", ["gap", "tag", "wrong_fy"])
+def test_ltm_rejects_incompatible_or_stale_windows(provider: SecEdgarProvider, issue: str) -> None:
+    gaap = _cumulative_facts()
+    rows = gaap["Revenues"]["units"]["USD"]
+    if issue == "gap":
+        rows.pop(2)
+    elif issue == "tag":
+        gaap["SalesRevenueNet"] = _usd([rows.pop(-1)])
+    else:
+        rows.append(
+            dict(rows[0], fy=2026, start="2025-01-01", end="2025-03-31", filed="2025-04-25")
+        )
+    with patch.object(
+        provider, "_get_json", side_effect=[_TICKERS, {"facts": {"us-gaap": gaap}}, {}]
+    ):
+        row = provider.get_financials("AAPL", "income", "ltm")[0]
+    assert isinstance(row, IncomeStatement) and row.revenue is None
+    assert row.ltm_coverage["revenue"].gaps
+
+
+def test_ltm_balance_uses_ending_observation(provider: SecEdgarProvider) -> None:
+    with patch.object(provider, "_get_json", side_effect=_fake_get):
+        row = provider.get_financials("AAPL", "balance", "ltm")[0]
+    assert isinstance(row, BalanceSheet)
+    assert row.period_kind == "instant" and row.fiscal_start is None
+    assert row.total_assets == row.citations["total_assets"].raw_value
+    assert row.ltm_coverage["total_assets"].method == "ending_balance"
+    assert row.ltm_coverage["total_assets"].included_ends == [row.fiscal_date]

@@ -62,9 +62,12 @@ within a priority. Check each item in its implementation commit.
   Preserve cumulative observations. Derive compatible Q2 and Q3 by differencing
   YTD and Q4 by FY less nine months. Never subtract EPS, shares or balance
   sheets.
-- [ ] R014 **Last twelve months** (Reuse)
+- [x] R014 **Last twelve months** (Reuse)
   Require four consecutive comparable quarters or FY plus current YTD less prior
   YTD. Report included dates, method and gaps per metric. Use ending balances.
+- [ ] R103 **Isolate forced ratio providers** (Reuse)
+  Separate cache and last-known-good entries by requested provider. A failed
+  forced request must never return another provider's ratios.
 - [ ] R026 **Enterprise value bridge** (Reuse)
   Show dated equity value, debt, preferred, minority interests and available
   cash. Expose missing components and compare the result with vendor EV.

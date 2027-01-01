@@ -324,6 +324,7 @@ ofclient financials AAPL --provider fmp --statement cashflow --citations --limit
 ofclient financials AAPL --provider edgar --period quarterly --limit 4
 ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2
 ofclient financials AAPL --statement cashflow --period discrete --citations --limit 4
+ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
@@ -1380,6 +1381,20 @@ revised, the calculation is skipped unless its original value agrees.
 Check `citations[FIELD].components` for both source facts and use
 `--vintages` for their histories. No subtraction is applied to EPS, share
 counts or balances. Missing inputs can leave gaps or null fields.
+
+**Last twelve months.** `financials --period ltm` and
+`get_financials("AAPL", period="ltm")` return one EDGAR row at the latest
+available statement end. Use `--as-of` to move the cutoff back. For each
+mapped metric, `ltm_coverage` lists the method, included period ends and
+gaps. `--citations` includes the source facts behind the arithmetic.
+
+Flow calculations require four consecutive fiscal quarters spanning
+350–380 days, including any compatible derived quarters. The alternative
+uses the prior fiscal year plus current YTD less the same prior-year YTD.
+Mismatched concepts, units and periods leave a gap. Missing windows stay
+at the latest end with unavailable metrics set to null. EPS and weighted
+share counts are non-additive and stay null. Balance sheets retain their
+latest ending balances, dates and period labels.
 
 **Historical statements.** Use `financials --as-of YYYY-MM-DD` for the last
 completed US session through that date. Python, Async and MCP accept

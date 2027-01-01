@@ -461,3 +461,24 @@ async def test_mcp_statement_vintages(tmp_path: Path) -> None:
         row = data["data"][0]
         assert row["revenue"] == 100
         assert row["vintages"]["revenue"] == [row["citations"]["revenue"]]
+
+
+@pytest.mark.asyncio
+async def test_mcp_ltm_cashflow(tmp_path: Path) -> None:
+    from onefinance.providers.edgar import SecEdgarProvider
+    from tests.unit.test_edgar_provider import _TICKERS, _cumulative_facts
+
+    provider = SecEdgarProvider()
+    facts = {"facts": {"us-gaap": _cumulative_facts()}}
+    with (
+        patch.object(provider, "_get_json", side_effect=[_TICKERS, facts, {}]),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        result = await build_server(client).call_tool(
+            "get_financials", {"symbol": "AAPL", "period": "ltm", "statement": "cashflow"}
+        )
+        assert isinstance(result, CallToolResult) and result.structured_content
+        row = result.structured_content["data"][0]
+        assert row["free_cash_flow"] == 96
+        assert row["ltm_coverage"]["operating_cash_flow"]["method"] == "four_quarters"
+        assert "vintages" not in row and "citations" not in row

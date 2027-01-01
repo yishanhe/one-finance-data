@@ -162,6 +162,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
         "ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2",
         "ofclient financials AAPL --statement cashflow --period discrete --citations --limit 4",
+        "ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations",
     ],
     "info": ["ofclient info AAPL"],
     "infos": ["ofclient infos AAPL MSFT"],
@@ -246,7 +247,7 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     (
         "financials",
         "--period",
-    ): {"type": "enum", "allowed": ["annual", "quarterly", "ytd", "discrete"]},
+    ): {"type": "enum", "allowed": ["annual", "quarterly", "ytd", "discrete", "ltm"]},
     ("ratios", "--period"): {"type": "enum", "allowed": ["annual", "quarterly"]},
 }
 

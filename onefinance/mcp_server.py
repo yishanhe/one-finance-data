@@ -207,13 +207,15 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     def get_financials(
         symbol: str,
         statement: Statement = "income",
-        period: Literal["annual", "quarterly", "ytd", "discrete"] = "annual",
+        period: Literal["annual", "quarterly", "ytd", "discrete", "ltm"] = "annual",
         citations: bool = False,
         as_of: date | None = None,
         vintages: bool = False,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
+        Use ltm for the latest twelve months of EDGAR flows or ending balances.
+        Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,
         discrete for single quarters including derived Q4. Check components
         in citations for subtraction inputs. Never difference EPS or shares.

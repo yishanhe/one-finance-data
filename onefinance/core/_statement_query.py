@@ -12,16 +12,16 @@ def statement_query(
     statement: str, period: str, provider: str | None, as_of: str | date | None, vintages: bool
 ) -> dict[str, Any]:
     params: dict[str, Any] = {"statement": statement, "period": period, "provider": provider}
-    if period not in {"annual", "quarterly", "ytd", "discrete"}:
+    if period not in {"annual", "quarterly", "ytd", "discrete", "ltm"}:
         raise InvalidArgumentError(
-            "Use annual, quarterly, ytd or discrete for financial statements."
+            "Use annual, quarterly, ytd, discrete or ltm for financial statements."
         )
     flows = period in {"ytd", "discrete"}
     if flows and statement not in {"income", "cashflow"}:
         raise InvalidArgumentError(
             "Discrete and YTD flows require an income or cash flow statement."
         )
-    if as_of is None and not vintages and not flows:
+    if as_of is None and not vintages and not flows and period != "ltm":
         return params
     if provider not in (None, "edgar"):
         raise InvalidArgumentError(

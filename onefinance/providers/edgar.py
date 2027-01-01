@@ -51,6 +51,7 @@ from onefinance.core.models import (
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._fiscal import acceptance, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._ltm import latest_ltm
 from onefinance.providers._quarters import discrete_quarters
 from onefinance.providers._statements import sec_reference
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
@@ -388,7 +389,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         """Reconstruct income / balance / cashflow statements from XBRL companyfacts.
 
         ``statement``: ``"income"`` | ``"balance"`` | ``"cashflow"``.
-        ``period``: annual, quarterly, ytd or discrete. The latter two are for flows.
+        ``period``: annual, quarterly, ltm, ytd or discrete. The latter two are for flows.
         """
         if statement == "balance" and period in {"discrete", "ytd"}:
             raise ProviderError(
@@ -464,16 +465,23 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 report_dates,
                 accepted,
                 as_of,
-                vintages or (period == "discrete" and mode == "ytd"),
+                vintages or (period in {"discrete", "ltm"} and mode == "ytd"),
             )
 
-        if period == "discrete":
-            results = discrete_quarters(
-                rows_for("quarterly"), rows_for("ytd"), rows_for("annual"), vintages=vintages
+        if period in {"ltm", "discrete"}:
+            quarters, annual = rows_for("quarterly"), rows_for("annual")
+            cumulative = []
+            if statement != "balance":
+                cumulative = rows_for("ytd")
+                quarters = discrete_quarters(quarters, cumulative, annual, vintages=vintages)
+            results = (
+                latest_ltm(quarters, cumulative, annual, list(tag_map), vintages=vintages)
+                if period == "ltm"
+                else quarters
             )
         else:
             results = rows_for(period)
-        if not results and (as_of is not None or period in {"discrete", "ytd"}):
+        if not results and (as_of is not None or period in {"discrete", "ytd", "ltm"}):
             # A historical gap must not negative-cache the current statement.
             raise ProviderError(
                 "DATA_NOT_FOUND",

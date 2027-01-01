@@ -108,3 +108,43 @@ def test_quarterly_chain() -> None:
     assert gap.metrics["revenue_qoq"] is not None
     rows[1] = rows[1].model_copy(update={"currency": "EUR"})
     assert trend_period(rows, {}, {}).metrics["revenue_qoq"] is None
+
+
+def test_quality_cash_cycle_prior_balances_and_gap() -> None:
+    from onefinance.core.earnings_quality import build_quality
+    from onefinance.core.models import BalanceSheet
+
+    rows = [income(2025 - i // 4, 120 if i == 0 else 100, 4 - i % 4) for i in range(5)]
+    current = rows[0]
+    rows[0] = current.model_copy(
+        update=dict(
+            cost_of_revenue=60.0,
+            citations={**current.citations, "cost_of_revenue": current.citations["revenue"]},
+        )
+    )
+    sheets: dict[date, BalanceSheet] = {}
+    for i, ar, inv in [(0, 15, 12), (1, 9, 6), (4, 10, 10)]:
+        end = rows[i].fiscal_date
+        values = dict(accounts_receivable=float(ar), inventory=float(inv), accounts_payable=6.0)
+        sheets[end] = SHEET.model_copy(
+            update=dict(
+                **values,
+                source="edgar",
+                period_kind="instant",
+                fiscal_date=end,
+                citations={k: StatementCitation(unit="USD", end=end) for k in values},
+            )
+        )
+    periods = [trend_period(rows[i:], sheets, {}) for i in range(5)]
+    q = build_quality(periods, rows, sheets, [])
+    m = q.periods[0].metrics
+    assert m["accounts_receivable_vs_revenue_pp"] == pytest.approx(30)
+    assert m["inventory_vs_revenue_pp"] == pytest.approx(0)
+    assert m["cash_conversion_cycle_days"] == pytest.approx(92 * (12 / 120 + 9 / 60 - 6 / 60))
+    assert m["free_cash_flow"] is None and q.periods[0].net_to_cash.status == "unavailable"
+    assert q.quarters["operating_income_qoq_change"].status == "single_positive"
+    rows.pop(1)
+    broken = build_quality([trend_period(rows[i:], sheets, {}) for i in range(4)], rows, sheets, [])
+    assert broken.gaps == [{"after": date(2025, 6, 30), "before": date(2025, 10, 1)}]
+    assert broken.quarters["operating_income"].status == "positive_unconfirmed"
+    assert broken.periods[0].metrics["accounts_receivable_vs_revenue_pp"] is None

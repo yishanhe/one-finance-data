@@ -1032,3 +1032,59 @@ def test_only_operating_cash_interest_excluding_capitalized(provider: SecEdgarPr
         citation = row.citations["cash_interest_paid_excluding_capitalized"]
         assert citation.tag == "us-gaap:InterestPaidNet" and citation.cik == "0000320193"
         assert citation.accession == "0001140361-24-000123"
+
+
+def test_quality_bridges_use_discrete_cited_adjustments(tmp_path: Path) -> None:
+    gaap = _cumulative_facts()
+    rows = gaap["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+    for tag, values in {
+        "OperatingIncomeLoss": [9, 28, 42, 72],
+        "IncomeTaxExpenseBenefit": [3, 9, 15, 23],
+        "NonoperatingIncomeExpense": [-1, -2, 3, 1],
+        (
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+            "ExtraordinaryItemsNoncontrollingInterest"
+        ): [8, 26, 45, 73],
+        "InterestIncomeExpenseNonoperatingNet": [-1, -2, -3, -4],
+        "ResearchAndDevelopmentExpense": [1, 2, 3, 7],
+        "SellingGeneralAndAdministrativeExpense": [2, 4, 7, 12],
+        "DepreciationDepletionAndAmortization": [4, 10, 16, 26],
+        "ShareBasedCompensation": [0, 3, 6, 13],
+        "DeferredIncomeTaxExpenseBenefit": [1, 2, 3, 5],
+        "DeferredIncomeTaxesAndTaxCredits": [1, 2, 3, 3],
+        "IncreaseDecreaseInAccountsReceivable": [3, 4, 9, 13],
+        "IncreaseDecreaseInAccountsPayable": [1, 4, 6, 9],
+        "IncreaseDecreaseInInventories": [1, 2, 6, 2],
+    }.items():
+        gaap[tag] = _usd([dict(r, val=v) for r, v in zip(rows, values, strict=True)])
+
+    def fake(url: str) -> Any:
+        if "company_tickers" in url:
+            return _TICKERS
+        return {"facts": {"us-gaap": gaap}} if "companyfacts" in url else {}
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=fake),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        result = client.get_trends("AAPL", limit=4, quality=True)
+        q = result.quality
+        assert q and not q.gaps and not q.coverage
+        q4 = next(p for p in q.periods if p.period_kind == "quarterly")
+        assert q4.operating_to_net.status == q4.net_to_cash.status == "balanced"
+        assert q4.net_to_cash.start == 20 and q4.net_to_cash.end == 40
+        assert q4.net_to_cash.effects["increase_in_receivables"] == -4
+        assert q4.net_to_cash.effects["increase_in_inventory"] == 4
+        assert q4.net_to_cash.effects["increase_in_payables"] == 3
+        assert q4.net_to_cash.effects["deferred_tax_adjustment"] == 0
+        assert "deferred_tax_expense" not in q4.net_to_cash.effects
+        assert "net_nonoperating_interest" not in q4.operating_to_net.effects
+        assert q4.inputs["increase_in_inventory"].citation.components["previous"].raw_value == 6
+        assert q4.metrics["accruals"] == -20 and q4.metrics["cash_to_earnings"] == 2
+        assert q4.metrics["free_cash_flow"] == 39
+        assert q4.metrics["research_and_development_to_revenue"] == 0.1
+        assert q4.metrics["sga_expenses_to_revenue"] == 0.125
+        assert q.quarters["stock_based_compensation"].nonzero_streak == 3
+        assert q.quarters["operating_cash_flow_qoq_change"].positive_streak == 3
+        assert q.periods[0].exclusions["net_to_cash"] == "unexplained_residual"

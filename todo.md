@@ -318,7 +318,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R061 **Fundamental screens** (Reuse)
   Extend live scan with value, quality, growth, income and short filters.
   Combine with existing technical checks and explain each pass, fail or unknown.
-- [ ] R062 **Earnings quality** (Reuse)
+- [x] R062 **Earnings quality** (Reuse)
   Measure accruals, operating cash versus earnings, receivables and inventory
   growth versus revenue, cash cycle and persistent adjustments. Expose
   contributing observations.
@@ -410,6 +410,12 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R144 **Filing-specific operating cash adjustments** (Adapter)
+  Match issuer extension tags and displayed signs to the actual cash flow
+  statement before replacing standard fact contributions in R062. Verify
+  MSFT's combined depreciation, amortization and other line and the combined
+  investment and derivative gains line. Keep partial totals and residuals
+  visible when scope or labels cannot be matched.
 - [ ] R143 **Debt evidence for fiscal-year ROIC** (Adapter)
   Identify which opening or closing debt component is missing in `trends`
   and `scan`. Check issuer-specific short borrowings and commercial paper

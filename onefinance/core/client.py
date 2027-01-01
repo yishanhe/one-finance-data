@@ -848,11 +848,13 @@ class OneFinanceClient:
             interval=interval,
         )
 
-    def get_trends(self, symbol: str, *, limit: int = 3, no_cache: bool = False) -> TrendHistory:
-        """Measure annual and quarterly growth, margins, returns and cash conversion."""
+    def get_trends(
+        self, symbol: str, *, limit: int = 3, no_cache: bool = False, quality: bool = False
+    ) -> TrendHistory:
+        """Measure growth and profitability. Set quality for cited earnings and cash bridges."""
         from onefinance.core.trends import build_trends
 
-        return build_trends(self, symbol, limit, no_cache)
+        return build_trends(self, symbol, limit, no_cache, quality)
 
     def get_wacc(
         self,

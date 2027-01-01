@@ -220,6 +220,10 @@ class IncomeStatement(_FinancialStatement):
     # Parent-attributable earnings and period-weighted share counts.
     # Preferred dividends can make EPS use income available to common instead.
     net_income_attributable: float | None = None
+    selling_and_marketing: float | None = None
+    general_and_administrative: float | None = None
+    net_nonoperating_interest: float | None = None
+    consolidated_net_income: float | None = None
     net_income_common: float | None = None
     weighted_avg_shares_basic: float | None = None
     weighted_avg_shares_diluted: float | None = None
@@ -310,6 +314,28 @@ class CashFlow(_FinancialStatement):
     depreciation_and_amortization: float | None = None
     change_in_working_capital: float | None = None
     stock_based_compensation: float | None = None
+    # Reported XBRL signs. An increase in an asset reduces operating cash.
+    depreciation_amortization_accretion: float | None = None
+    deferred_tax_adjustment: float | None = None
+    investment_gain_loss: float | None = None
+    increase_in_accounts_and_other_receivables: float | None = None
+    increase_in_retail_inventory: float | None = None
+    increase_in_accrued_liabilities: float | None = None
+    increase_in_accrued_taxes: float | None = None
+    increase_in_accrued_income_taxes: float | None = None
+    increase_in_contract_liability: float | None = None
+    increase_in_other_current_assets: float | None = None
+    increase_in_other_noncurrent_assets: float | None = None
+    increase_in_other_current_liabilities: float | None = None
+    increase_in_other_noncurrent_liabilities: float | None = None
+    deferred_tax_expense: float | None = None
+    other_noncash_income: float | None = None
+    increase_in_receivables: float | None = None
+    increase_in_other_receivables: float | None = None
+    increase_in_inventory: float | None = None
+    increase_in_other_operating_assets: float | None = None
+    increase_in_payables: float | None = None
+    increase_in_other_operating_liabilities: float | None = None
     common_stock_repurchased: float | None = None
     cash_beginning: float | None = None
     cash_ending: float | None = None

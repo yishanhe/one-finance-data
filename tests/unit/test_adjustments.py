@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -52,3 +53,13 @@ def test_adjustments(tmp_path: Path) -> None:
         ):
             with pytest.raises(InvalidArgumentError):
                 client.get_adjustments("ABC", disclosures=[{**disclosure(), **bad_input}])
+        prior = fy.model_copy(update={"fiscal_date": date(2024, 12, 15)})
+        client.get_financials.side_effect = lambda s, k, *a, **kw: (
+            [fy, prior] if k == "income" else []
+        )
+        earlier = {**disclosure(), "fiscal_date": "2024-12-15"}
+        for adjusted, expected in [(106, {"Awards", "Tax impact"}), (107, set())]:
+            result = client.get_adjustments(
+                "ABC", disclosures=[disclosure(), {**earlier, "adjusted": adjusted}]
+            )
+            assert {r.label for r in result.repeated_adjustments} == expected

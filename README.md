@@ -1465,6 +1465,60 @@ ROIC divides operating income after effective tax (0–100%) by average
 parent equity plus debt less cash. Both capital endpoints must be
 positive. See `comparisons`, `exclusions` and `errors` for coverage.
 
+**Earnings quality.** Use `ofclient trends AAPL --quality --limit 4` or
+`get_trends("AAPL", quality=True, limit=4)` in Python, Async or MCP.
+This adds quarterly balance sheets and discrete cash flows to the EDGAR
+queries. To inspect a smaller result, use either command below.
+
+```bash
+ofclient trends AAPL --quality --limit 4 --fields quality.quarters
+ofclient trends MSFT --quality --limit 4 --fields quality.periods.0.net_to_cash
+```
+
+Each `quality.periods[]` row identifies its dates, day count and currency.
+`inputs` retains values and filing citations, including components of
+derived quarters. Check `exclusions` for absent or incompatible evidence.
+
+- `operating_to_net` starts at operating income, adds nonoperating income
+  and subtracts tax expense. Separate net interest enters only when needed
+  to reconcile to reported pretax income. `earnings_field` identifies the
+  selected profit measure. Consolidated `ProfitLoss` takes priority when
+  available. Otherwise verify the scope of the cited `net_income` fact.
+- `net_to_cash` uses signed cash effects from matched facts. Increases in
+  operating assets reduce cash and increases in operating liabilities add
+  cash. The bridge reverses investment gains and other noncash income.
+  Combined balances take precedence over overlapping components. A cash
+  flow deferred tax adjustment takes precedence over deferred tax expense.
+  These are calculated contributions from company facts. Custom issuer
+  lines and broader totals can differ from the filing's cash flow layout.
+  Both bridges show the residual as end less start less included effects.
+  `balanced` means the observed arithmetic ties. A nonzero difference is
+  `unexplained`. Missing endpoints give `unavailable`.
+- Accruals equal earnings less operating cash. The accrual ratio uses
+  average assets. Cash conversion needs positive earnings. Free cash flow
+  subtracts nonnegative capex from operating cash. Margins, R&D and SG&A
+  use revenue as denominator. SG&A can use both selling and marketing and
+  general and administrative expenses when no combined amount is available.
+- The [cash conversion cycle](https://corporatefinanceinstitute.com/resources/accounting/cash-conversion-cycle/)
+  uses average opening and ending balances and actual fiscal days.
+  Receivable days use revenue as the sales proxy. Inventory and payable
+  days use cost of revenue. The cycle adds the first two and subtracts
+  payable days. Growth spreads compare ending receivables and inventory
+  growth with revenue growth in percentage points. Ratios are fractions.
+- `quality.quarters` checks up to four latest contiguous quarters within
+  `--limit`. Read both the levels and the sequential changes in currency
+  units. Two or more consecutive positive observations give
+  `consecutive_positive`. A prior zero or loss gives `single_positive`.
+  A missing comparison gives `positive_unconfirmed`. A missing current
+  observation gives `unknown`. Signed adjustments also show the nonzero
+  count and streak. Check `coverage` and `gaps` before inferring persistence.
+
+For issuer non-GAAP items, `adjustments` returns `repeated_adjustments`
+when the same metric, currency, category and label have nonzero entries
+at two or more distinct reconciled fiscal ends. Inspect each cited item.
+These dates can be nonconsecutive. Missing disclosures give no evidence
+about whether the expense recurred.
+
 **DCF drivers.** `ofclient drivers MSFT --limit 3` or
 `get_drivers("MSFT", limit=3)` returns up to five Yahoo fiscal years
 (default five). Missing years and inputs are flagged. Inspect citations

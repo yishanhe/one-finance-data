@@ -248,7 +248,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient adjustments MSFT --limit 1",
         "ofclient adjustments CRM --release latest --with-guidance",
     ],
-    "trends": ["ofclient trends MSFT --limit 1"],
+    "trends": [
+        "ofclient trends MSFT --limit 1",
+        "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
+    ],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
     "dcf-model": [
         "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
@@ -923,7 +926,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.audit.models import AuditEntry, AuditStats
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
-    from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod
+    from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod, RepeatedAdjustment
     from onefinance.core.bands import ValuationBands
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
@@ -1096,10 +1099,22 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["row_fields"] = describe(Listing)["fields"]
         if name == "adjustments":
             base["period_fields"] = describe(AdjustmentPeriod)["fields"]
+            base["repeated_adjustment_fields"] = describe(RepeatedAdjustment)["fields"]
             base["release_fields"] = describe(IssuerBridge)["fields"]
             base["guidance_fields"] = describe(GuidanceHistory)["fields"]
         if name == "trends":
+            from onefinance.core.earnings_quality import (
+                Bridge,
+                EarningsQuality,
+                QualityPeriod,
+                QuarterRun,
+            )
+
             base["period_fields"] = describe(TrendPeriod)["fields"]
+            base["quality_fields"] = describe(EarningsQuality)["fields"]
+            base["quality_period_fields"] = describe(QualityPeriod)["fields"]
+            base["bridge_fields"] = describe(Bridge)["fields"]
+            base["quarter_run_fields"] = describe(QuarterRun)["fields"]
         if name == "dcf-model":
             base["projection_fields"] = describe(Projection)["fields"]
             base["sensitivity_fields"] = describe(Sensitivity)["fields"]

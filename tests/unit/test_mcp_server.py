@@ -732,12 +732,22 @@ async def test_trends_cli_mcp(tmp_path: Path) -> None:
 
     with research_client(tmp_path) as client:
         assert isinstance(client.get_financials, Mock)
-        client.get_financials.side_effect = [[income(2025, 120), income(2024, 100)], [], [], []] * 2
-        result = invoke(client, ["trends", "ABC", "--limit", "1"])
-        response = await build_server(client).call_tool("get_trends", {"symbol": "ABC", "limit": 1})
+        client.get_financials.side_effect = [
+            [income(2025, 120), income(2024, 100)],
+            [],
+            [],
+            [],
+            [],
+            [],
+        ] * 2
+        result = invoke(client, ["trends", "ABC", "--limit", "1", "--quality"])
+        response = await build_server(client).call_tool(
+            "get_trends", {"symbol": "ABC", "limit": 1, "quality": True}
+        )
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert result["data"]["periods"][0]["metrics"]["revenue_yoy"] == pytest.approx(0.2)
+        assert "missing_latest_quarter" in result["data"]["quality"]["coverage"]
 
 
 @pytest.mark.asyncio

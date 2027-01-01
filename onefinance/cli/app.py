@@ -800,6 +800,7 @@ def adjustments(
     """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
     Supply signed adjustments in whole currency units or per diluted share.
     Inspect exclusions, citations and residuals. Vendor normalization is separate.
+    repeated_adjustments groups nonzero items across reconciled fiscal ends.
 
     EXAMPLES
       ofclient adjustments MSFT --limit 1
@@ -848,6 +849,11 @@ def trends(
     limit: int = typer.Option(
         3, min=1, max=20, help="Latest fiscal years and discrete quarters per frequency."
     ),
+    quality: bool = typer.Option(
+        False,
+        "--quality",
+        help="Cited earnings and cash bridges, accruals, cash cycle and consecutive quarters.",
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -859,11 +865,12 @@ def trends(
 
     EXAMPLES
       ofclient trends MSFT --limit 1
+      ofclient trends AAPL --quality --limit 4 --fields quality.quarters
     """
     try:
         client = _make_client(config)
         with capture_cache_activity() as activity:
-            result = client.get_trends(symbol, limit=limit, no_cache=no_cache)
+            result = client.get_trends(symbol, limit=limit, no_cache=no_cache, quality=quality)
         _emit(
             make_envelope(
                 "trends", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}

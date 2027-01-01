@@ -125,6 +125,12 @@ _INCOME_TAGS: dict[str, list[str]] = {
     "interest_expense": ["InterestExpense"],
     "net_interest_income": ["InterestIncomeExpenseNet"],
     "operating_expenses": ["OperatingExpenses"],
+    "research_and_development": ["ResearchAndDevelopmentExpense"],
+    "sga_expenses": ["SellingGeneralAndAdministrativeExpense"],
+    "selling_and_marketing": ["SellingAndMarketingExpense"],
+    "general_and_administrative": ["GeneralAndAdministrativeExpense"],
+    "net_nonoperating_interest": ["InterestIncomeExpenseNonoperatingNet"],
+    "consolidated_net_income": ["ProfitLoss"],
     "nonoperating_income": ["NonoperatingIncomeExpense"],
     "preferred_dividends": ["DividendsPreferredStock"],
     "net_income_attributable": ["NetIncomeLoss"],
@@ -139,6 +145,7 @@ _INCOME_TAGS: dict[str, list[str]] = {
 }
 _BALANCE_TAGS: dict[str, list[str]] = {
     "total_assets": ["Assets"],
+    "inventory": ["InventoryNet"],
     "total_liabilities": ["Liabilities"],
     "total_equity": [
         "StockholdersEquity",
@@ -157,6 +164,32 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
         "PaymentsForCapitalImprovements",
     ],
     "cash_interest_paid_excluding_capitalized": ["InterestPaidNet"],
+    "depreciation_and_amortization": [
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortization",
+    ],
+    "stock_based_compensation": ["ShareBasedCompensation"],
+    "depreciation_amortization_accretion": ["DepreciationAmortizationAndAccretionNet"],
+    "deferred_tax_adjustment": ["DeferredIncomeTaxesAndTaxCredits"],
+    "investment_gain_loss": ["GainLossOnInvestments"],
+    "increase_in_accounts_and_other_receivables": ["IncreaseDecreaseInAccountsAndOtherReceivables"],
+    "increase_in_retail_inventory": ["IncreaseDecreaseInRetailRelatedInventories"],
+    "increase_in_accrued_liabilities": ["IncreaseDecreaseInAccruedLiabilities"],
+    "increase_in_accrued_taxes": ["IncreaseDecreaseInAccruedTaxesPayable"],
+    "increase_in_accrued_income_taxes": ["IncreaseDecreaseInAccruedIncomeTaxesPayable"],
+    "increase_in_contract_liability": ["IncreaseDecreaseInContractWithCustomerLiability"],
+    "increase_in_other_current_assets": ["IncreaseDecreaseInOtherCurrentAssets"],
+    "increase_in_other_noncurrent_assets": ["IncreaseDecreaseInOtherNoncurrentAssets"],
+    "increase_in_other_current_liabilities": ["IncreaseDecreaseInOtherCurrentLiabilities"],
+    "increase_in_other_noncurrent_liabilities": ["IncreaseDecreaseInOtherNoncurrentLiabilities"],
+    "deferred_tax_expense": ["DeferredIncomeTaxExpenseBenefit"],
+    "other_noncash_income": ["OtherNoncashIncomeExpense"],
+    "increase_in_receivables": ["IncreaseDecreaseInAccountsReceivable"],
+    "increase_in_other_receivables": ["IncreaseDecreaseInOtherReceivables"],
+    "increase_in_inventory": ["IncreaseDecreaseInInventories"],
+    "increase_in_other_operating_assets": ["IncreaseDecreaseInOtherOperatingAssets"],
+    "increase_in_payables": ["IncreaseDecreaseInAccountsPayable"],
+    "increase_in_other_operating_liabilities": ["IncreaseDecreaseInOtherOperatingLiabilities"],
     "dividends_paid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
 }
 
@@ -557,9 +590,10 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         else:
             results = rows_for(period)
         if not results and (
-            prospectus_rows or as_of is not None or period in {"discrete", "ytd", "ltm"}
+            contexts or prospectus_rows or as_of is not None or period in {"discrete", "ytd", "ltm"}
         ):
-            # A historical gap must not negative-cache the current statement.
+            # A missing period or statement for a known 10-K/Q filer must not
+            # negative-cache other statements under the same financials endpoint.
             raise ProviderError(
                 "DATA_NOT_FOUND",
                 f"No eligible {period} {statement} facts for {sym}"
@@ -691,6 +725,12 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         interest_expense=val("interest_expense"),
                         net_interest_income=val("net_interest_income"),
                         operating_expenses=val("operating_expenses"),
+                        research_and_development=val("research_and_development"),
+                        sga_expenses=val("sga_expenses"),
+                        selling_and_marketing=val("selling_and_marketing"),
+                        general_and_administrative=val("general_and_administrative"),
+                        net_nonoperating_interest=val("net_nonoperating_interest"),
+                        consolidated_net_income=val("consolidated_net_income"),
                         nonoperating_income=val("nonoperating_income"),
                         preferred_dividends=val("preferred_dividends"),
                         net_income_attributable=val("net_income_attributable"),
@@ -707,6 +747,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         **calendar,
                         citations=citations,
                         total_assets=val("total_assets"),
+                        inventory=val("inventory"),
                         total_liabilities=val("total_liabilities"),
                         total_equity=val("total_equity"),
                         **{field: val(field) for field in CAPITAL_TAGS},

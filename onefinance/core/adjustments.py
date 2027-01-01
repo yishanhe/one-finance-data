@@ -75,12 +75,47 @@ class AdjustmentPeriod(FinanceModel):
     exclusions: dict[str, str]
 
 
+class RepeatedAdjustment(FinanceModel):
+    metric: str
+    currency: str
+    category: str
+    label: str
+    observations: dict[str, list[Adjustment]]
+
+
+def _repeated(periods: list[AdjustmentPeriod]) -> list[RepeatedAdjustment]:
+    """Count distinct reconciled fiscal ends. Do not infer continuity across releases."""
+    groups: dict[tuple[str, str, str, str], dict[str, list[Adjustment]]] = {}
+    for row in periods:
+        for metric, check in row.issuer.items():
+            if check.status != "reconciled":
+                continue
+            for item in check.disclosure.items:
+                if item.amount:
+                    key = (metric, row.currency, item.category, item.label)
+                    groups.setdefault(key, {}).setdefault(row.fiscal_date.isoformat(), []).append(
+                        item
+                    )
+    return [
+        RepeatedAdjustment(
+            metric=metric,
+            currency=currency,
+            category=category,
+            label=label,
+            observations=observations,
+        )
+        for (metric, currency, category, label), observations in groups.items()
+        if len(observations) >= 2
+    ]
+
+
 class AdjustmentBridge(FinanceModel):
     symbol: str
     periods: list[AdjustmentPeriod]
     sources: list[str]
     fetched_at: datetime
     errors: dict[str, str]
+    repeated_adjustments: list[RepeatedAdjustment] = Field(default_factory=list)
     release: IssuerBridge | None = None
     guidance: GuidanceHistory | None = None
 
@@ -281,6 +316,7 @@ def build_adjustments(
     return AdjustmentBridge(
         symbol=symbol,
         periods=periods,
+        repeated_adjustments=_repeated(periods),
         sources=sources,
         release=bridge,
         guidance=guidance,

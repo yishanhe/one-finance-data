@@ -419,7 +419,8 @@ def build_server(
         Set release to latest or an 8-K accession for quarterly results. Use
         with_guidance to check the same exhibit for management ranges.
         Supply signed adjustments in whole currency units or per diluted share.
-        Inspect exclusions, citations and residuals. Vendor normalization is separate."""
+        Inspect exclusions, citations and residuals. Vendor normalization is separate.
+        repeated_adjustments groups nonzero items across reconciled fiscal ends."""
         return _call(
             "adjustments",
             lambda: c().get_adjustments(
@@ -437,11 +438,17 @@ def build_server(
         )
 
     @tool
-    def get_trends(symbol: str, limit: int = 3, no_cache: bool = False) -> dict[str, Any]:
-        """Measure annual and quarterly growth, margins, returns and cash conversion."""
+    def get_trends(
+        symbol: str, limit: int = 3, no_cache: bool = False, quality: bool = False
+    ) -> dict[str, Any]:
+        """Measure annual and quarterly growth, margins, returns and cash conversion.
+
+        Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
+        Use limit=4 for four consecutive quarterly observations, subject to coverage.
+        """
         return _call(
             "trends",
-            lambda: c().get_trends(symbol, limit=limit, no_cache=no_cache),
+            lambda: c().get_trends(symbol, limit=limit, no_cache=no_cache, quality=quality),
             quality=lambda r: r.metadata(),
         )
 

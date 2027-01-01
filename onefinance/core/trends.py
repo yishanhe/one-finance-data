@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from onefinance.core._symbols import normalize_symbol
+from onefinance.core.earnings_quality import EarningsQuality, build_quality
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
 from onefinance.core.quality import statement_quality
@@ -32,9 +33,14 @@ class TrendHistory(FinanceModel):
     errors: dict[str, str]
     sources: list[str]
     fetched_at: datetime
+    quality: EarningsQuality | None = None
 
     def metadata(self) -> dict[str, Any]:
-        partial = self.errors or any(p.exclusions for p in self.periods)
+        partial = (
+            self.errors
+            or any(p.exclusions for p in self.periods)
+            or (self.quality and self.quality.partial())
+        )
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
 
@@ -219,7 +225,9 @@ def trend_period(
     )
 
 
-def build_trends(client: OneFinanceClient, symbol: str, limit: int, no_cache: bool) -> TrendHistory:
+def build_trends(
+    client: OneFinanceClient, symbol: str, limit: int, no_cache: bool, quality: bool = False
+) -> TrendHistory:
     symbol = normalize_symbol(symbol)
     if not 1 <= limit <= 20:
         raise InvalidArgumentError("Choose 1–20 periods per frequency.")
@@ -252,7 +260,25 @@ def build_trends(client: OneFinanceClient, symbol: str, limit: int, no_cache: bo
             for r in fetch("cashflow")
             if isinstance(r, CashFlow) and r.period_kind == "annual"
         }
+        quarter_flows: list[CashFlow] = []
+        if quality:
+            # Fiscal year-end instant balances come from 10-Ks.
+            sheets.update(
+                {
+                    r.fiscal_date: r
+                    for r in fetch("balance", "quarterly")
+                    if isinstance(r, BalanceSheet)
+                    and r.period_kind == "instant"
+                    and r.fiscal_date not in sheets
+                }
+            )
+            quarter_flows = [
+                r
+                for r in fetch("cashflow", "discrete")
+                if isinstance(r, CashFlow) and r.period_kind == "quarterly"
+            ]
     periods: list[TrendPeriod] = []
+    incomes: list[IncomeStatement] = []
     for rows, kind in ((annual, "annual"), (quarters, "quarterly")):
         regular = [
             r
@@ -261,6 +287,7 @@ def build_trends(client: OneFinanceClient, symbol: str, limit: int, no_cache: bo
         ]
         if len(regular) < limit:
             errors.setdefault(kind, "INSUFFICIENT_HISTORY")
+        incomes.extend(regular)
         periods.extend(
             trend_period(regular[i:], sheets, flows) for i in range(min(limit, len(regular)))
         )
@@ -272,6 +299,10 @@ def build_trends(client: OneFinanceClient, symbol: str, limit: int, no_cache: bo
         errors=errors,
         sources=["edgar"],
         fetched_at=min(
-            r.fetched_at for r in [*annual, *quarters, *sheets.values(), *flows.values()]
+            r.fetched_at
+            for r in [*annual, *quarters, *sheets.values(), *flows.values(), *quarter_flows]
         ),
+        quality=build_quality(periods, incomes, sheets, [*flows.values(), *quarter_flows])
+        if quality
+        else None,
     )

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.research import ResearchBatch
+    from onefinance.core.revisions import Revisions
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
@@ -386,6 +387,27 @@ class AsyncOneFinanceClient:
             provider=provider,
             last_reported=last_reported,
             estimates=estimates,
+            no_cache=no_cache,
+        )
+
+    async def get_revisions(
+        self,
+        symbol: str,
+        *,
+        provider: str | None = None,
+        estimates: list[dict[str, Any]] | None = None,
+        history: list[dict[str, Any]] | None = None,
+        release_at: str | None = None,
+        no_cache: bool = False,
+    ) -> Revisions:
+        """Compare dated consensus for the same fiscal period over 7, 30 and 90 days."""
+        return await asyncio.to_thread(
+            self._client.get_revisions,
+            symbol,
+            provider=provider,
+            estimates=estimates,
+            history=history,
+            release_at=release_at,
             no_cache=no_cache,
         )
 

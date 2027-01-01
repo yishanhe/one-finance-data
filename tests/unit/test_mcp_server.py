@@ -784,3 +784,31 @@ async def test_ntm_input_cli_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert result["metadata"]["cache_status"] == "bypass"
+
+
+@pytest.mark.asyncio
+async def test_revisions_cli_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+    from tests.unit.test_revisions import row
+
+    with research_client(tmp_path) as client:
+        current = [row("2027-04-01", 4)]
+        before = [row("2027-03-25", 2)]
+        file = tmp_path / "input.json"
+        file.write_text(json.dumps(before))
+        saved = invoke(
+            client,
+            ["revisions", "ABC", "--input", str(file), "--archive", str(tmp_path), "--record"],
+        )
+        file.write_text(json.dumps(current))
+        result = invoke(
+            client, ["revisions", "ABC", "--input", str(file), "--archive", str(tmp_path)]
+        )
+        response = await build_server(client).call_tool(
+            "get_revisions",
+            dict(symbol="ABC", estimates=current, history=[saved["data"]["snapshot"]]),
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]
+        assert result["data"]["revisions"][0]["changes"]["7d"]["change_pct"] == 100

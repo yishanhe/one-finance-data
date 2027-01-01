@@ -453,6 +453,29 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_revisions(
+        symbol: str,
+        provider: str | None = None,
+        estimates: list[dict[str, Any]] | None = None,
+        history: list[dict[str, Any]] | None = None,
+        release_at: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare dated consensus for the same fiscal period over 7, 30 and 90 days."""
+        return _call(
+            "revisions",
+            lambda: c().get_revisions(
+                symbol,
+                provider=provider,
+                estimates=estimates,
+                history=history,
+                release_at=release_at,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

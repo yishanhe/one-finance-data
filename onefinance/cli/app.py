@@ -1093,6 +1093,79 @@ def ntm(
 
 
 @app.command()
+def revisions(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    path: str | None = typer.Option(
+        None, "--input", help="Saved estimates JSON for the current observation."
+    ),
+    archive: str | None = typer.Option(
+        None, "--archive", help="Directory of immutable estimate snapshots."
+    ),
+    record: bool = typer.Option(False, "--record", help="Append the daily snapshot to --archive."),
+    release_at: str | None = typer.Option(
+        None, "--release-at", help="Record a pre-release snapshot for an ISO timestamp with offset."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare dated consensus for the same fiscal period over 7, 30 and 90 days.
+
+    EXAMPLES
+      ofclient revisions MSFT --provider alpha_vantage
+    """
+    try:
+        from pathlib import Path
+
+        from onefinance.core.revisions import read_archive, save_snapshot
+
+        if record and not archive:
+            raise InvalidArgumentError("--record requires --archive.")
+        if release_at and not record:
+            raise InvalidArgumentError("--release-at requires --record.")
+        history = read_archive(Path(archive), symbol) if archive else None
+        estimates = None
+        if path:
+            try:
+                raw = json.loads(Path(path).read_text(encoding="utf-8"))
+                estimates = raw.get("data") if isinstance(raw, dict) else raw
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read estimates JSON.") from exc
+            if not isinstance(estimates, list):
+                raise InvalidArgumentError("Expected estimates rows.")
+        if record:
+            no_cache = True
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_revisions(
+                symbol,
+                provider=provider,
+                estimates=estimates,
+                history=history,
+                release_at=release_at,
+                no_cache=no_cache,
+            )
+        metadata = {**activity.metadata, **result.metadata()}
+        data = result.model_dump(mode="json")
+        if fields is not None:
+            from onefinance.cli.views import select_fields
+
+            data = select_fields(data, fields)
+            metadata["fields"] = [key.strip() for key in fields.split(",")]
+        if record and archive:
+            if metadata.get("cache_status") == "stale":
+                raise InvalidArgumentError("Cannot archive a stale fallback.")
+            metadata["recorded"] = save_snapshot(Path(archive), result.snapshot).name
+        _emit(make_envelope("revisions", data, metadata), fmt)
+    except FinanceError as exc:
+        _error_exit("revisions", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

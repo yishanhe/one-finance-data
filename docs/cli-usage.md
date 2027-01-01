@@ -876,6 +876,33 @@ Python and MCP accept the row array as `estimates`. Use consistent share
 units across forecasts. Unknown currency or EPS methodology remains null.
 Yahoo often supplies only two quarters, yielding partial coverage.
 
+**Estimate revisions.** `ofclient revisions MSFT --provider alpha_vantage`
+compares means for the same source, metric, frequency and fiscal end.
+Exact 7/30/90 calendar-day baselines use Eastern retrieval dates.
+`difference` is current minus prior, and `change_pct` uses the absolute
+prior value as denominator. A zero base leaves the percentage null.
+When daily history is missing, Alpha Vantage can supply its own EPS
+lookbacks, labeled `provider_lookback`. `estimates` also exposes these as
+`prior_eps_means`. A changed horizon with the same fiscal end is comparable.
+A rolled period or unknown date yields an exclusion. Yahoo relative labels
+alone cannot establish period identity.
+
+```bash
+ofclient revisions MSFT --provider alpha_vantage --archive ./history --record
+ofclient revisions MSFT --provider alpha_vantage --archive ./history
+```
+
+Each recording invocation appends one snapshot per issuer, source and
+Eastern date. Live recording bypasses cache and rejects stale fallbacks.
+Use `--input estimates.json` to import a saved estimates response. Add
+`--release-at 2027-01-26T16:05:00-05:00` with `--record` for a separate
+pre-release snapshot using a caller-supplied event time after retrieval.
+Existing records are never replaced. Comparisons include the latest
+pre-release observation once its event time has passed. No scheduler
+is installed. Python, async and read-only MCP `get_revisions` accept
+`history` as a list of prior `snapshot` objects. Python callers can use
+`read_archive` and `save_snapshot` from `onefinance.core.revisions`.
+
 ## Combined technical and fundamental screens
 
 ```bash

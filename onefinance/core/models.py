@@ -424,6 +424,7 @@ class ForwardEstimates(FinanceModel):
     period: str  # e.g., "+1y", "2025-FY"
     fiscal_date: date | None = None
     frequency: Literal["annual", "quarterly"] | None = None
+    prior_eps_means: dict[str, float] = Field(default_factory=dict)
     consensus: dict[str, ConsensusMetric] = Field(default_factory=dict)
     horizon: str | None = None  # Provider-relative period, e.g. 0q or +1y.
     eps_basis: str | None = None  # Reported methodology, never inferred from actuals.

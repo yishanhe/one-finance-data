@@ -163,7 +163,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R037 **Next twelve months** (Adapter)
   Aggregate the next four distinct unreported quarters per metric. Show coverage
   and missing periods. Keep FY1 and FY2 separate and make incomplete NTM null.
-- [ ] R038 **Estimate revisions** (History)
+- [x] R038 **Estimate revisions** (History)
   Archive immutable daily and pre-release snapshots. Compare the same fiscal
   period over 7, 30 and 90 days. Distinguish estimate changes from a horizon
   rolling forward.

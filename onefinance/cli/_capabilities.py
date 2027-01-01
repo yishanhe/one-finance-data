@@ -71,6 +71,7 @@ _FRESHNESS: dict[str, str] = {
     "scenarios": "A",
     "bands": "A",
     "ntm": "A",
+    "revisions": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -221,6 +222,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": ["ofclient bands MSFT --months 12"],
     "ntm": ["ofclient ntm MSFT"],
+    "revisions": ["ofclient revisions MSFT --provider alpha_vantage"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -825,6 +827,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.research import ResearchBatch, ResearchRow
+    from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
@@ -883,6 +886,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "scenarios": Scenarios,
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
+        "revisions": Revisions,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -927,6 +931,10 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["sensitivity_fields"] = describe(Sensitivity)["fields"]
         if name == "ntm":
             base["metric_fields"] = describe(FourQuarterMetric)["fields"]
+        if name == "revisions":
+            base["revision_fields"] = describe(Revision)["fields"]
+            base["change_fields"] = describe(Change)["fields"]
+            base["snapshot_fields"] = describe(EstimateSnapshot)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

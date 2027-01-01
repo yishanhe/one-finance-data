@@ -577,6 +577,12 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                     eps_estimate=metrics["eps"].mean,
                     revenue_estimate=metrics["revenue"].mean,
                     consensus=covered(**metrics),
+                    prior_eps_means={
+                        f"{days}d": v
+                        for days in (7, 30, 60, 90)
+                        if (v := _av_float(item.get(f"eps_estimate_average_{days}_days_ago")))
+                        is not None
+                    },
                     source=_SOURCE,
                     fetched_at=now,
                 )

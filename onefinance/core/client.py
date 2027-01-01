@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
@@ -978,6 +979,31 @@ class OneFinanceClient:
         from onefinance.core.guidance import build_guidance
 
         return build_guidance(self, symbol, inputs=inputs, no_cache=no_cache)
+
+    def get_exhibits(
+        self,
+        symbol: str,
+        *,
+        accession: str | None = None,
+        item: str | None = None,
+        exhibit: str | None = None,
+        offset: int = 0,
+        max_chars: int = 4000,
+        no_cache: bool = False,
+    ) -> ExhibitPage:
+        """Index 8-K attachments and page through a primary item or named exhibit."""
+        from onefinance.core.exhibits import build_exhibits
+
+        return build_exhibits(
+            self,
+            symbol,
+            accession=accession,
+            item=item,
+            exhibit=exhibit,
+            offset=offset,
+            max_chars=max_chars,
+            no_cache=no_cache,
+        )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
@@ -2058,13 +2084,15 @@ class OneFinanceClient:
         *form* keeps one form type (``"10-K"``, ``"8-K"``, ``"4"``; case ignored).
         The full list is cached, so filters do not cost another provider call.
         """
-        filings: list[SecFiling] = self._cached_symbol_fetch(
-            symbol,
+        sym = normalize_symbol(symbol)
+        filings: list[SecFiling] = self._cached_fetch(
+            cache_key=make_key("sec_filings", symbol=sym, provider=provider, items=True),
+            symbol=sym,
             endpoint="sec_filings",
             ttl=ttl,
             no_cache=no_cache,
-            provider=provider,
-            fetch_fn=lambda p, sym: _require_rows(
+            provider_name=provider,
+            fetch_fn=lambda p: _require_rows(
                 p.get_sec_filings(sym),
                 forced=provider is not None,
                 provider=p,

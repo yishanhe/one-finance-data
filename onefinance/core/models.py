@@ -733,6 +733,7 @@ class SecFiling(FinanceModel):
     filing_date: date
     form_type: str
     accession: str | None = None
+    items: list[str] = Field(default_factory=list)
     period_end: date | None = None
     accepted_at: datetime | None = None
     description: str | None = None
@@ -748,6 +749,7 @@ class SecFilingDocument(FinanceModel):
     form_type: str
     filing_date: date
     url: str
+    html: str | None = None
     text: str
     source: str
     fetched_at: datetime

@@ -1621,6 +1621,16 @@ income, EBIT, EBITDA, capex (`capital_expenditure`), operating cash flow
 and free cash flow. EPS, ratios and percentages are excluded. Verify
 source definitions, timestamps and unit scales before use.
 
+**8-K items and exhibits.** EDGAR `filings` rows include `items`.
+`ofclient exhibits NVDA --item 2.02` returns the latest matching
+8-K item and its SEC index with document types, descriptions and URLs.
+Use `--accession` to pin a filing. Add `--exhibit EX-99.1` to read that
+attachment instead. Only unique HTML or text exhibits linked within the
+same accession qualify. Read `filing.accepted_at` for publication timing.
+Pass `next_offset` to `--offset` with the same selectors until null.
+Pages default to 4,000 characters, maximum 50,000. Python, async and MCP
+use `get_exhibits("NVDA", item="2.02", exhibit="EX-99.1")`.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

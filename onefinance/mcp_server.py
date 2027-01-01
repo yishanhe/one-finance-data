@@ -531,6 +531,31 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_exhibits(
+        symbol: str,
+        accession: str | None = None,
+        item: str | None = None,
+        exhibit: str | None = None,
+        offset: int = 0,
+        max_chars: int = 4000,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Index 8-K attachments and page through a primary item or named exhibit."""
+        return _call(
+            "exhibits",
+            lambda: c().get_exhibits(
+                symbol,
+                accession=accession,
+                item=item,
+                exhibit=exhibit,
+                offset=offset,
+                max_chars=max_chars,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(
@@ -1171,7 +1196,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """SEC filings with links, newest first. form filters, e.g. "10-K".
 
-        EDGAR includes accession, period_end and accepted_at (UTC) when available.
+        EDGAR includes items, accession, period_end and accepted_at (UTC) when available.
         """
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 

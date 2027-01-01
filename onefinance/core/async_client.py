@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.model_diff import ModelDiff
@@ -463,6 +464,29 @@ class AsyncOneFinanceClient:
         """Extract cited guidance ranges, revisions, consensus gaps and residual quarters."""
         return await asyncio.to_thread(
             self._client.get_guidance, symbol, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_exhibits(
+        self,
+        symbol: str,
+        *,
+        accession: str | None = None,
+        item: str | None = None,
+        exhibit: str | None = None,
+        offset: int = 0,
+        max_chars: int = 4000,
+        no_cache: bool = False,
+    ) -> ExhibitPage:
+        """Index 8-K attachments and page through a primary item or named exhibit."""
+        return await asyncio.to_thread(
+            self._client.get_exhibits,
+            symbol,
+            accession=accession,
+            item=item,
+            exhibit=exhibit,
+            offset=offset,
+            max_chars=max_chars,
+            no_cache=no_cache,
         )
 
     async def get_drivers(

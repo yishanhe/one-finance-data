@@ -187,7 +187,7 @@ within a priority. Check each item in its implementation commit.
   Capture management ranges, period, definition, issue date and revisions from
   releases. Compare midpoint with aligned consensus. Derive residual quarters
   only for additive items.
-- [ ] R047 **8-K items and exhibits** (Adapter)
+- [x] R047 **8-K items and exhibits** (Adapter)
   Index material items and attachments, especially earnings releases. Return
   item, URL, acceptance time and paginated evidence. Full primary documents
   already exist.

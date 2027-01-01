@@ -384,6 +384,11 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         period_end=optional_date(_column(recent, "reportDate", i)),
                         accepted_at=acceptance(_column(recent, "acceptanceDateTime", i)),
                         accession=accession or None,
+                        items=[
+                            v.strip()
+                            for v in (_column(recent, "items", i) or "").split(",")
+                            if v.strip()
+                        ],
                         form_type=form,
                         description=(descriptions[i] if i < len(descriptions) else None) or None,
                         url=url,
@@ -422,6 +427,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             filing_date=filing.filing_date,
             url=url,
             text=text,
+            html=resp.content.decode("utf-8", errors="replace"),
             source=_SOURCE,
             fetched_at=utc_now(),
         )

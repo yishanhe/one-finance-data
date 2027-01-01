@@ -1367,6 +1367,55 @@ def guidance(
 
 
 @app.command()
+def exhibits(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    accession: str | None = typer.Option(
+        None, "--accession", help="EDGAR accession, with or without dashes."
+    ),
+    item: str | None = typer.Option(None, "--item", help="Filter EDGAR item numbers, e.g. 2.02."),
+    exhibit: str | None = typer.Option(
+        None, "--exhibit", help="Exact exhibit type such as EX-99.1."
+    ),
+    offset: int = typer.Option(0, min=0, help="Start at this character offset."),
+    max_chars: int = typer.Option(4000, min=1, max=50000, help="Maximum characters per page."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Index 8-K attachments and page through a primary item or named exhibit.
+
+    EXAMPLES
+      ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_exhibits(
+                symbol,
+                accession=accession,
+                item=item,
+                exhibit=exhibit,
+                offset=offset,
+                max_chars=max_chars,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "exhibits",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("exhibits", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(
@@ -4144,7 +4193,7 @@ def filings(
 ) -> None:
     """
     List a company's SEC filings, newest first, with document links. Cached 4 hours.
-    EDGAR includes accession, period_end and accepted_at (UTC) when available.
+    EDGAR includes items, accession, period_end and accepted_at (UTC) when available.
 
     EXAMPLES
       ofclient filings AAPL

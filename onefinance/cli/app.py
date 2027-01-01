@@ -941,6 +941,53 @@ def dcf_model(
 
 
 @app.command()
+def scenarios(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    path: str = typer.Option(
+        ..., "--cases", help="JSON file containing bear, base, bull and optional prior."
+    ),
+    metric: str = typer.Option("pe_ratio", "--metric", help="pe_ratio or ev_to_ebitda."),
+    peers: list[str] | None = typer.Option(
+        None, "--peer", help="Repeat for peer quartiles when multiples are omitted."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Bridge bear, base and bull prices using total earnings, shares and multiples.
+
+    EXAMPLES
+      ofclient scenarios ABC --cases cases.json
+    """
+    try:
+        from pathlib import Path
+
+        try:
+            cases = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise InvalidArgumentError("Cannot read scenario JSON.") from exc
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_scenarios(
+                symbol, cases=cases, metric=metric, peers=peers, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "scenarios",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("scenarios", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

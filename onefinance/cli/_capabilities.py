@@ -68,6 +68,7 @@ _FRESHNESS: dict[str, str] = {
     "trends": "A",
     "wacc": "A",
     "dcf-model": "A",
+    "scenarios": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -215,6 +216,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
         "--wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120"
     ],
+    "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -817,6 +819,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
+    from onefinance.core.scenarios import Scenarios
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
@@ -871,6 +874,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "trends": TrendHistory,
         "wacc": CostOfCapital,
         "dcf-model": DiscountedCashFlow,
+        "scenarios": Scenarios,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,

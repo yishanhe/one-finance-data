@@ -398,6 +398,23 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_scenarios(
+        symbol: str,
+        cases: dict[str, dict[str, float]],
+        metric: str = "pe_ratio",
+        peers: list[str] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Bridge bear, base and bull prices using total earnings, shares and multiples."""
+        return _call(
+            "scenarios",
+            lambda: c().get_scenarios(
+                symbol, cases=cases, metric=metric, peers=peers, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

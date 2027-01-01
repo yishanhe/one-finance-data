@@ -1440,6 +1440,26 @@ net debt and shares fixed. A nonpositive implied EV has no solution.
 Only `--compare` calls the separate provider DCF. Provider errors leave
 the scenario intact.
 
+**Valuation scenarios.** `ofclient scenarios ABC --cases cases.json`
+and `get_scenarios("ABC", cases=cases)` take the same object.
+
+```json
+{"bear":{"earnings":80,"shares":10,"multiple":8},
+ "base":{"earnings":100,"shares":10,"multiple":10},
+ "bull":{"earnings":120,"shares":12,"multiple":12}}
+```
+
+Use positive common earnings and diluted shares on the same scale for
+`pe_ratio`. For `--metric ev_to_ebitda`, supply EBITDA as earnings and
+include signed `net_debt` in each case. The simplified EV bridge subtracts
+only net debt and leaves negative equity visible. Repeat `--peer AAPL
+--peer NVDA` to fill missing multiples from comparable peer P25, median
+and P75. Check peer basis and sample size against your forecast.
+The price range excludes optional `prior`, which needs its own multiple.
+Changes start at prior or, by default, base. Contributions replace earnings,
+multiple, net debt then shares in that order, assigning interactions to the
+later input.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

@@ -149,7 +149,7 @@ within a priority. Check each item in its implementation commit.
   Expose annual projections, terminal share of EV, WACC versus growth grid and
   growth implied by price. Reject invalid terminal assumptions. Keep provider
   DCF as a cross-check.
-- [ ] R031 **Valuation scenarios** (Reuse)
+- [x] R031 **Valuation scenarios** (Reuse)
   Translate peer quartiles or user multiples to implied price ranges. Attribute
   target changes to earnings, multiples, debt and shares. Preserve bull, base
   and bear inputs.

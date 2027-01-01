@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
+    from onefinance.core.scenarios import Scenarios
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
@@ -847,6 +848,22 @@ class OneFinanceClient:
             price=price,
             compare=compare,
             no_cache=no_cache,
+        )
+
+    def get_scenarios(
+        self,
+        symbol: str,
+        *,
+        cases: dict[str, dict[str, float]],
+        metric: str = "pe_ratio",
+        peers: list[str] | None = None,
+        no_cache: bool = False,
+    ) -> Scenarios:
+        """Bridge bear, base and bull prices using total earnings, shares and multiples."""
+        from onefinance.core.scenarios import build_scenarios
+
+        return build_scenarios(
+            self, symbol, cases=cases, metric=metric, peers=peers, no_cache=no_cache
         )
 
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:

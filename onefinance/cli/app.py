@@ -2337,6 +2337,41 @@ def indicators(
         "--range",
         help="Shorthand range: 1m|3m|6m|1y|2y|5y (default 6m)",
     ),
+    series: str | None = typer.Option(
+        None,
+        "--series",
+        help="Dated columns, e.g. ema10,ema50,macd,rsi14,atr5. Skips the live quote.",
+    ),
+    window: int | None = typer.Option(
+        None, "--window", help="Show the last N completed bars after calculating the full range."
+    ),
+    cross: str | None = typer.Option(
+        None, "--cross", help="Crossings against a field or level, e.g. ema10:ema50,rsi14:50."
+    ),
+    macd: str | None = typer.Option(
+        None, "--macd", help="MACD fast,slow,signal periods (default 12,26,9)."
+    ),
+    histogram_multiplier: int | None = typer.Option(
+        None, "--histogram-multiplier", help="MACD histogram factor, 1 or 2 (default 2)."
+    ),
+    signal_smoothing: str | None = typer.Option(
+        None, "--signal-smoothing", help="MACD signal smoother, ema (default) or sma."
+    ),
+    seed: str | None = typer.Option(
+        None, "--seed", help="Initialize EMA, Wilder RSI and ATR from first input or sma."
+    ),
+    ddof: int | None = typer.Option(
+        None, "--ddof", help="Variance for bands and z-scores, population 0 or sample 1."
+    ),
+    vwma_price: str | None = typer.Option(
+        None, "--vwma-price", help="VWMA input, close (default) or typical."
+    ),
+    atr_lookback: int | None = typer.Option(
+        None, "--atr-lookback", help="Prior sessions for ATR percent rank (default 60)."
+    ),
+    pivot_width: int | None = typer.Option(
+        None, "--pivot-width", help="Bars on each side of a confirmed divergence pivot (default 3)."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     ttl: int | None = typer.Option(None, "--ttl", help=_HELP_TTL),
@@ -2352,7 +2387,16 @@ def indicators(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Compute a snapshot of technical indicators from daily OHLCV bars.
+    Compute daily technical indicators or request dated values with --series.
+
+    SERIES MODE
+      Select maN, emaN, rsiN, atrN, cciN, zscoreN, rocN, mfiN, vwmaN,
+      kdj9, pvo, bands or macd. N is a period such as 14. Series options
+      require --series. JSON includes warm-up, extrema and confirmed pivots.
+      Table and CSV list the daily values. Use a longer input range to warm
+      the indicators before limiting rows with --window.
+
+    SNAPSHOT MODE
     Derived from the same data as `price`; shares the price_history cache.
 
       All values are computed from the last COMPLETED daily bar (`as_of`,
@@ -2379,7 +2423,7 @@ def indicators(
         trend_status               STRONG_BULL | BULL | NEUTRAL | BEAR | STRONG_BEAR
 
       Momentum:
-        macd_dif, macd_dea, macd_bar   MACD(12, 26, 9)
+        macd_dif, macd_dea, macd_bar   MACD(12, 26, 9), bar = 2 * (DIF - DEA)
         rsi14                          RSI(14), Wilder smoothing, range 0-100
         rsi14_prev                     RSI(14) of the previous completed bar
         rsi14_change                   rsi14 - rsi14_prev, in RSI points
@@ -2427,14 +2471,47 @@ def indicators(
       ofclient indicators AAPL --range 1y
       ofclient indicators AAPL --start 2024-01-01 --end 2024-12-31
       ofclient indicators AAPL --format table
+      ofclient indicators AAPL --series ema10,ema50,macd --cross ema10:ema50 --window 20
     """
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
-    if not (start or end or range_):
-        range_ = "6m"
-
+    options = {
+        k: v
+        for k, v in dict(
+            cross=cross,
+            window=window,
+            macd=macd,
+            histogram_multiplier=histogram_multiplier,
+            signal_smoothing=signal_smoothing,
+            seed=seed,
+            ddof=ddof,
+            vwma_price=vwma_price,
+            atr_lookback=atr_lookback,
+            pivot_width=pivot_width,
+        ).items()
+        if v is not None
+    }
     try:
-        s, e = _resolve_dates(start, end, range_)
+        if series is None and options:
+            raise InvalidArgumentError("Use --series for historical indicator options.")
+        if series is not None:
+            if range_ and (start or end):
+                raise InvalidArgumentError("Choose a range or explicit start and end dates.")
+            from onefinance.core.series import daily_window
+
+            if range_:
+                s, e = _resolve_dates(None, None, range_)
+                if range_ not in _SESSION_RANGES:
+                    s, e = daily_window(None, (e - s).days)
+            else:
+                default_start, e = daily_window(end, 180)
+                s = date.fromisoformat(start) if start else default_start
+            if s > e:
+                raise InvalidArgumentError("Start cannot follow end.")
+        else:
+            if not (start or end or range_):
+                range_ = "6m"
+            s, e = _resolve_dates(start, end, range_)
     except (InvalidArgumentError, ValueError) as exc:
         _error_exit("indicators", InvalidArgumentError(str(exc)))
 
@@ -2450,11 +2527,28 @@ def indicators(
             ttl=ttl,
             max_workers=max_workers,
             dry_run=effective_dry_run,
-            with_quote=not no_quote,
+            with_quote=not no_quote and series is None,
+            indicator_series=series,
+            series_options=options,
         )
         if response["status"] == "error":
             print_json(response)
             raise typer.Exit(2)
+        if series is not None and not effective_dry_run and fmt in ("csv", "table"):
+            data = response["data"]
+            blocks = _flatten_batch(data) if isinstance(data, list) else [data]
+            response["data"] = [
+                {
+                    "symbol": block["symbol"],
+                    "date": day["date"],
+                    "close": day["close"],
+                    **day["values"],
+                    "reset": day["reset"],
+                    "missing": day["missing"] or "",
+                }
+                for block in blocks
+                for day in block["rows"]
+            ]
         if effective_dry_run:
             print_json(response)
         else:

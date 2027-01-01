@@ -36,6 +36,66 @@ Both inspection and `options-walls` work without Matplotlib. Charts use Chinese
 labels when a supported font is installed (Noto Serif CJK SC preferred) and
 fall back to English with a warning.
 
+## Daily indicator series
+
+```bash
+ofclient indicators AAPL --range 1y --series ema10,ema50,macd,rsi14 \
+  --cross ema10:ema50,macd_dif:macd_dea,rsi14:50 --window 60
+ofclient indicators AAPL,AMD --series kdj9,cci14,atr5,zscore75,roc1,mfi14,vwma20,pvo,bands \
+  --seed sma --ddof 1 --vwma-price typical --window 5 --format csv
+```
+
+Use `--range` or ISO `--start` and `--end`. The default input starts 180
+calendar days before the last completed US session. A historical end date
+also rolls back to the last completed session. The input sets the starting
+point for recursive calculations. Keep it fixed when comparing cutoffs.
+`--window` trims output after calculation. JSON includes settings and events.
+CSV and table show daily rows. No live quote is requested.
+
+Select up to 48 output columns. Periods N range from 2 to 500. The moving
+averages, ATR and ROC also accept 1. Each row includes the close.
+
+| Selection | Definition |
+|---|---|
+| `maN`, `emaN`, `rsiN`, `cciN` | Simple and exponential close averages, Wilder RSI and typical-price CCI. CCI uses the snapshot's two-decimal values. |
+| `rocN`, `zscoreN`, `bands` | N-session percentage change, trailing close z-score including today, and 20-bar Bollinger upper/lower bands at two standard deviations with width as a percent of the mean. Use `--ddof 0` (population, default) or `1` (sample). |
+| `atrN` | Wilder ATR, `atrN_pct` (100 × ATR / close) and `atrN_pct_percentile`. The percentile is the percentage of the prior `--atr-lookback` readings at or below today's ATR percent. All 60 prior readings are required by default. |
+| `macd` | `macd_dif` (fast EMA less slow EMA), `macd_dea` (signal), `macd_bar` (multiplier × difference). Defaults are `--macd 12,26,9 --signal-smoothing ema --histogram-multiplier 2`. Use `sma` for a simple signal or `1` for an undoubled histogram. |
+| `kdj9` | Nine-bar close position in the high-low range, with 50 for a flat range. K and D start at 50 and each take a third of the new input (position then K). J is 3K − 2D. |
+| `vwmaN`, `mfiN`, `pvo` | Volume-weighted close or `--vwma-price typical` (mean high, low and close), [MFI](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/money-flow-index-mfi) from signed typical-price flows, and [PVO](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/percentage-volume-oscillator-pvo) as 100 × (volume EMA12 / EMA26 − 1). |
+
+`--seed first` initializes EMA and Wilder smoothing with the first input,
+including the first gain/loss and true range. `--seed sma` initializes each
+from a full period mean. The default MACD signal starts with the first EMA
+difference and appears after the slow period. An SMA signal or SMA seed
+needs slow + signal − 1 bars. Check `warmup_bars` per column. Null values
+have a reason in `rows[].missing`. Zero or missing volume restarts only the
+volume calculations. A flat money flow or zero-variance z-score is undefined.
+
+The series uses provider OHLC and volume, with `close` as the price input.
+Inspect `metadata.split_adjusted` and `metadata.missing_sessions`. An unsafe
+split drops earlier history. A known session gap or change in split basis
+restarts calculations and sets `reset`. Outside NYSE calendar coverage
+session continuity is unknown. A short listing can return fewer rows than
+requested with `window_short` and partial quality.
+
+`extrema` counts valid displayed observations and dates the earliest tied
+minimum and maximum. Supply up to 16 `--cross` pairs. Compare selected
+columns or `close` against each other or a finite threshold. Crossing above
+requires a previous value at or below the reference and a current value
+strictly above it. Crossing below reverses the inequalities. The first
+displayed day can use the prior input bar. A reset breaks the comparison.
+
+`divergences` checks MACD DIF, MACD histogram and each selected RSI separately.
+It uses the last two confirmed highs and lows in the latest continuous input
+run, even when the display window is shorter. A pivot is a strict extreme
+with `--pivot-width` bars on each side (default 3). Outside bars that qualify
+as both a high and a low are ignored. Each price pivot pairs with the closest
+same-side oscillator pivot on that day or up to one width earlier. A higher
+high with a lower oscillator high is bearish. A lower low with a higher
+oscillator low is bullish. Missing pairs give `insufficient_data`.
+For historical decisions use `confirmed_on`, when both pivots were knowable.
+
 ## Inspect a result
 
 The examples below use `jq` to select JSON fields. Check `data.warnings` for

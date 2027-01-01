@@ -108,6 +108,8 @@ _EXAMPLES: dict[str, list[str]] = {
     "indicators": [
         "ofclient indicators AAPL --range 1y",
         "ofclient indicators NVDA,AMD --no-quote",
+        "ofclient indicators AAPL --series ema10,ema50,macd --window 20 --cross ema10:ema50",
+        "ofclient indicators AAPL --series atr5,rsi14,kdj9,cci14,zscore75,mfi14,vwma20,pvo",
     ],
     "chart": [
         "ofclient chart NVDA -o ./charts",
@@ -772,7 +774,32 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             },
         }
     if name == "indicators":
+        from onefinance.indicators.series import GROUPS, PERIODS, SeriesOptions
+        from onefinance.indicators.series_history import (
+            Crossing,
+            Divergence,
+            Extremes,
+            IndicatorDay,
+            IndicatorHistory,
+        )
+
         capability["indicators"] = _indicator_fields()
+        capability["series"] = {
+            "python_method": "get_indicator_series",
+            "mcp_tool": "get_indicators",
+            "groups": GROUPS,
+            "periods": [k + "N" for k in PERIODS],
+            "standalone": ["close", "pvo"],
+            "atr_outputs": ["atrN", "atrN_pct", "atrN_pct_percentile"],
+            "defaults": SeriesOptions().model_dump(),
+            "fields": list(IndicatorHistory.model_json_schema(mode="serialization")["properties"]),
+            "row_fields": list(IndicatorDay.model_fields),
+            "crossing_fields": list(Crossing.model_fields),
+            "extrema_fields": list(Extremes.model_fields),
+            "divergence_fields": list(Divergence.model_fields),
+            "cross": "Column against another column, close or finite level, e.g. rsi14:50.",
+            "window": "Limits rows, extrema and crossing dates after warm-up. No quote.",
+        }
     return capability
 
 

@@ -1379,13 +1379,64 @@ def build_server(
         )
 
     @tool
-    def get_indicators(symbol: str) -> dict[str, Any]:
-        """Technical snapshot (MAs, MACD, RSI, ATR, trend, support/resistance).
+    def get_indicators(
+        symbol: str,
+        series: str | None = None,
+        start: date | None = None,
+        end: date | None = None,
+        window: int | None = None,
+        cross: str | None = None,
+        macd: str | None = None,
+        histogram_multiplier: int | None = None,
+        signal_smoothing: str | None = None,
+        seed: str | None = None,
+        ddof: int | None = None,
+        vwma_price: str | None = None,
+        atr_lookback: int | None = None,
+        pivot_width: int | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Technical snapshot or dated indicators on completed daily bars.
 
-        Values use the last completed daily bar; the *_current fields compare
-        levels with the live quote, and indicator_stale flags missing sessions.
+        Set series to comma-separated ema10,ema50,rsi14,macd,atr5,kdj9,cci14,
+        zscore75,roc1,mfi14,vwma20,pvo,bands or a subset. Window limits output
+        after warm-up. Cross accepts ema10:ema50,rsi14:50. MACD defaults to
+        12,26,9 with EMA signal and histogram multiplier 2. Seed first or sma,
+        ddof 0 or 1, vwma_price close or typical. Series mode skips live quotes.
         """
-        return _call("indicators", lambda: c().get_indicators(symbol))
+        options: dict[str, Any] = {
+            k: v
+            for k, v in dict(
+                cross=cross,
+                window=window,
+                macd=macd,
+                histogram_multiplier=histogram_multiplier,
+                signal_smoothing=signal_smoothing,
+                seed=seed,
+                ddof=ddof,
+                vwma_price=vwma_price,
+                atr_lookback=atr_lookback,
+                pivot_width=pivot_width,
+            ).items()
+            if v is not None
+        }
+        if series is not None:
+            return _call(
+                "indicators",
+                lambda: c().get_indicator_series(
+                    symbol, series, start, end, no_cache=no_cache, provider=provider, **options
+                ),
+                quality=lambda r: r.price_metadata,
+            )
+        if options:
+            raise ToolError(
+                json.dumps(InvalidArgumentError("Series options require series.").to_dict())
+            )
+        return _call(
+            "indicators",
+            lambda: c().get_indicators(symbol, start, end, provider=provider, no_cache=no_cache),
+        )
 
     @tool
     def get_news(

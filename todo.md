@@ -304,7 +304,7 @@ existing ofclient commands and sharing inputs across analyses.
   errors. Reuse the inputs and definitions in peer comparisons.
   Compare analyst targets with the dated reference close in the same currency
   and split basis. Keep comparisons to a moving average separately labeled.
-- [ ] R120 **Historical indicator series and crossings** (Reuse)
+- [x] R120 **Historical indicator series and crossings** (Reuse)
   Extend `indicators` with selected dated series, window extrema and crossings
   with explicit warm-up periods and missing-data flags. Preserve snapshot
   defaults. Label the MACD histogram multiplier and allow selectable periods
@@ -410,6 +410,10 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
+- [ ] R142 **Exchange calendars for indicator history** (Adapter)
+  Use verified listing calendars and local closing times for instruments
+  outside XNYS coverage. Check holidays and missing sessions before reporting
+  crossings. Keep calendar coverage unknown for unverified listings.
 - [ ] R141 **One quote across live snapshot sections** (Reuse)
   The live overview and indicators can refresh the same quote separately
   with `--no-cache`. Share the reference price, timestamp and source when

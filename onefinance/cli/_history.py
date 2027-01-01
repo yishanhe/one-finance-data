@@ -34,12 +34,23 @@ def history_response(
     strict: bool = False,
     cross_check: bool = False,
     with_quote: bool = True,
+    indicator_series: str | None = None,
+    series_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run each distinct ticker once, preserving first-seen order and partial results."""
     batch = "," in symbol
     symbols = list(dict.fromkeys(part.strip().upper() for part in symbol.split(",")))
     if strict and provider is None:
         provider = "yfinance"
+    settings = series_options or {}
+    if indicator_series is not None:
+        from onefinance.indicators.series import select
+
+        select(
+            indicator_series,
+            settings.get("cross"),
+            {k: v for k, v in settings.items() if k != "cross"},
+        )
     if dry_run:
         plans = []
         for sym in symbols:
@@ -107,6 +118,18 @@ def history_response(
                 raise FinanceError("DATA_NOT_FOUND", f"No price bars for {sym} in this window")
             rows = series.records()
             return rows, {"rows": len(rows), **series.metadata}
+        if indicator_series is not None:
+            output = client.get_indicator_series(
+                sym,
+                indicator_series,
+                start,
+                end,
+                provider=provider,
+                ttl=ttl,
+                no_cache=no_cache,
+                **settings,
+            )
+            return output.model_dump(mode="json"), output.price_metadata
         try:
             ind = client.get_indicators(
                 sym,
@@ -117,6 +140,8 @@ def history_response(
                 ttl=ttl,
                 with_quote=with_quote,
             )
+        except FinanceError:
+            raise
         except ValueError as exc:
             raise InvalidArgumentError(str(exc)) from exc
         return {"symbol": sym, **ind.model_dump(mode="json")}, ind.price_metadata

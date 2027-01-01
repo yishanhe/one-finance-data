@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
+    from onefinance.indicators.series_history import IndicatorHistory
     from onefinance.options.core import GEXSnapshot, MaxPainResult
 
 from onefinance.audit._capture import CacheActivity, capture_cache_activity, merge_activity
@@ -2062,6 +2063,64 @@ class OneFinanceClient:
             add_explanations(data)
             metadata = {**metadata, "explain": True}
         return dict(data=data, metadata=metadata)
+
+    def get_indicator_series(
+        self,
+        symbol: str,
+        series: str,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        window: int | None = None,
+        cross: str | None = None,
+        macd: str = "12,26,9",
+        histogram_multiplier: int = 2,
+        signal_smoothing: str = "ema",
+        seed: str = "first",
+        ddof: int = 0,
+        vwma_price: str = "close",
+        atr_lookback: int = 60,
+        pivot_width: int = 3,
+        provider: str | None = None,
+        no_cache: bool = False,
+        ttl: int | None = None,
+    ) -> IndicatorHistory:
+        """Dated daily indicators, extrema, crossings and confirmed divergence.
+
+        Use a comma-separated series such as ema10,ema50,macd,rsi14,atr5.
+        The window limits output only. No live quote is requested.
+        """
+        from onefinance.core.series import daily_window
+        from onefinance.indicators.series import select
+        from onefinance.indicators.series_history import history
+
+        sym = normalize_symbol(symbol)
+        selection = select(
+            series,
+            cross,
+            dict(
+                window=window,
+                macd=macd,
+                histogram_multiplier=histogram_multiplier,
+                signal_smoothing=signal_smoothing,
+                seed=seed,
+                ddof=ddof,
+                vwma_price=vwma_price,
+                atr_lookback=atr_lookback,
+                pivot_width=pivot_width,
+            ),
+        )
+        try:
+            default_start, end_d = daily_window(
+                end.isoformat() if isinstance(end, date) else end, 180
+            )
+            start_d = _parse_date(start) if start is not None else default_start
+        except (ValueError, OverflowError) as exc:
+            raise InvalidArgumentError("Use ISO dates for start and end.") from exc
+        raw = self.get_price_history(
+            sym, start_d, end_d, provider=provider, no_cache=no_cache, ttl=ttl
+        )
+        return history(sym, raw, start_d, end_d, selection)
 
     def get_indicators(
         self,

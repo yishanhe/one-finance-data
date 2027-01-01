@@ -441,6 +441,7 @@ ofclient patterns NVDA --include breakout,triangle,rsi-divergence
 ofclient patterns NVDA --category reversal --within 5 --matched-only
 ofclient indicators AAPL                    # MA5-MA200, MACD, RSI, ATR, bias, trend
 ofclient indicators AAPL --range 1y
+ofclient indicators AAPL --range 1y --series ema10,ema50,macd,rsi14 --cross ema10:ema50,rsi14:50 --window 60
 ofclient price NVDA,AMD,AVGO --range 6m --max-workers 2
 ofclient indicators NVDA,AMD,AVGO --range 6m --no-quote
 
@@ -2377,6 +2378,16 @@ pass `--no-quote` to compute indicators from cached prices alone. Use
 `indicators --dry-run` to inspect `would_fetch_history` and `would_fetch_quote`
 separately. The forecast accounts for reusable ranges, compatible quotes
 and explicit cache bypasses.
+
+**Daily indicator history.** Use [`indicators --series`](docs/cli-usage.md#daily-indicator-series)
+for dated values, window extrema, crossings and confirmed price and oscillator
+pivots. Series use completed bars without a live quote. Check `warmup_bars`
+and each row's `missing` before interpreting a short listing history.
+MACD defaults to 12/26/9 with an EMA signal and a histogram of
+`2 × (DIF − DEA)`. Python and Async use
+`get_indicator_series("AAPL", "ema10,ema50,macd", window=60, cross="ema10:ema50")`.
+MCP accepts the same series options on `get_indicators`. Omit `series`
+on MCP or `--series` on the CLI for the original snapshot.
 
 For cron, run `ofclient doctor` using the target environment's executable.
 Use the absolute command in `executable.invocation` if PATH resolution is

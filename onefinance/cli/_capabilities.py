@@ -238,6 +238,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
     "search": ["ofclient search apple"],
+    "calendar": [
+        "ofclient calendar --symbol AAPL",
+        "ofclient calendar --catalysts AAPL MSFT --country US",
+        "ofclient calendar --catalysts --watchlist growth --previous earlier.json",
+    ],
     "sector": [
         "ofclient sector technology",
         "ofclient sector tech --membership peers.json --years 2022,2023 --known-at 2024-04-30",
@@ -540,6 +545,19 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             *capability["examples"],
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
+    if name == "calendar":
+        from onefinance.core.catalysts import Catalyst, CatalystCalendar
+
+        capability["catalysts"] = dict(
+            python_method="get_catalyst_calendar",
+            mcp_tool="get_catalyst_calendar",
+            requires=["--catalysts"],
+            excludes=["--provider", "--dry-run"],
+            max_symbols=25,
+            max_days=31,
+            output=list(CatalystCalendar.model_fields),
+            event_fields=list(Catalyst.model_fields),
+        )
     if name == "sector":
         from onefinance.core.membership import Membership
         from onefinance.core.sector import LINES

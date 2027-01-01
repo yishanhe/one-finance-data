@@ -270,6 +270,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_market_status",
         "get_news",
         "get_earnings_calendar",
+        "get_catalyst_calendar",
         "get_economic_calendar",
         "check_providers",
     }
@@ -1777,6 +1778,29 @@ def build_server(
     def get_short_interest(symbol: str) -> dict[str, Any]:
         """Short interest, short percent of float, and days to cover."""
         return _call("short-interest", lambda: c().get_short_interest(symbol))
+
+    @tool
+    def get_catalyst_calendar(
+        symbols: list[str],
+        start: date | None = None,
+        end: date | None = None,
+        country: str | None = None,
+        previous: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Combine earnings, splits and ex-dates for 1–25 tickers with market IPOs and macro.
+
+        Use up to 31 inclusive days. Inspect past, today, upcoming, withdrawn and
+        coverage. Pass the earlier data object as previous to compare observations.
+        Country filters macro only. Missing events can reflect incomplete coverage.
+        """
+        return _call(
+            "calendar",
+            lambda: c().get_catalyst_calendar(
+                symbols, start, end, country=country, previous=previous, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_earnings_calendar(

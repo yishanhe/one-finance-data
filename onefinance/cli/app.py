@@ -171,6 +171,7 @@ app = typer.Typer(
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
+      Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
@@ -5013,6 +5014,14 @@ def industry(
 
 @app.command()
 def calendar(
+    symbols: list[str] | None = typer.Argument(None, help="Watchlist tickers for --catalysts."),
+    catalysts: bool = typer.Option(
+        False, "--catalysts", help="Combine earnings, macro, IPOs, splits and ex-dates."
+    ),
+    watchlist: str | None = typer.Option(None, help="Saved watchlist for --catalysts."),
+    country: str | None = typer.Option(None, help="Macro country filter for --catalysts, e.g. US."),
+    previous: str | None = typer.Option(None, help="Previous catalyst calendar JSON to compare."),
+    fields: str | None = fields_option(),
     start: str | None = typer.Option(None, "--start", help="Start date YYYY-MM-DD"),
     end: str | None = typer.Option(None, "--end", help="End date YYYY-MM-DD"),
     symbol: str | None = typer.Option(None, "--symbol", "-s", help="Filter by ticker"),
@@ -5039,10 +5048,38 @@ def calendar(
       ofclient calendar
       ofclient calendar --start 2025-07-01 --end 2025-07-31
       ofclient calendar --symbol AAPL
+      ofclient calendar --catalysts AAPL MSFT --country US
     """
     from onefinance.cache.keys import make_key
 
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
+
+    if catalysts:
+        if effective_dry_run or provider is not None:
+            raise InvalidArgumentError("Catalysts combine feeds. Omit --provider and --dry-run.")
+        prior = None
+        if previous is not None:
+            from pathlib import Path
+
+            try:
+                prior = json.loads(Path(previous).read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                raise InvalidArgumentError("Cannot read --previous as UTF-8 JSON.") from exc
+            if not isinstance(prior, dict) or not isinstance(prior.get("data", prior), dict):
+                raise InvalidArgumentError("Supply a previous catalyst calendar JSON object.")
+            prior = prior.get("data", prior)
+        tickers = members([*(symbols or []), *([symbol] if symbol is not None else [])], watchlist)
+        report = _make_client(config).get_catalyst_calendar(
+            tickers, start, end, country=country, previous=prior, no_cache=no_cache
+        )
+        _emit(
+            make_envelope("calendar", report.model_dump(mode="json"), report.metadata()),
+            fmt,
+            fields=fields,
+        )
+        return
+    if symbols or any(value is not None for value in (watchlist, country, previous)):
+        raise InvalidArgumentError("Use --catalysts for watchlist inputs, --country or --previous.")
 
     start_d = date.fromisoformat(start) if start else date.today()
     end_d = date.fromisoformat(end) if end else date.today() + timedelta(days=7)
@@ -5076,6 +5113,7 @@ def calendar(
                 },
             ),
             fmt,
+            fields=fields,
         )
     except FinanceError as exc:
         _error_exit("calendar", exc)

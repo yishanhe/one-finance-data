@@ -713,6 +713,7 @@ class YFinanceProvider(BaseProvider):
             pre_market_time=_epoch(info.get("preMarketTime")),
             post_market_price=_safe_float(info.get("postMarketPrice")),
             post_market_time=_epoch(info.get("postMarketTime")),
+            ex_dividend_date=_epoch_date(info.get("exDividendDate")),
             contract_expiry=_epoch_date(info.get("expireDate"))
             if info.get("quoteType") == "FUTURE"
             else None,
@@ -1295,6 +1296,7 @@ class YFinanceProvider(BaseProvider):
                         if not chunk_start <= moment.date() <= chunk_end:
                             continue
                         revised = _cell_float(row.get("Revised"))
+                        original = _cell_float(row.get("Last"))
                         results.append(
                             EconomicEvent(
                                 event=event,
@@ -1303,9 +1305,10 @@ class YFinanceProvider(BaseProvider):
                                 country=_cell_str(row.get("Region")),
                                 actual=_cell_float(row.get("Actual")),
                                 estimate=_cell_float(row.get("Expected")),
-                                previous=(
-                                    revised if revised is not None else _cell_float(row.get("Last"))
-                                ),
+                                previous=revised if revised is not None else original,
+                                previous_original=original,
+                                previous_revised=revised,
+                                reference_period=_cell_str(row.get("For")),
                                 source=_SOURCE,
                                 fetched_at=now,
                             )

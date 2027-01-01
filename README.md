@@ -277,6 +277,8 @@ with OneFinanceClient() as client:
     # Earnings calendar
     calendar = client.get_earnings_calendar(start=date(2026, 7, 1), end=date(2026, 7, 31))
 
+    catalysts = client.get_catalyst_calendar(["JPM", "AAPL"], country="US")
+
     # DCF valuation
     dcf = client.get_dcf("AAPL")
 
@@ -491,6 +493,7 @@ ofclient ev AAPL                            # enterprise value and vendor compar
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
+ofclient calendar --catalysts JPM AAPL --country US
 ofclient earnings-date AAPL                 # next report date (date_is_estimate: Yahoo's estimate vs confirmed) + EPS/revenue estimates
 ofclient calendar --start 2026-07-01 --end 2026-07-31
 
@@ -2780,6 +2783,47 @@ comparisons without dividend reinvestment. Each row also carries the
 close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
+
+## Watchlist catalyst calendar
+
+```bash
+ofclient calendar --catalysts JPM AAPL --country US
+ofclient calendar --catalysts --watchlist growth --fields today,upcoming,coverage
+ofclient calendar --catalysts JPM AAPL --country US --previous earlier.json
+```
+
+Use `get_catalyst_calendar(["JPM", "AAPL"], country="US")` from Python,
+Async or MCP. Pass 1–25 tickers and up to 31 inclusive days. The default
+window runs from today in New York through seven days later. Earnings,
+splits and dividend ex-dates cover the watchlist. IPOs and macro releases
+provide market context. `--country` filters macro releases only.
+The combined view selects several feeds. Omit `--provider` and `--dry-run`.
+Plain `calendar` still returns the earnings list.
+
+- Read `past`, `today`, `upcoming` and `withdrawn` separately. These are date
+  groups. A past scheduled date alone does not prove an event occurred.
+  Corporate actions supply history. Yahoo quotes can supply one reported
+  `ex_dividend_date` per ticker, which can be in the past. No future payout
+  amount or recurrence is inferred.
+- For Yahoo macro rows, `event_date` and `event_time` use New York time.
+  `details` retains the UTC inputs. Other feeds can have an unknown
+  `timezone`. Earnings `timing` can be `bmo`, `amc` or `dmh` without an exact
+  clock time. The next-report feed can confirm a matching date. A unique
+  same-day Yahoo row can supply missing timing. Inspect `details.next_earnings`
+  and `details.timing_evidence` for independent estimates and timestamps.
+- Yahoo macro rows retain `previous_original`, `previous_revised` and
+  `reference_period` when available. `previous` uses the revised value if
+  present. Each event lists provider revisions and any changes observed
+  against an earlier snapshot. Save the full JSON and use `--previous FILE`
+  or pass its `data` object as `previous` with the same tickers and country.
+  Comparison requires unique matches and a newer observation from the same
+  source. Only earnings with a fiscal year and quarter can match across
+  dates. Missing events do not imply cancellation. The tool does not
+  reconstruct what was known on past dates.
+- Inspect `coverage` for counts, sources, timestamps and errors.
+  `metadata.partial` flags empty, unavailable or conflicting feeds. A
+  successful feed can still omit events. Check `matched` before concluding
+  that a ticker has a scheduled event.
 
 ## Earnings reaction context
 

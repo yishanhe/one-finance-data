@@ -51,6 +51,7 @@ from onefinance.providers.base import BaseProvider
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -1286,6 +1287,32 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_catalyst_calendar(
+        self,
+        symbols: list[str],
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        country: str | None = None,
+        previous: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> CatalystCalendar:
+        """Combine earnings, splits and ex-dates for 1–25 tickers with market IPOs and macro.
+
+        Use up to 31 inclusive days. Inspect past, today, upcoming, withdrawn and
+        coverage. Pass the earlier data object as previous to compare observations.
+        Country filters macro only. Missing events can reflect incomplete coverage.
+        """
+        return await asyncio.to_thread(
+            self._client.get_catalyst_calendar,
+            symbols,
+            start,
+            end,
+            country=country,
+            previous=previous,
+            no_cache=no_cache,
         )
 
     async def get_earnings_calendar(

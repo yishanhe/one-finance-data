@@ -99,6 +99,7 @@ class Quote(FinanceModel):
     pre_market_time: datetime | None = None
     post_market_price: float | None = None
     post_market_time: datetime | None = None
+    ex_dividend_date: date | None = None  # Last or upcoming ex-date as reported.
     # Futures, as the provider reports them. Yahoo's continuous ``=F`` series
     # rolls to the next contract; its expiry and underlying contract can disagree
     # around a roll, so both are kept raw.
@@ -738,6 +739,9 @@ class EconomicEvent(FinanceModel):
     estimate: float | None = None
     actual: float | None = None
     previous: float | None = None
+    previous_original: float | None = None
+    previous_revised: float | None = None
+    reference_period: str | None = None
     impact: str | None = None  # "high", "medium", "low", or None
     source: str
     fetched_at: datetime

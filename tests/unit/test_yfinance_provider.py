@@ -447,6 +447,7 @@ class TestGetQuote:
             "quoteType": "EQUITY",
             "currentPrice": 185.64,
             "bid": 185.60,
+            "exDividendDate": 1799193600,
             "ask": 185.68,
             "volume": 52_000_000,
             "marketCap": 2_900_000_000_000,
@@ -460,6 +461,7 @@ class TestGetQuote:
         assert q.symbol == "AAPL"
         assert q.price == 185.64
         assert q.bid == 185.60
+        assert q.ex_dividend_date == date(2027, 1, 6)
         assert q.ask == 185.68
         assert q.volume == 52_000_000
         assert q.market_cap == 2_900_000_000_000.0
@@ -1789,6 +1791,11 @@ class TestGetEconomicCalendar:
         ]
         cpi = events[1]
         assert (cpi.country, cpi.actual, cpi.estimate, cpi.previous) == ("US", 2.9, 2.8, 3.1)
+        assert (cpi.reference_period, cpi.previous_original, cpi.previous_revised) == (
+            "Nov",
+            3.0,
+            3.1,
+        )
         assert events[0].actual is None
         assert events[0].previous == 0.2
         assert cpi.source == "yfinance"

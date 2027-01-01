@@ -336,7 +336,7 @@ existing ofclient commands and sharing inputs across analyses.
   Support one line by fiscal-end calendar year and sector. Pin `known_at`
   across years and pages. Include R070 membership coverage, CIK, accession,
   base units, unit group, derivation, missing reasons and page-limit status.
-- [ ] R066 **Watchlist catalyst calendar** (Reuse)
+- [x] R066 **Watchlist catalyst calendar** (Reuse)
   Merge earnings, macro, IPOs, splits and known dividends. Include event time,
   timezone, confirmation, revisions and coverage. Keep past actions separate
   from forecasts.

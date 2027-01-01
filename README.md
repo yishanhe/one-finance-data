@@ -1419,6 +1419,27 @@ as a proxy. Debt cost uses annual interest over average book debt, with
 the annual effective tax rate for the shield. Check dates and sources
 before combining inputs. Gaps in required evidence leave WACC null.
 
+**DCF and reverse DCF.** For a hypothetical two-year scenario, run
+
+```bash
+ofclient dcf-model ABC --base-fcf 100 --growth 0.08 --growth 0.06 \
+  --wacc 0.10 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120
+```
+
+Python, async and MCP expose `get_dcf_model` with `growth=[0.08, 0.06]`
+and the other options in snake_case. Inputs come from the caller. Use
+USD amounts and diluted shares at the same scale. Each growth fraction
+projects one year of positive unlevered FCF from the preceding year.
+Year-end flows are discounted at constant WACC. Terminal value equals
+final FCF × (1 + perpetual growth) / (WACC − perpetual growth).
+Require 0 < WACC < 1 and −1 < perpetual growth < WACC.
+The nine sensitivity cells shift WACC by ±100 bp and perpetual growth by
+±50 bp, leaving invalid combinations null. Reverse DCF solves for constant
+forecast growth at the supplied price, holding terminal growth, WACC,
+net debt and shares fixed. A nonpositive implied EV has no solution.
+Only `--compare` calls the separate provider DCF. Provider errors leave
+the scenario intact.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

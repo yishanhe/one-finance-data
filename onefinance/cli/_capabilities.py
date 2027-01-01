@@ -67,6 +67,7 @@ _FRESHNESS: dict[str, str] = {
     "adjustments": "A",
     "trends": "A",
     "wacc": "A",
+    "dcf-model": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -210,6 +211,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "adjustments": ["ofclient adjustments MSFT --limit 1"],
     "trends": ["ofclient trends MSFT --limit 1"],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
+    "dcf-model": [
+        "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
+        "--wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120"
+    ],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -808,6 +813,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core import models as m
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
+    from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
@@ -864,6 +870,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "adjustments": AdjustmentBridge,
         "trends": TrendHistory,
         "wacc": CostOfCapital,
+        "dcf-model": DiscountedCashFlow,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -901,6 +908,9 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["period_fields"] = describe(AdjustmentPeriod)["fields"]
         if name == "trends":
             base["period_fields"] = describe(TrendPeriod)["fields"]
+        if name == "dcf-model":
+            base["projection_fields"] = describe(Projection)["fields"]
+            base["sensitivity_fields"] = describe(Sensitivity)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

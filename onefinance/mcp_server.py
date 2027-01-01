@@ -367,6 +367,37 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_dcf_model(
+        symbol: str,
+        base_fcf: float,
+        growth: list[float],
+        wacc: float,
+        terminal_growth: float,
+        net_debt: float,
+        shares: float,
+        price: float,
+        compare: bool = False,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Discount annual FCF, vary rates and solve for price-implied growth. Use fractions."""
+        return _call(
+            "dcf-model",
+            lambda: c().get_dcf_model(
+                symbol,
+                base_fcf=base_fcf,
+                growth=growth,
+                wacc=wacc,
+                terminal_growth=terminal_growth,
+                net_debt=net_debt,
+                shares=shares,
+                price=price,
+                compare=compare,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

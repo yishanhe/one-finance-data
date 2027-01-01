@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
@@ -814,6 +815,37 @@ class OneFinanceClient:
             equity_premium=equity_premium,
             benchmark=benchmark,
             market_debt=market_debt,
+            no_cache=no_cache,
+        )
+
+    def get_dcf_model(
+        self,
+        symbol: str,
+        *,
+        base_fcf: float,
+        growth: list[float],
+        wacc: float,
+        terminal_growth: float,
+        net_debt: float,
+        shares: float,
+        price: float,
+        compare: bool = False,
+        no_cache: bool = False,
+    ) -> DiscountedCashFlow:
+        """Discount annual FCF, vary rates and solve for price-implied growth. Use fractions."""
+        from onefinance.core.dcf_model import build_dcf_model
+
+        return build_dcf_model(
+            self,
+            symbol,
+            base_fcf=base_fcf,
+            growth=growth,
+            wacc=wacc,
+            terminal_growth=terminal_growth,
+            net_debt=net_debt,
+            shares=shares,
+            price=price,
+            compare=compare,
             no_cache=no_cache,
         )
 

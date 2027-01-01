@@ -145,7 +145,7 @@ within a priority. Check each item in its implementation commit.
   Show risk-free curve date, benchmark beta window, market weights, tax and
   debt-cost proxy. Require a supplied or sourced equity premium and identify
   assumptions.
-- [ ] R030 **DCF and reverse DCF** (Reuse)
+- [x] R030 **DCF and reverse DCF** (Reuse)
   Expose annual projections, terminal share of EV, WACC versus growth grid and
   growth implied by price. Reject invalid terminal assumptions. Keep provider
   DCF as a cross-check.

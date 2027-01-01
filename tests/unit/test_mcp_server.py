@@ -726,3 +726,41 @@ async def test_trends_cli_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert result["data"] == response.structured_content["data"]
         assert result["data"]["periods"][0]["metrics"]["revenue_yoy"] == pytest.approx(0.2)
+
+
+@pytest.mark.asyncio
+async def test_dcf_model_cli_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_dcf_model import PARAMS
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        result = invoke(
+            client,
+            [
+                "dcf-model",
+                "ABC",
+                "--base-fcf",
+                "100",
+                "--growth",
+                "0.08",
+                "--growth",
+                "0.06",
+                "--wacc",
+                "0.1",
+                "--terminal-growth",
+                "0.02",
+                "--net-debt",
+                "50",
+                "--shares",
+                "10",
+                "--price",
+                "120",
+            ],
+        )
+        response = await build_server(client).call_tool(
+            "get_dcf_model", dict(symbol="ABC", **PARAMS)
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert result["data"] == response.structured_content["data"]
+        assert len(result["data"]["projections"]) == 2

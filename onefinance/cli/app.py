@@ -877,6 +877,70 @@ def wacc(
 
 
 @app.command()
+def dcf_model(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    base_fcf: float = typer.Option(
+        ..., "--base-fcf", help="Positive year-zero unlevered FCF in USD."
+    ),
+    growth: list[float] = typer.Option(
+        ..., "--growth", help="Annual growth fraction. Repeat once per forecast year."
+    ),
+    wacc: float = typer.Option(..., "--wacc", help="Discount rate as a fraction."),
+    terminal_growth: float = typer.Option(
+        ..., "--terminal-growth", help="Perpetual growth fraction below WACC."
+    ),
+    net_debt: float = typer.Option(..., "--net-debt", help="Debt less cash in USD."),
+    shares: float = typer.Option(
+        ..., "--shares", help="Diluted share count on the same scale as FCF."
+    ),
+    price: float = typer.Option(
+        ..., "--price", help="Observed price per share in USD for reverse DCF."
+    ),
+    compare: bool = typer.Option(
+        False, "--compare", help="Also request the independent provider DCF."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Discount annual FCF, vary rates and solve for price-implied growth. Use fractions.
+
+    EXAMPLES
+      ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 \
+        --wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_dcf_model(
+                symbol,
+                base_fcf=base_fcf,
+                growth=growth,
+                wacc=wacc,
+                terminal_growth=terminal_growth,
+                net_debt=net_debt,
+                shares=shares,
+                price=price,
+                compare=compare,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "dcf-model",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("dcf-model", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

@@ -93,6 +93,14 @@ existing ofclient commands and sharing inputs across analyses.
   in Finnhub and Yahoo. Check Alpha Vantage ticker associations before applying
   the limit. Test malformed dates, unrelated symbols and strict time windows
   with no publication evidence.
+- [ ] R126 **Consistent evidence across research sections** (Reuse)
+  Extend R007 and R060 with a shared issuer, listing, currency, cutoff and
+  reference session. Give each observation a source, effective date, time
+  available, basis and evidence ID. Flag unresolved identity, conflicting
+  issuers, stale or future inputs and comparisons across incompatible periods.
+  Test a previous close and a swing high both mislabeled as the latest price,
+  a quarterly flow compared with a full year and a missing intervening quarter.
+  Keep unsupported comparisons unknown while returning verified observations.
 
 ### P1 · Equity research and monitoring
 
@@ -277,6 +285,11 @@ existing ofclient commands and sharing inputs across analyses.
   defaults. Label the MACD histogram multiplier and allow selectable periods
   and smoothing. Cover KDJ9, CCI14, ATR5, EMA10/50, 75-session z-score,
   one-session ROC, MFI14, VWMA20 and PVO12/26. Reuse existing calculations.
+  Test short listing histories with explicit EMA and RSI initialization,
+  sample versus population band widths and VWMA using close or typical price.
+  Distinguish MACD line divergence from histogram divergence. Report dated
+  price and indicator pivots, confirmation dates and insufficient history.
+  Compare ATR as a percentage of price with its own historical percentile.
 - [ ] R061 **Fundamental screens** (Reuse)
   Extend live scan with value, quality, growth, income and short filters.
   Combine with existing technical checks and explain each pass, fail or unknown.
@@ -284,6 +297,10 @@ existing ofclient commands and sharing inputs across analyses.
   Measure accruals, operating cash versus earnings, receivables and inventory
   growth versus revenue, cash cycle and persistent adjustments. Expose
   contributing observations.
+  Reconcile operating profit to net income and net income to operating cash
+  flow using cited noncash and working capital items. Show capex, residual
+  free cash flow, R&D and SG&A intensity. Distinguish one positive quarter
+  from a sustained change and flag missing quarters and unexplained residuals.
 - [ ] R063 **Capital allocation** (Reuse)
   Compare dividends, buybacks, net share change, SBC, reinvestment and debt
   reduction with FCF. Separate repurchase spending from actual dilution.
@@ -306,10 +323,24 @@ existing ofclient commands and sharing inputs across analyses.
   breadth, gainers, losers and most active. Reuse R085, R087 and R088 for
   rates and macro. Map supported volatility, credit, FX, commodity and crypto
   views with source and coverage. Identify unavailable views explicitly.
+  Compare seven-day issuer news counts with a prior window, separating zero
+  verified events from incomplete coverage. Show dated sector and benchmark
+  excess returns, curve slope changes and volatility history for the same
+  window. Distinguish observed co-movement from inferred causes.
 - [ ] R069 **Thesis monitoring** (History)
   Accept user expectations and invalidation thresholds. Return prior, latest,
   trend, breached or unknown, event and source. Keep investment decisions with
   the reviewer.
+  Link supporting and conflicting observations to the same dated evidence.
+  Save the original assumptions and evaluate later outcomes against them
+  without incorporating later data into the original assessment.
+- [ ] R127 **Trade plan risk scenarios** (Reuse)
+  Evaluate caller-supplied entry levels, capital fractions, stops, targets
+  and risk budget. Show unallocated cash, shares, weighted cost, distance in
+  ATR units, potential loss and reward-to-risk for partial and full fills.
+  Compare with no fill, slippage and a gap through the stop. Record target
+  rationale and time horizon. Flag ambiguous execution order on daily bars.
+  Keep this a read-only calculation and reuse R084 for portfolio impact.
 - [ ] R070 **Historical membership** (History)
   Support dated user-supplied membership intervals first. Preserve removals,
   ticker changes, delistings, source and coverage before claiming survivorship
@@ -367,6 +398,12 @@ existing ofclient commands and sharing inputs across analyses.
   Resolve R118 IDs to authorized detail with source URL, related listings,
   dated figures, attributed quotes and explicit missing fields. Retain the
   publisher link and coverage limits when only metadata is available.
+- [ ] R128 **Social discussion evidence** (Source)
+  Accept authorized feeds or user-supplied posts with source, time and
+  issuer attribution. Show daily mention counts, unique contributors,
+  deduplication, scoring method, sample size and missing days. Keep social
+  scores separate from news tone, market put/call ratios and filed holdings.
+  Require verifiable group labels for any retail versus institutional split.
 - [ ] R110 **Multi-period guidance tables** (Adapter)
   Use R049 headers to separate quarterly and annual outlook columns in R109.
   Preserve original units, explicit plus/minus tolerances and the source of

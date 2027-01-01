@@ -384,6 +384,7 @@ ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
+ofclient statement-check AAPL --limit 1     # compare two statement providers
 ofclient comps AAPL --peers MSFT,GOOGL       # dated peer metrics and exclusions
 ofclient research AAPL MSFT --benchmark QQQ  # shared performance and fundamentals
 ofclient ev AAPL                            # enterprise value and vendor comparison
@@ -1420,6 +1421,26 @@ indicate a restatement. Derived fields reference their inputs. History is
 limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
+
+**Independent statement checks.** `ofclient statement-check AAPL --secondary fmp`
+and `get_statement_check("AAPL", secondary="fmp")` force separate providers
+and cache keys. Primary defaults to EDGAR. By default the second source is
+the first configured alternative among FMP, Yahoo, EDGAR, Finnhub and Alpha
+Vantage. An unavailable source is recorded under `errors`. Use `--no-cache`
+to bypass cache reads. Separate providers can still rely on the same filing.
+
+Use `--statement income|balance|cashflow` and `--period annual|quarterly`.
+EDGAR quarterly flows use discrete quarters, with any derived values
+identified by their formulas. `--limit` selects the latest periods per source
+(default 2). Each fiscal end keeps both available observations and citations.
+Unmatched dates, incompatible periods, units, currencies or split bases are
+excluded. Inspect `metadata.compared` before interpreting zero disagreements.
+A difference is primary minus secondary when its absolute size exceeds
+`--tolerance-pct` (default 0.5%) of the larger absolute value. Set it to 0
+for exact comparison. Dividend and repurchase comparisons use positive
+payments under `outlays`, retaining signed observations. Common-only and
+total dividends are kept separate. Differences and exclusions produce
+partial quality.
 
 **Peer comparison.** `ofclient comps AAPL --peers MSFT,GOOGL` or
 `get_comps("AAPL", ["MSFT", "GOOGL"])` returns the target first, then

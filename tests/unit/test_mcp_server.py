@@ -537,3 +537,25 @@ async def test_comps_cli_and_mcp(tmp_path: Path) -> None:
         )
         assert isinstance(response, CallToolResult) and response.structured_content
         assert response.structured_content["data"] == cli["data"]
+
+
+@pytest.mark.asyncio
+async def test_statement_check_cli_and_mcp(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+    from tests.unit.test_valuation import SHEET
+
+    with research_client(tmp_path) as client:
+        rows = [[SHEET.model_copy(update={"source": "edgar"})], [SHEET]]
+        client.get_financials = Mock(side_effect=rows * 2)  # type: ignore[method-assign]
+        cli = invoke(
+            client, ["statement-check", "ABC", "--statement", "balance", "--secondary", "fmp"]
+        )
+        response = await build_server(client).call_tool(
+            "get_statement_check", {"symbol": "ABC", "statement": "balance", "secondary": "fmp"}
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert response.structured_content["data"] == cli["data"]
+        assert response.structured_content["metadata"]["compared"] > 0

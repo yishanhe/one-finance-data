@@ -63,6 +63,7 @@ _FRESHNESS: dict[str, str] = {
     "options": "B",
     "options-analytics": "B",
     "gex": "B",
+    "statement-check": "A",
     "comps": "B",
     "research": "B",
     "ev": "B",
@@ -198,6 +199,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "search": ["ofclient search apple"],
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
+    "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
     "comps": [
         "ofclient comps AAPL --peers MSFT,GOOGL",
         "ofclient comps AAPL --peers MSFT,GOOGL --fields statistics.pe_ratio",
@@ -788,6 +790,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.statement_check import PeriodCheck, StatementCheck
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -832,6 +835,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "filing-section": m.SecFilingSection,
         "market-status": m.MarketStatus,
         "industry": m.SectorInfo,
+        "statement-check": StatementCheck,
         "comps": PeerComparison,
         "research": ResearchBatch,
         "ev": EnterpriseValue,
@@ -859,6 +863,8 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "fields": ["symbol", "status", "data", "error", "metadata"],
                 "item_data_shape": base["data_shape"],
             }
+        if name == "statement-check":
+            base["period_fields"] = describe(PeriodCheck)["fields"]
         if name == "comps":
             base["row_fields"] = describe(PeerRow)["fields"]
             base["statistics_fields"] = describe(PeerStats)["fields"]

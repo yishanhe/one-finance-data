@@ -86,7 +86,7 @@ within a priority. Check each item in its implementation commit.
 
 ### P1 · Equity research and monitoring
 
-- [ ] R006 **Independent source checks** (Reuse)
+- [x] R006 **Independent source checks** (Reuse)
   Compare like-for-like statements from two independently fetched sources. Keep
   both values, dates and definitions when they disagree.
 - [ ] R007 **Issuer and security identity** (Adapter)
@@ -280,6 +280,11 @@ within a priority. Check each item in its implementation commit.
   country and revision flags. Leave direction interpretation to the agent.
 
 ### P2 · Specialized analysis and broader coverage
+
+- [ ] R104 **Calendar month-end reconciliation** (Adapter)
+  Yahoo dated AAPL FY2026 at September 30, while EDGAR reported September 26.
+  Link calendar labels to issuer fiscal periods only with independent evidence.
+  Preserve both dates and leave ambiguous pairs unmatched.
 
 - [ ] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.

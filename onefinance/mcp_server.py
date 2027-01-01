@@ -204,6 +204,36 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("info", lambda: c().get_info(symbol))
 
     @tool
+    def get_statement_check(
+        symbol: str,
+        statement: str = "income",
+        period: str = "annual",
+        primary: str = "edgar",
+        secondary: str | None = None,
+        limit: int = 2,
+        tolerance_pct: float = 0.5,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Cross-check independently sourced annual or quarterly financials.
+        Compare identical fiscal dates. Differences are primary minus secondary.
+        Check unmatched dates, exclusions and both providers' citations.
+        """
+        return _call(
+            "statement-check",
+            lambda: c().get_statement_check(
+                symbol,
+                statement,
+                period,
+                primary=primary,
+                secondary=secondary,
+                limit=limit,
+                tolerance_pct=tolerance_pct,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_financials(
         symbol: str,
         statement: Statement = "income",

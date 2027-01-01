@@ -713,6 +713,59 @@ _VALID_PERIODS = {"annual", "quarterly", "ytd", "discrete", "ltm"}
 
 
 @app.command()
+def statement_check(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    statement: str = typer.Option("income", help="income|balance|cashflow"),
+    period: str = typer.Option("annual", help="annual|quarterly"),
+    primary: str = typer.Option("edgar", help="First forced statement provider."),
+    secondary: str | None = typer.Option(
+        None, help="Second provider. Prefer FMP then Yahoo when configured."
+    ),
+    limit: int = typer.Option(2, min=1, max=20, help="Latest periods per provider."),
+    tolerance_pct: float = typer.Option(
+        0.5, min=0, max=100, help="Percent of the larger absolute value."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare independent statements by fiscal end with source citations.
+    Differences are primary minus secondary. Inspect unmatched periods and exclusions.
+
+    EXAMPLES
+      ofclient statement-check AAPL --secondary fmp --limit 1
+      ofclient statement-check MSFT --statement balance --secondary yfinance
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_statement_check(
+                symbol,
+                statement,
+                period,
+                primary=primary,
+                secondary=secondary,
+                limit=limit,
+                tolerance_pct=tolerance_pct,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "statement-check",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("statement-check", exc)
+
+
+@app.command()
 def financials(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     statement: str = typer.Option("income", "--statement", help="income|balance|cashflow"),

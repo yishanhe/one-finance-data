@@ -1,0 +1,109 @@
+"""Verify independent routing and field-level evidence."""
+
+from datetime import date
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
+from onefinance.core.statement_check import check_period
+from onefinance.core.units import Statement
+from tests.unit.test_comps import row_fixture
+from tests.unit.test_research import research_client
+
+
+def test_tolerance_and_evidence(tmp_path: Path) -> None:
+    fy = row_fixture().income[0]
+    ref = fy.citations["revenue"].model_copy(
+        update={"raw_value": 600, "source_field": "Total Revenue"}
+    )
+    other = fy.model_copy(
+        update={
+            "source": "yfinance",
+            "revenue": 600.0,
+            "citations": {**fy.citations, "revenue": ref},
+        }
+    )
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(side_effect=[[fy], [other]])  # type: ignore[method-assign]
+        check = client.get_statement_check(
+            "abc", primary="fmp", secondary="yfinance", no_cache=True
+        )
+        assert [c.kwargs["provider"] for c in client.get_financials.call_args_list] == [
+            "fmp",
+            "yfinance",
+        ]
+        assert all(c.kwargs["no_cache"] for c in client.get_financials.call_args_list)
+        result = check.periods[0]
+        assert result.differences == {"revenue": -100}
+        assert result.observations["yfinance"].citations["revenue"].source_field == "Total Revenue"
+        assert result.observations["fmp"].citations["revenue"].raw_value == 500
+        assert check.metadata()["disagreements"] == 1
+        assert "revenue" in check_period(fy.fiscal_date, result.observations, 20).matched
+        with pytest.raises(InvalidArgumentError):
+            client.get_statement_check("abc", primary="fmp", secondary="fmp")
+        with pytest.raises(InvalidArgumentError):
+            client.get_statement_check("abc", secondary="fmp", tolerance_pct=float("nan"))
+
+
+def test_period_and_currency_safety(tmp_path: Path) -> None:
+    fy = row_fixture().income[0]
+    other = fy.model_copy(update={"source": "edgar", "fiscal_date": date(2025, 12, 31)})
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(side_effect=[[other], [fy]])  # type: ignore[method-assign]
+        result = client.get_statement_check("ABC", secondary="fmp")
+        assert [p.fiscal_date for p in result.periods] == [other.fiscal_date, fy.fiscal_date]
+        assert all(p.period_exclusion == "unmatched_fiscal_date" for p in result.periods)
+        assert result.metadata()["compared"] == 0
+    for update in ({"currency_confirmed": False}, {"period_kind": "ytd"}, {"currency": "EUR"}):
+        r = check_period(fy.fiscal_date, {"a": fy, "b": fy.model_copy(update=update)}, 0)
+        assert not r.matched and not r.differences
+        assert r.period_exclusion or "revenue" in r.exclusions
+
+
+def test_reject_wrong_source_and_keep_partial(tmp_path: Path) -> None:
+    fy = row_fixture().income[0]
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(return_value=[fy])  # type: ignore[method-assign]
+        check = client.get_statement_check("ABC", secondary="fmp")
+        assert check.errors == {"edgar": "SOURCE_OR_SYMBOL_MISMATCH"}
+        assert check.sources == ["fmp"] and check.metadata()["compared"] == 0
+        client.get_financials.side_effect = InsufficientDataError("no data")
+        with pytest.raises(InsufficientDataError):
+            client.get_statement_check("ABC", secondary="fmp")
+
+
+def test_quarterly_flows_use_discrete_edgar(tmp_path: Path) -> None:
+    fy = row_fixture().income[0]
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(return_value=[fy])  # type: ignore[method-assign]
+        client.get_statement_check("ABC", period="quarterly", secondary="fmp")
+        assert [call.args[2] for call in client.get_financials.call_args_list] == [
+            "discrete",
+            "quarterly",
+        ]
+
+
+def test_dividend_scope_and_sign() -> None:
+    from onefinance.core.models import CashFlow, StatementCitation
+
+    cash = row_fixture().cashflow
+    assert cash
+    end = cash.fiscal_date
+
+    def dividend(source: str, field: str, value: float) -> CashFlow:
+        ref = StatementCitation(unit="USD", source_field=field, raw_value=value, end=end)
+        return cash.model_copy(
+            update={"source": source, "dividends_paid": value, "citations": {"dividends_paid": ref}}
+        )
+
+    rows: dict[str, Statement] = {
+        "fmp": dividend("fmp", "netDividendsPaid", -50.0),
+        "edgar": dividend("edgar", "PaymentsOfDividends", 50.0),
+    }
+    period = check_period(end, rows, 0)
+    assert period.matched == ["dividends_paid"]
+    assert period.outlays["dividends_paid"] == {"fmp": 50, "edgar": 50}
+    rows["edgar"] = dividend("edgar", "PaymentsOfDividendsCommonStock", 50.0)
+    assert check_period(end, rows, 0).exclusions["dividends_paid"] == "different_dividend_scope"

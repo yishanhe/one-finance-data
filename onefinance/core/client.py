@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.statement_check import StatementCheck
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
@@ -762,6 +763,33 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider_name=provider,
             fetch_fn=lambda p, missing: p.get_infos(missing),
+        )
+
+    def get_statement_check(
+        self,
+        symbol: str,
+        statement: str = "income",
+        period: str = "annual",
+        *,
+        primary: str = "edgar",
+        secondary: str | None = None,
+        limit: int = 2,
+        tolerance_pct: float = 0.5,
+        no_cache: bool = False,
+    ) -> StatementCheck:
+        """Compare normalized fields from two forced statement providers by fiscal end."""
+        from onefinance.core.statement_check import statement_check
+
+        return statement_check(
+            self,
+            symbol,
+            statement,
+            period,
+            primary=primary,
+            secondary=secondary,
+            limit=limit,
+            tolerance_pct=tolerance_pct,
+            no_cache=no_cache,
         )
 
     def get_financials(

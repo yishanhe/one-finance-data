@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.statement_check import StatementCheck
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -245,6 +246,30 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_statement_check(
+        self,
+        symbol: str,
+        statement: str = "income",
+        period: str = "annual",
+        *,
+        primary: str = "edgar",
+        secondary: str | None = None,
+        limit: int = 2,
+        tolerance_pct: float = 0.5,
+        no_cache: bool = False,
+    ) -> StatementCheck:
+        return await asyncio.to_thread(
+            self._client.get_statement_check,
+            symbol,
+            statement,
+            period,
+            primary=primary,
+            secondary=secondary,
+            limit=limit,
+            tolerance_pct=tolerance_pct,
+            no_cache=no_cache,
         )
 
     async def get_financials(

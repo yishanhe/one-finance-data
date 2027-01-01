@@ -86,6 +86,8 @@ _INCOME_FIELDS: FieldMap = {
 }
 
 _BALANCE_FIELDS: FieldMap = {
+    "preferred_equity": "preferredStock",
+    "minority_interest": "minorityInterest",
     "total_assets": "totalAssets",
     "total_liabilities": "totalLiabilities",
     "total_equity": "totalStockholdersEquity",

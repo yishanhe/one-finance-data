@@ -92,6 +92,8 @@ _INCOME_FIELDS: FieldMap = {
 }
 
 _BALANCE_FIELDS: FieldMap = {
+    "preferred_equity": "Preferred Stock Equity",
+    "minority_interest": "Minority Interest",
     "total_assets": "Total Assets",
     "total_liabilities": "Total Liabilities Net Minority Interest",
     "total_equity": "Total Equity Gross Minority Interest",
@@ -1599,6 +1601,16 @@ class YFinanceProvider(BaseProvider):
                 period="TTM",
                 # TTM fundamentals end at the latest reported quarter.
                 fiscal_date=_epoch_date(info.get("mostRecentQuarter")),
+                enterprise_value_currency=info.get("currency")
+                if (
+                    info.get("enterpriseValue") is not None
+                    and info.get("currency") == info.get("financialCurrency")
+                    and isinstance(info.get("currency"), str)
+                    and len(info["currency"]) == 3
+                    and info["currency"].isupper()
+                    and info["currency"].isalpha()
+                )
+                else None,
                 **normalize_ratios(_SOURCE, info),
                 source=_SOURCE,
                 fetched_at=now,

@@ -68,7 +68,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R103 **Isolate forced ratio providers** (Reuse)
   Separate cache and last-known-good entries by requested provider. A failed
   forced request must never return another provider's ratios.
-- [ ] R026 **Enterprise value bridge** (Reuse)
+- [x] R026 **Enterprise value bridge** (Reuse)
   Show dated equity value, debt, preferred, minority interests and available
   cash. Expose missing components and compare the result with vendor EV.
 - [ ] R059 **Batch research calls** (Reuse)

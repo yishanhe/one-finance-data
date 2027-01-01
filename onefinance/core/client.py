@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 if TYPE_CHECKING:
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, MaxPainResult
 
@@ -1817,6 +1818,12 @@ class OneFinanceClient:
             wanted = form.strip().upper()
             result = [f for f in result if f.form_type.upper() == wanted]
         return result if limit is None else result[:limit]
+
+    def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:
+        """Reconcile current equity and the latest balance sheet with a vendor EV."""
+        from onefinance.core.valuation import build_ev
+
+        return build_ev(self, symbol, no_cache)
 
     def get_snapshot(self, symbol: str, *, include_options: bool = True) -> TickerSnapshot:
         """One-call overview of *symbol*: quote, company, indicators, ratios, analyst

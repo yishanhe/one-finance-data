@@ -2659,6 +2659,39 @@ def patterns(
 
 
 @app.command()
+def ev(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Reconcile equity value, debt, preferred equity, minority interest and available cash.
+    Compare with vendor EV only when currencies match. Missing inputs stay null.
+
+    EXAMPLES
+      ofclient ev AAPL
+      ofclient ev JPM --fields equity_value,debt,preferred_equity,enterprise_value
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_enterprise_value(symbol, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "ev", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("ev", exc)
+
+
+@app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     options: bool = typer.Option(

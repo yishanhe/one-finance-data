@@ -45,10 +45,10 @@ def make_key(data_type: str, **params: Any) -> str:
         normalised["cache_version"] = 3
     elif data_type == "ratios":
         # Old automatic keys could contain a forced provider response.
-        normalised["cache_version"] = 5
+        normalised["cache_version"] = 6
     elif data_type == "financials":
         # EDGAR filing selection uses acceptance time for same-day versions.
-        normalised["cache_version"] = 10
+        normalised["cache_version"] = 11
     elif data_type in {"earnings", "sec_filings"}:
         # Fiscal labels, period spans and SEC acceptance timestamps.
         normalised["cache_version"] = 7

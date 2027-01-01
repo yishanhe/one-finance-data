@@ -38,6 +38,7 @@ _RATIO_META = {
     "symbol",
     "period",
     "fiscal_date",
+    "enterprise_value_currency",
     "source_fields",
     "raw_values",
     "source",

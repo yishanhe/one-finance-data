@@ -482,3 +482,29 @@ async def test_mcp_ltm_cashflow(tmp_path: Path) -> None:
         assert row["free_cash_flow"] == 96
         assert row["ltm_coverage"]["operating_cash_flow"]["method"] == "four_quarters"
         assert "vintages" not in row and "citations" not in row
+
+
+@pytest.mark.asyncio
+async def test_bridge_cli_and_mcp() -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_valuation import PROFILE, QUOTE, RATIOS, SHEET
+
+    client = Mock(spec=OneFinanceClient)
+    client.providers.candidates.side_effect = lambda endpoint: ["fmp", "yfinance"]
+    client.get_quote.return_value = QUOTE
+    client.get_info.return_value = PROFILE
+    client.get_financials.return_value = [SHEET]
+    client.get_ratios.return_value = [RATIOS]
+    client.get_enterprise_value.side_effect = lambda *args, **kwargs: (
+        OneFinanceClient.get_enterprise_value(client, *args, **kwargs)
+    )
+    cli = invoke(client, ["ev", "abc", "--no-cache"])
+    assert cli["data"]["enterprise_value"] == 1165
+    assert cli["metadata"]["data_quality"] == "complete"
+    response = await build_server(client).call_tool(
+        "get_enterprise_value", {"symbol": "ABC", "no_cache": True}
+    )
+    assert isinstance(response, CallToolResult) and response.structured_content
+    assert response.structured_content["data"] == cli["data"]

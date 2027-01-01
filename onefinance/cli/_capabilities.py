@@ -63,6 +63,7 @@ _FRESHNESS: dict[str, str] = {
     "options": "B",
     "options-analytics": "B",
     "gex": "B",
+    "ev": "B",
     "snapshot": "B",
     "maxpain": "B",
     "ivrank": "B",
@@ -195,6 +196,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "search": ["ofclient search apple"],
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
+    "ev": ["ofclient ev AAPL"],
     "snapshot": ["ofclient snapshot AAPL"],
     "warm": ["ofclient warm AAPL MSFT --endpoints price,indicators"],
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
@@ -777,6 +779,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -820,6 +823,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "filing-section": m.SecFilingSection,
         "market-status": m.MarketStatus,
         "industry": m.SectorInfo,
+        "ev": EnterpriseValue,
         "snapshot": TickerSnapshot,
     }
 

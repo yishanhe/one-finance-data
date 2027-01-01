@@ -384,6 +384,7 @@ ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
+ofclient ev AAPL                            # enterprise value and vendor comparison
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -1417,6 +1418,23 @@ indicate a restatement. Derived fields reference their inputs. History is
 limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
+
+**Enterprise value.** `ofclient ev AAPL` and `get_enterprise_value("AAPL")`
+in Python, Async and MCP use the quote market cap or the profile market cap
+when unavailable. The profile supplies the listing currency. Check
+`equity_fetched_at` when no quote timestamp exists. The latest FMP quarterly
+balance is preferred for explicit preferred equity and minority interests,
+then EDGAR's latest ending balance and routed quarterly data. All balance
+inputs come from one sheet. Citations identify the selected lines.
+
+The calculation adds debt, preferred equity and minority interests to
+market cap and subtracts cash and equivalents. Restricted cash and
+investments are excluded. Missing preferred or minority amounts leave
+only `equity_plus_net_debt`. Check `missing`, `exclusions` and `errors`.
+`difference` is computed EV less vendor EV and `difference_pct` uses a
+positive vendor EV denominator. The comparison requires confirmed matching
+currencies. Yahoo supplies the preferred snapshot. Dates and debt definitions
+may differ, particularly for banks flagged with `bank_debt_definition`.
 
 **Balance sheets.** EDGAR and Finnhub report `total_debt` only for a combined
 debt fact. A lone long-term balance leaves it null. `current_debt` and

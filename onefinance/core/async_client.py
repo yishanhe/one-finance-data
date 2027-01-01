@@ -51,6 +51,7 @@ from onefinance.providers.base import BaseProvider
 if TYPE_CHECKING:
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.valuation import EnterpriseValue
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -441,6 +442,9 @@ class AsyncOneFinanceClient:
             provider=provider,
             ttl=ttl,
         )
+
+    async def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:
+        return await asyncio.to_thread(self._client.get_enterprise_value, symbol, no_cache=no_cache)
 
     async def get_snapshot(self, symbol: str, *, include_options: bool = True) -> TickerSnapshot:
         return await asyncio.to_thread(

@@ -784,6 +784,15 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool
+    def get_enterprise_value(symbol: str, no_cache: bool = False) -> dict[str, Any]:
+        """Compare dated market cap and balance inputs with vendor EV. Check exclusions."""
+        return _call(
+            "ev",
+            lambda: c().get_enterprise_value(symbol, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(symbol: str, include_options: bool = True) -> dict[str, Any]:
         """One-call overview of a stock. Use it first, then drill down with other tools.
 

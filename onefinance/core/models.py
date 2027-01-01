@@ -208,6 +208,8 @@ class BalanceSheet(_FinancialStatement):
     net_debt: float | None = None
     goodwill: float | None = None
     inventory: float | None = None
+    preferred_equity: float | None = None
+    minority_interest: float | None = None
     consolidated_equity: float | None = None  # Including noncontrolling interests.
     cash_including_restricted: float | None = None
     restricted_cash: float | None = None
@@ -313,6 +315,7 @@ class FinancialRatios(FinanceModel):
     net_margin: float | None = None
     dividend_yield: float | None = None
     # Extended fields (key metrics)
+    enterprise_value_currency: Currency | None = None
     enterprise_value: float | None = None
     roic: float | None = None
     ev_to_ebitda: float | None = None

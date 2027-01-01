@@ -3,6 +3,8 @@
 # DebtCurrent includes current maturities. ShortTermBorrowings may include
 # CommercialPaper. Neither breakdown is additive with its parent.
 CAPITAL_TAGS = {
+    "preferred_equity": ["PreferredStockValue"],
+    "minority_interest": ["MinorityInterest"],
     "consolidated_equity": [
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
     ],

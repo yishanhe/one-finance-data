@@ -36,6 +36,7 @@ These are computed locally from free data, so they work with no API key:
 | `options-walls` (CLI) | Primary and secondary call and put walls by strike, with open interest and expiration coverage. |
 | `gex` / `get_gex` | Dealer gamma exposure by strike, total GEX, and the **gamma flip** level. When the provider has no greeks (Yahoo), gamma is estimated with Black-Scholes from each contract's IV, and `gamma_source` says so. |
 | `maxpain` / `get_max_pain` | Max-pain strike for an expiration, with the pain curve. |
+| `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions with independent coverage checks. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -2794,6 +2795,27 @@ comparisons without dividend reinvestment. Each row also carries the
 close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
+
+## Volatility
+
+```bash
+ofclient volatility AAPL
+ofclient volatility SPY --adjusted --as-of 2026-12-30
+```
+
+Use `get_volatility("AAPL", adjusted=True)` from Python, async or MCP.
+The cutoff is the last completed US session on or before the requested
+date. Each of `realized.20`, `realized.60` and `realized.90` uses one
+more close than returns. Annualized volatility in percent is the sample
+standard deviation of daily log returns times 100 times the square root
+of 252. The default uses split-adjusted Yahoo closes. `--adjusted` uses
+closes adjusted for both splits and dividends.
+
+Check `sample_size`, `missing_sessions`, `splits`, `split_coverage` and
+`issues` for each window. A missing session, unsettled bar, inconsistent
+listing or unverified price basis leaves that window's volatility null
+with zero returns used. No gap is bridged. A shorter complete window
+can still be used. Requires a verified US listing in USD.
 
 ## Portfolio stress
 

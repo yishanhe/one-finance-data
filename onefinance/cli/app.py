@@ -160,6 +160,7 @@ app = typer.Typer(
       Use chart NVDA for a daily PNG or chart NVDA --inspect for JSON.
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
+      Use volatility NVDA for annualized realized volatility over 20, 60 and 90 sessions.
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
@@ -4405,6 +4406,35 @@ def gex(
         _error_exit("gex", exc)
     except ValueError as exc:
         _error_exit("gex", InvalidArgumentError(str(exc)))
+
+
+@app.command()
+def volatility(
+    symbol: str = typer.Argument(..., help="US ticker."),
+    as_of: str | None = typer.Option(None, help="Last US session on or before YYYY-MM-DD."),
+    adjusted: bool = typer.Option(False, "--adjusted", help="Include dividend adjustments."),
+    no_cache: bool = no_cache_option(),
+    fields: str | None = fields_option(),
+    fmt: str = output_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Annualized realized volatility over 20, 60 and 90 sessions.
+
+    Uses settled Yahoo closes, sample log-return deviation and 252 sessions.
+    Inspect each window's missing sessions and issues.
+
+    EXAMPLES
+      ofclient volatility AAPL
+      ofclient volatility SPY --adjusted --as-of 2026-12-30
+    """
+    result = _make_client(config).get_volatility(
+        symbol, as_of=as_of, adjusted=adjusted, no_cache=no_cache
+    )
+    _emit(
+        make_envelope("volatility", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
 
 
 @app.command()

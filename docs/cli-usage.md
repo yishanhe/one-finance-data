@@ -475,6 +475,27 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
 
+## Volatility
+
+```bash
+ofclient volatility AAPL
+ofclient volatility SPY --adjusted --as-of 2026-12-30
+```
+
+Use `get_volatility("AAPL", adjusted=True)` from Python, async or MCP.
+The cutoff is the last completed US session on or before the requested
+date. Each of `realized.20`, `realized.60` and `realized.90` uses one
+more close than returns. Annualized volatility in percent is the sample
+standard deviation of daily log returns times 100 times the square root
+of 252. The default uses split-adjusted Yahoo closes. `--adjusted` uses
+closes adjusted for both splits and dividends.
+
+Check `sample_size`, `missing_sessions`, `splits`, `split_coverage` and
+`issues` for each window. A missing session, unsettled bar, inconsistent
+listing or unverified price basis leaves that window's volatility null
+with zero returns used. No gap is bridged. A shorter complete window
+can still be used. Requires a verified US listing in USD.
+
 ## Portfolio stress
 
 Run `ofclient risk --input risk.json` or pass the same object to

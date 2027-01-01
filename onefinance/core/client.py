@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
+    from onefinance.core.volatility import Volatility
     from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.indicators.series_history import IndicatorHistory
@@ -2904,6 +2905,22 @@ class OneFinanceClient:
         sym = normalize_symbol(symbol)
         chain = self.get_option_chain(sym, expiration, no_cache=no_cache, provider=provider)
         return compute_max_pain(chain, fetched_at=datetime.now(UTC), source=chain.source)
+
+    def get_volatility(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        adjusted: bool = False,
+        no_cache: bool = False,
+    ) -> Volatility:
+        """Annualized 20/60/90-session realized volatility in percent for a US listing.
+
+        Uses settled Yahoo closes and log returns. Set adjusted for dividend adjustment.
+        Check missing_sessions and issues before using a window."""
+        from onefinance.core.volatility import build_volatility
+
+        return build_volatility(self, symbol, as_of, adjusted, no_cache)
 
     def get_iv_rank(
         self,

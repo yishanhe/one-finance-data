@@ -92,6 +92,7 @@ _FRESHNESS: dict[str, str] = {
     "ev": "B",
     "snapshot": "B",
     "maxpain": "B",
+    "volatility": "B",
     "ivrank": "B",
     "short-interest": "B",
     "sentiment": "B",
@@ -229,6 +230,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "gex": ["ofclient gex AAPL"],
     "holders": ["ofclient holders AAPL"],
     "industry": ["ofclient industry semiconductors"],
+    "volatility": [
+        "ofclient volatility AAPL",
+        "ofclient volatility SPY --adjusted --as-of 2026-12-30",
+    ],
     "ivrank": ["ofclient ivrank AAPL"],
     "maxpain": ["ofclient maxpain AAPL --expiration 2027-01-15"],
     "news": [
@@ -1089,6 +1094,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
+    from onefinance.core.volatility import WINDOWS, RealizedWindow, Volatility
     from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
@@ -1124,6 +1130,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "indicators": TechnicalIndicators,
         "options-analytics": m.OptionsAnalytics,
         "gex": GEXSnapshot,
+        "volatility": Volatility,
         "ivrank": IVRankResult,
         "maxpain": MaxPainResult,
         "short-interest": m.ShortInterest,
@@ -1217,6 +1224,13 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
+        if name == "volatility":
+            base.update(
+                python_method="get_volatility",
+                mcp_tool="get_volatility",
+                sessions=WINDOWS,
+                window_fields=describe(RealizedWindow)["fields"],
+            )
         if name == "risk":
             from onefinance.core.trade_plan import Entry, ExitScenario, Fill, Target, TradePlan
 

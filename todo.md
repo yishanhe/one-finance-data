@@ -380,7 +380,7 @@ existing ofclient commands and sharing inputs across analyses.
   strict as-known earnings exclusion alongside existing retrospective report-
   date filtering. Chain saved `calendar --catalysts --previous` snapshots
   and pass `--earnings-versions` to `scan`.
-- [ ] R074 **Realized volatility** (Reuse)
+- [x] R074 **Realized volatility** (Reuse)
   Return annualized close-to-close volatility over 20, 60 and 90 sessions with
   basis, sample size, missing sessions and corporate-action treatment.
 - [ ] R075 **Earnings implied move** (Reuse)

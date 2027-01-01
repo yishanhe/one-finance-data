@@ -255,6 +255,7 @@ _RESEARCH_TOOLS = frozenset(
         "replay_comps",
         "get_research",
         "get_risk_scenarios",
+        "get_volatility",
         "get_statement_check",
         "get_financials",
         "get_ratios",
@@ -1958,6 +1959,20 @@ def build_server(
         envelope = _call("maxpain", lambda: c().get_max_pain(symbol, expiration))
         center = envelope["data"].get("max_pain_strike")
         return _keep_nearest(envelope, "pain_by_strike", center, strikes)
+
+    @tool
+    def get_volatility(
+        symbol: str, as_of: str | None = None, adjusted: bool = False, no_cache: bool = False
+    ) -> dict[str, Any]:
+        """Annualized 20/60/90-session realized volatility in percent for a US listing.
+
+        Uses settled Yahoo closes and log returns. Set adjusted for dividend adjustment.
+        Check missing_sessions and issues before using a window."""
+        return _call(
+            "volatility",
+            lambda: c().get_volatility(symbol, as_of=as_of, adjusted=adjusted, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_iv_rank(symbol: str, expiration: date | None = None) -> dict[str, Any]:

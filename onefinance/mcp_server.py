@@ -209,9 +209,14 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         statement: Statement = "income",
         period: Period = "annual",
         citations: bool = False,
+        as_of: date | None = None,
+        vintages: bool = False,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
+        as_of restricts EDGAR facts to a completed US session. vintages=true
+        returns each eligible observation and the selected citations. Either
+        option restricts routing to EDGAR. Date-only filings need a later session.
         Set citations=true for per-field provider sources, raw values and derived formulas.
         Check period_basis for issuer vs calendar labels and period_kind before
         summing flows. Quarterly requests can include cumulative ytd amounts.
@@ -221,7 +226,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         """
         return _call(
             "financials",
-            lambda: c().get_financials(symbol, statement, period),
+            lambda: c().get_financials(symbol, statement, period, as_of=as_of, vintages=vintages),
             quality=statement_quality,
             serialize=lambda rows: statement_records(rows, citations),
         )

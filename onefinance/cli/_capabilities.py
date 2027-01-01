@@ -160,6 +160,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient financials AAPL --citations --limit 1",
         "ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1",
         "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
+        "ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2",
     ],
     "info": ["ofclient info AAPL"],
     "infos": ["ofclient infos AAPL MSFT"],
@@ -842,6 +843,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "item_data_shape": base["data_shape"],
             }
         if name == "financials":
+            base["history"] = {
+                "provider": "edgar",
+                "cutoff": "--as-of YYYY-MM-DD (completed US session, 16:00 ET)",
+                "versions": "--vintages includes data[].vintages[FIELD] and citations",
+            }
             base["citations"] = {
                 "flag": "--citations",
                 "path": "data[].citations[FIELD]",

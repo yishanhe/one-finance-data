@@ -322,6 +322,7 @@ ofclient financials AAPL --statement balance --limit 1
 ofclient financials AAPL --provider edgar --citations --limit 1
 ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
 ofclient financials AAPL --provider edgar --period quarterly --limit 4
+ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
 ofclient infos AAPL MSFT
@@ -1362,8 +1363,30 @@ populate `accepted_at`.
 Comparative figures on one row can come from different filings. Row-level
 filing times follow the selected revenue, total assets or operating cash flow
 fact. Check each citation's `filed` and `accepted_at` for other fields.
-A later filing can restate an earlier period. These rows do not reconstruct
-what was known at a historical cutoff. Forced statement queries have their own cache.
+A later filing can restate an earlier period. Forced statement queries
+have their own cache.
+
+**Historical statements.** Use `financials --as-of YYYY-MM-DD` for the last
+completed US session through that date. Python, Async and MCP accept
+`get_financials("AAPL", as_of="2024-11-01", vintages=True)`. The effective
+session appears in `as_of`. Both options select EDGAR exclusively and have
+separate cache keys. Unsupported companies and historical gaps return
+errors without substituting a current snapshot.
+
+The cutoff follows the project's fixed 16:00 New York convention, including
+early-close days. A timestamped filing becomes eligible by that cutoff.
+A date-only filing becomes eligible on the next session and sorts after
+timed filings of the same date. Undated observations are excluded when a
+cutoff is requested. Selection and cash flow calculations use eligible facts
+only. `fetched_at` is still the retrieval time.
+
+`--vintages` includes the selected citations and a `vintages[FIELD]` list
+of reported facts in filing order, including amendments and subsequent
+comparatives with matching periods. Repeated values do not necessarily
+indicate a restatement. Derived fields reference their inputs. History is
+limited to observations still present in SEC Company Facts. This reconstructs
+filing availability, not the historical state of the SEC API or historical
+ratio and screening data.
 
 **Balance sheets.** EDGAR and Finnhub report `total_debt` only for a combined
 debt fact. A lone long-term balance leaves it null. `current_debt` and

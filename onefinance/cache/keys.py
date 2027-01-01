@@ -46,8 +46,8 @@ def make_key(data_type: str, **params: Any) -> str:
     elif data_type == "ratios":
         normalised["cache_version"] = 4
     elif data_type == "financials":
-        # Standardized capex and explicit currency and share basis.
-        normalised["cache_version"] = 9
+        # EDGAR filing selection uses acceptance time for same-day versions.
+        normalised["cache_version"] = 10
     elif data_type in {"earnings", "sec_filings"}:
         # Fiscal labels, period spans and SEC acceptance timestamps.
         normalised["cache_version"] = 7

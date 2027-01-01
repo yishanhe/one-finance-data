@@ -648,3 +648,110 @@ def test_transition_flows_must_match_both_boundaries(provider: SecEdgarProvider)
     assert row.net_income == 10 and row.operating_income is None
     assert "operating_income" not in row.citations
     assert row.citations["net_income"].start == row.fiscal_start
+
+
+def _versions(url: str) -> Any:
+    if "company_tickers" in url:
+        return _TICKERS
+    accessions = [f"0000320193-24-00000{i}" for i in range(1, 5)]
+    if "submissions" in url:
+        return {
+            "filings": {
+                "recent": {
+                    "accessionNumber": accessions,
+                    "reportDate": ["2024-09-28"] * 4,
+                    # Friday before and after close, Monday at close, then date only.
+                    "acceptanceDateTime": [
+                        "2024-11-01T19:59:00Z",
+                        "2024-11-01T20:01:00Z",
+                        "2024-11-04T21:00:00Z",
+                        "",
+                    ],
+                }
+            }
+        }
+    base = dict(start="2023-10-01", end="2024-09-28", fy=2024, fp="FY")
+    facts = [
+        dict(base, accn=a, form="10-K" if i == 0 else "10-K/A", filed=day, val=100 + i)
+        for i, (a, day) in enumerate(
+            zip(accessions, ["2024-11-01", "2024-11-01", "2024-11-04", "2024-11-04"], strict=True)
+        )
+    ]
+    # Reverse order and mix in a comparative published the next year.
+    return {
+        "facts": {
+            "us-gaap": {
+                "Revenues": _usd(
+                    [
+                        dict(
+                            facts[0],
+                            fy=2025,
+                            filed="2025-11-01",
+                            accn="0000320193-25-000001",
+                            val=110,
+                        ),
+                        *reversed(facts),
+                    ]
+                ),
+                "NetIncomeLoss": _usd([dict(facts[1], val=11), dict(facts[0], val=10)]),
+                "GrossProfit": _usd([dict(facts[3], val=60)]),
+                "OperatingIncomeLoss": _usd([dict(base, form="10-K", val=88)]),
+            }
+        }
+    }
+
+
+def test_statement_vintages_filter_before_selection_and_cache(tmp_path: Path) -> None:
+    provider = SecEdgarProvider()
+    args = ["financials", "AAPL", "--provider", "edgar"]
+    with (
+        patch.object(provider, "_get_json", side_effect=_versions),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        latest = invoke(client, args)["data"][0]
+        assert latest["revenue"] == 110
+        assert "as_of" not in latest and "vintages" not in latest
+        past = invoke(client, [*args, "--as-of", "2024-11-03", "--vintages"])
+        assert past["metadata"]["as_of"] == "2024-11-01"
+        row = past["data"][0]
+        assert row["revenue"] == 100 and row["net_income"] == 10
+        assert row["gross_profit"] is None and row["operating_income"] is None
+        assert [v["raw_value"] for v in row["vintages"]["revenue"]] == [100]
+        assert row["citations"]["revenue"] == row["vintages"]["revenue"][0]
+        monday = client.get_financials("AAPL", as_of=date(2024, 11, 4), vintages=True)[0]
+        assert isinstance(monday, IncomeStatement)
+        assert monday.revenue == 102 and monday.net_income == 11 and monday.gross_profit is None
+        assert [v.raw_value for v in monday.vintages["revenue"]] == [100, 101, 102]
+        assert monday.vintages["revenue"][-1].form == "10-K/A"
+        tuesday = client.get_financials("AAPL", as_of="2024-11-05")[0]
+        assert isinstance(tuesday, IncomeStatement)
+        assert tuesday.revenue == 103 and tuesday.gross_profit == 60
+        assert tuesday.vintages == {}
+        all_versions = client.get_financials("AAPL", vintages=True)[0]
+        assert [v.raw_value for v in all_versions.vintages["revenue"]] == [100, 101, 102, 103, 110]
+    with (
+        OneFinanceClient(SecEdgarProvider(), cache_dir=tmp_path, audit=False) as client,
+        patch.object(SecEdgarProvider, "_get_json", side_effect=AssertionError),
+    ):
+        cached = invoke(client, ["financials", "AAPL", "--as-of", "2024-11-01", "--vintages"])
+        assert cached["metadata"]["cache_hit"] and cached["data"] == past["data"]
+
+
+def test_statement_cutoff_errors_do_not_poison_current_results(tmp_path: Path) -> None:
+    from onefinance.core.errors import FinanceError, InvalidArgumentError
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=_versions),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        with pytest.raises(InvalidArgumentError):
+            client.get_financials("AAPL", as_of="2024-11-01", provider="yfinance")
+        with pytest.raises(InvalidArgumentError):
+            client.get_financials("AAPL", as_of="bad date")
+        with pytest.raises(FinanceError) as exc:
+            client.get_financials("AAPL", as_of="2024-10-31")
+        assert exc.value.effective_code == "DATA_NOT_FOUND"
+        assert (
+            client.get_financials("AAPL", provider="edgar")[0].citations["revenue"].raw_value == 110
+        )

@@ -440,3 +440,24 @@ async def test_mcp_statement_citations_are_opt_in(tmp_path: Path) -> None:
                 assert row["citations"]["revenue"]["tag"] == "us-gaap:Revenues"
             else:
                 assert "citations" not in row
+
+
+@pytest.mark.asyncio
+async def test_mcp_statement_vintages(tmp_path: Path) -> None:
+    from onefinance.providers.edgar import SecEdgarProvider
+    from tests.unit.test_edgar_provider import _versions
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_get_json", side_effect=_versions),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        result = await build_server(client).call_tool(
+            "get_financials", {"symbol": "AAPL", "as_of": "2024-11-03", "vintages": True}
+        )
+        assert isinstance(result, CallToolResult) and result.structured_content
+        data = result.structured_content
+        assert data["metadata"]["as_of"] == "2024-11-01"
+        row = data["data"][0]
+        assert row["revenue"] == 100
+        assert row["vintages"]["revenue"] == [row["citations"]["revenue"]]

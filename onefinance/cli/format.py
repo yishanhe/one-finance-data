@@ -15,9 +15,17 @@ from onefinance.core.quality import Statement
 
 def statement_records(rows: list[Statement], citations: bool) -> list[dict[str, Any]]:
     """Keep per-field citations in the cache and opt into their larger wire format."""
-    return [
-        row.model_dump(mode="json", exclude=None if citations else {"citations"}) for row in rows
-    ]
+    result = []
+    for row in rows:
+        exclude = set()
+        if not row.vintages:
+            exclude.add("vintages")
+            if not citations:
+                exclude.add("citations")
+        if row.as_of is None:
+            exclude.add("as_of")
+        result.append(row.model_dump(mode="json", exclude=exclude))
+    return result
 
 
 def records(data: Any) -> list[dict[str, Any]]:

@@ -720,6 +720,14 @@ def financials(
     limit: int | None = typer.Option(
         None, "--limit", "-n", help="Max number of periods to return (most recent first)"
     ),
+    as_of: str | None = typer.Option(
+        None, help="EDGAR facts available by the last completed US session through YYYY-MM-DD."
+    ),
+    vintages: bool = typer.Option(
+        False,
+        "--vintages",
+        help="Include eligible EDGAR observations per field and selected citations.",
+    ),
     citations: bool = typer.Option(
         False, "--citations", help="Include per-field provider sources, raw values and formulas."
     ),
@@ -737,6 +745,8 @@ def financials(
 
     WHEN TO USE
       Fundamental analysis, DCF modeling, period-over-period comparisons.
+      Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
+      enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete
       quarterly flows. A quarterly request can include period_kind=ytd.
       Capital expenditure is a positive outlay. Use --citations for original
@@ -750,6 +760,7 @@ def financials(
       ofclient financials AAPL --citations --limit 1
       ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
       ofclient financials AAPL --provider edgar --period quarterly --limit 4
+      ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2
       ofclient financials MSFT --statement balance --period quarterly
     """
     if statement not in _VALID_STATEMENTS:
@@ -768,15 +779,18 @@ def financials(
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
     if effective_dry_run:
         from onefinance.cache.keys import make_key
+        from onefinance.core._statement_query import statement_query
 
         client = _make_client(config)
+        try:
+            params = statement_query(statement, period, provider, as_of, vintages)
+        except FinanceError as exc:
+            _error_exit("financials", exc)
         key = make_key(
             "financials",
             symbol=normalize_symbol(symbol),
-            statement=statement,
-            period=period,
             date=date.today(),
-            provider=provider,
+            **params,
         )
         _dry_run_response("financials", key, client, no_cache=no_cache)
         return
@@ -787,6 +801,8 @@ def financials(
             symbol,
             statement=statement,
             period=period,
+            as_of=as_of,
+            vintages=vintages,
             no_cache=no_cache,
             provider=provider,
         )

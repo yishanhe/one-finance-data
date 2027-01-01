@@ -272,7 +272,11 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
             _balance_checks(row, derived, issues)
         else:
             _cash_checks(row, issues)
-        absent = {key for key, value in row.model_dump().items() if value is None}
+        absent = {
+            key
+            for key, value in row.model_dump(exclude={"as_of", "vintages", "citations"}).items()
+            if value is None
+        }
         missing.update(absent)
         if core := absent.intersection(_CORE[type(row)]):
             issues.append(
@@ -291,6 +295,7 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
                 }
             )
     return {
+        **({"as_of": rows[0].as_of.isoformat()} if rows and rows[0].as_of else {}),
         "statement_units": {
             "currency_scale": 1,
             "capital_expenditure": "positive_outlay",

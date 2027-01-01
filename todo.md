@@ -53,10 +53,11 @@ within a priority. Check each item in its implementation commit.
 - [x] R005 **Accounting checks** (Reuse)
   Extend gross-profit checks to balance sheet, cash movements, FCF and common
   EPS. Give discrepancies and tolerances alongside reported figures.
-- [ ] R016 **Statement vintages** (History)
+- [x] R016 **Statement vintages** (History)
   Preserve original, amended and restated observations per fact. Filter on
   availability before selecting a value. Use conservative session rules for
   date-only filings.
+  - [x] EDGAR statements support `--as-of` and `--vintages` with isolated cache keys.
 - [ ] R013 **Discrete quarterly flows** (Adapter)
   Preserve cumulative observations. Derive compatible Q2 and Q3 by differencing
   YTD and Q4 by FY less nine months. Never subtract EPS, shares or balance

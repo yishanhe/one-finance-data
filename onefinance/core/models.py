@@ -135,6 +135,8 @@ class _FiscalRecord(FinanceModel):
 
 
 class _FinancialStatement(_FiscalRecord):
+    as_of: date | None = None
+    vintages: dict[str, list[StatementCitation]] = Field(default_factory=dict)
     currency_confirmed: bool = False
     fiscal_date: date
     fiscal_start: date | None = None

@@ -32,9 +32,10 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -116,6 +117,43 @@ def _column(recent: dict[str, Any], name: str, index: int) -> str | None:
     if isinstance(values, list) and index < len(values) and isinstance(values[index], str):
         return str(values[index]) or None
     return None
+
+
+def _available_facts(
+    gaap: dict[str, Any], session: date, accepted: dict[str, str], tags: set[str]
+) -> dict[str, Any]:
+    """Filter before fiscal inference, fallback selection and derived arithmetic."""
+    cutoff = datetime.combine(session, time(16), ZoneInfo("America/New_York"))
+    instants = {key: acceptance(value) for key, value in accepted.items()}
+
+    def eligible(fact: dict[str, Any]) -> bool:
+        end = optional_date(fact.get("end"))
+        if end is None or end > session:
+            return False
+        instant = instants.get(fact.get("accn", ""))
+        if instant is not None:
+            return instant <= cutoff
+        filed = optional_date(fact.get("filed"))
+        return filed is not None and filed < session
+
+    return {
+        tag: {
+            "units": {
+                unit: [fact for fact in entries if eligible(fact)]
+                for unit, entries in ((gaap.get(tag) or {}).get("units") or {}).items()
+            }
+        }
+        for tag in tags
+    }
+
+
+def _filing_order(fact: dict[str, Any], accepted: dict[str, str]) -> tuple[date, datetime, str]:
+    accession = str(fact.get("accn") or "")
+    stamp = acceptance(accepted.get(accession))
+    filed = optional_date(fact.get("filed")) or (stamp.date() if stamp else date.min)
+    # A date-only filing becomes usable after that day's timed filings.
+    # The sentinel is only for sorting. No timestamp is published for it.
+    return filed, stamp or datetime.max.replace(tzinfo=UTC), accession
 
 
 def _period_contexts(
@@ -342,6 +380,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         symbol: str,
         statement: str,
         period: str,
+        *,
+        as_of: date | None = None,
+        vintages: bool = False,
     ) -> list[IncomeStatement | BalanceSheet | CashFlow]:
         """Reconstruct income / balance / cashflow statements from XBRL companyfacts.
 
@@ -392,6 +433,17 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         accepted[accn] = stamp
             except (ProviderError, ValueError):
                 logger.debug("SEC submission times unavailable for %s", sym)
+        if as_of is not None:
+            tags = {tag for options in tag_map.values() for tag in options}
+            tags.update(
+                (
+                    "Assets",
+                    "NetIncomeLoss",
+                    *_INCOME_TAGS["revenue"],
+                    *_CASHFLOW_TAGS["operating_cash_flow"],
+                )
+            )
+            gaap = _available_facts(gaap, as_of, accepted, tags)
         contexts = _period_contexts(gaap, report_dates)
         prior_ends = sorted(
             end for end, ctx in contexts.items() if not annual or ctx["form"].startswith("10-K")
@@ -401,10 +453,13 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         # Select the anchor first. A transition filing can contain several
         # durations ending on the same day. Match both boundaries for every flow.
         field_facts: dict[str, dict[date, dict[str, Any]]] = {}
-        for field, tags in tag_map.items():
+        history: dict[str, dict[date, list[dict[str, Any]]]] = {}
+        for field, candidates in tag_map.items():
             field_facts[field] = self._field_by_end(
                 gaap,
-                tags,
+                candidates,
+                accepted=accepted,
+                history=history.setdefault(field, {}) if vintages else None,
                 annual=annual,
                 is_duration=is_duration,
                 starts=starts,
@@ -435,6 +490,17 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 transition=scope.get("form", "").startswith(("10-KT", "10-QT")),
             )
 
+            calendar["as_of"] = as_of
+            if vintages:
+                calendar["vintages"] = {
+                    name: [
+                        _citation(cik, fact, end, accepted)
+                        for fact in sorted(by_end[end], key=lambda f: _filing_order(f, accepted))
+                        if not is_duration or fact.get("start") == anchor_fact.get("start")
+                    ]
+                    for name, by_end in history.items()
+                    if end in by_end
+                }
             # Comparative values can come from different filings, even in one row.
             citations = {
                 name: _citation(cik, facts[end], end, accepted)
@@ -514,6 +580,14 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     )
                 )
 
+        if not results and as_of is not None:
+            # A historical gap must not negative-cache the current statement.
+            raise ProviderError(
+                "DATA_NOT_FOUND",
+                f"No eligible {statement} facts for {sym} through {as_of}",
+                provider=self.name,
+                retry_safe=False,
+            )
         if not results:
             # A successful companyfacts fetch with no matching 10-K/10-Q facts
             # means EDGAR structurally can't serve this symbol — e.g. a 20-F/40-F
@@ -539,13 +613,13 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         is_duration: bool,
         starts: dict[date, date],
         anchors: dict[date, dict[str, Any]] | None,
+        accepted: dict[str, str],
+        history: dict[date, list[dict[str, Any]]] | None,
     ) -> dict[date, dict[str, Any]]:
         """Map period-end date → the chosen XBRL fact for *field*, across fallback tags.
 
-        Walks fallback tags in order; the first tag that yields a fact for a
-        given end date wins. Among multiple facts for the same end (restatements,
-        YTD vs discrete), keeps the discrete one matching the duration window and
-        the most recently filed.
+        Keep the latest eligible filing. Ordered tags break ties within a filing.
+        Retain the alternative observations on request, including amendments.
         """
         out: dict[date, dict[str, Any]] = {}
         for tag in tags:
@@ -568,9 +642,16 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     and (end not in anchors or anchors[end].get("start") != fact.get("start"))
                 ):
                     continue
+                if _safe_float(fact.get("val")) is None:
+                    continue
+                candidate = {**fact, "unit": unit, "tag": tag}
+                if history is not None:
+                    history.setdefault(end, []).append(candidate)
                 prev = out.get(end)
-                if prev is None or str(fact.get("filed", "")) > str(prev.get("filed", "")):
-                    out[end] = {**fact, "unit": unit, "tag": tag}
+                if prev is None or _filing_order(candidate, accepted) > _filing_order(
+                    prev, accepted
+                ):
+                    out[end] = candidate
         return out
 
     @staticmethod

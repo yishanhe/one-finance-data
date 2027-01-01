@@ -1408,6 +1408,17 @@ pretax income and a rate within 0–100%. The broader provider working
 capital cash effect and operating cash flow less capex are separate fields.
 No missing balance is treated as zero.
 
+**Cost of capital.** `ofclient wacc MSFT --equity-premium 0.05` or
+`get_wacc("MSFT", equity_premium=0.05)` requires a caller assumption
+(5% in this example). All rates are fractions. USD cost of equity uses
+the latest ten-year Treasury yield within ten days of the completed
+session plus beta × premium. Beta uses 252 aligned daily Yahoo adjusted
+returns against SPY (override with `--benchmark`). Weights use current
+USD market cap and `--market-debt` in USD or fiscal year-end book debt
+as a proxy. Debt cost uses annual interest over average book debt, with
+the annual effective tax rate for the shield. Check dates and sources
+before combining inputs. Gaps in required evidence leave WACC null.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

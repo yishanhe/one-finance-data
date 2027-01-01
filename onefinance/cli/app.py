@@ -832,6 +832,51 @@ def trends(
 
 
 @app.command()
+def wacc(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    equity_premium: float = typer.Option(
+        ..., "--equity-premium", help="Required equity risk premium as a fraction."
+    ),
+    benchmark: str = typer.Option("SPY", "--benchmark", help="Market benchmark for daily beta."),
+    market_debt: float | None = typer.Option(
+        None, "--market-debt", help="Market value of debt in USD. Defaults to year-end book debt."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Estimate USD WACC with a supplied equity premium fraction and 252-session beta.
+
+    EXAMPLES
+      ofclient wacc MSFT --equity-premium 0.05
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_wacc(
+                symbol,
+                equity_premium=equity_premium,
+                benchmark=benchmark,
+                market_debt=market_debt,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "wacc",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("wacc", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(

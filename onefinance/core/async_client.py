@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
+    from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -277,6 +278,25 @@ class AsyncOneFinanceClient:
     ) -> TrendHistory:
         return await asyncio.to_thread(
             self._client.get_trends, symbol, limit=limit, no_cache=no_cache
+        )
+
+    async def get_wacc(
+        self,
+        symbol: str,
+        *,
+        equity_premium: float,
+        benchmark: str = "SPY",
+        market_debt: float | None = None,
+        no_cache: bool = False,
+    ) -> CostOfCapital:
+        """Estimate USD WACC with a supplied equity premium fraction and 252-session beta."""
+        return await asyncio.to_thread(
+            self._client.get_wacc,
+            symbol,
+            equity_premium=equity_premium,
+            benchmark=benchmark,
+            market_debt=market_debt,
+            no_cache=no_cache,
         )
 
     async def get_drivers(

@@ -346,6 +346,27 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_wacc(
+        symbol: str,
+        equity_premium: float,
+        benchmark: str = "SPY",
+        market_debt: float | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Estimate USD WACC with a supplied equity premium fraction and 252-session beta."""
+        return _call(
+            "wacc",
+            lambda: c().get_wacc(
+                symbol,
+                equity_premium=equity_premium,
+                benchmark=benchmark,
+                market_debt=market_debt,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

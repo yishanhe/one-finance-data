@@ -66,6 +66,7 @@ _FRESHNESS: dict[str, str] = {
     "identity": "A",
     "adjustments": "A",
     "trends": "A",
+    "wacc": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -208,6 +209,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
     "adjustments": ["ofclient adjustments MSFT --limit 1"],
     "trends": ["ofclient trends MSFT --limit 1"],
+    "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -814,6 +816,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
+    from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
 
@@ -860,6 +863,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "identity": IdentityCheck,
         "adjustments": AdjustmentBridge,
         "trends": TrendHistory,
+        "wacc": CostOfCapital,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,

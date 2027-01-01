@@ -141,7 +141,7 @@ within a priority. Check each item in its implementation commit.
   Return three to five years of revenue, EBIT margins, tax, D&A, capex and
   operating working capital. Distinguish unlevered cash flow from operating cash
   less capex.
-- [ ] R029 **Cost of capital inputs** (Reuse)
+- [x] R029 **Cost of capital inputs** (Reuse)
   Show risk-free curve date, benchmark beta window, market weights, tax and
   debt-cost proxy. Require a supplied or sourced equity premium and identify
   assumptions.

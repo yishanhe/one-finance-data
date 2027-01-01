@@ -1965,15 +1965,23 @@ def build_server(
 
     @tool
     def get_volatility(
-        symbol: str, as_of: str | None = None, adjusted: bool = False, no_cache: bool = False
+        symbol: str,
+        as_of: str | None = None,
+        adjusted: bool = False,
+        implied: bool = False,
+        no_cache: bool = False,
     ) -> dict[str, Any]:
         """Annualized 20/60/90-session realized volatility in percent for a US listing.
 
         Uses settled Yahoo closes and log returns. Set adjusted for dividend adjustment.
-        Check missing_sessions and issues before using a window."""
+        Check missing_sessions and issues before using a window.
+        Set implied for live ATM IV minus realized volatility in points.
+        Uses bracketing expirations without extrapolation. Omit as_of."""
         return _call(
             "volatility",
-            lambda: c().get_volatility(symbol, as_of=as_of, adjusted=adjusted, no_cache=no_cache),
+            lambda: c().get_volatility(
+                symbol, as_of=as_of, adjusted=adjusted, implied=implied, no_cache=no_cache
+            ),
             quality=lambda r: r.metadata(),
         )
 

@@ -160,7 +160,7 @@ app = typer.Typer(
       Use chart NVDA for a daily PNG or chart NVDA --inspect for JSON.
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
-      Use volatility NVDA for annualized realized volatility over 20, 60 and 90 sessions.
+      Use volatility NVDA for realized volatility. Add --implied for ATM IV spreads.
       Use options-walls NVDA for open interest by strike around the last close.
       Use screen to find tickers by FMP query, scan to filter your own list,
       and patterns to inspect the evidence for individual setups.
@@ -4417,6 +4417,9 @@ def volatility(
     symbol: str = typer.Argument(..., help="US ticker."),
     as_of: str | None = typer.Option(None, help="Last US session on or before YYYY-MM-DD."),
     adjusted: bool = typer.Option(False, "--adjusted", help="Include dividend adjustments."),
+    implied: bool = typer.Option(
+        False, "--implied", help="Match live ATM IV to each realized window. Excludes --as-of."
+    ),
     no_cache: bool = no_cache_option(),
     fields: str | None = fields_option(),
     fmt: str = output_option(),
@@ -4429,10 +4432,11 @@ def volatility(
 
     EXAMPLES
       ofclient volatility AAPL
+      ofclient volatility SPY --implied --fields implied.windows
       ofclient volatility SPY --adjusted --as-of 2026-12-30
     """
     result = _make_client(config).get_volatility(
-        symbol, as_of=as_of, adjusted=adjusted, no_cache=no_cache
+        symbol, as_of=as_of, adjusted=adjusted, implied=implied, no_cache=no_cache
     )
     _emit(
         make_envelope("volatility", result.model_dump(mode="json"), result.metadata()),

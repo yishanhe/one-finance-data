@@ -388,7 +388,7 @@ existing ofclient commands and sharing inputs across analyses.
   Return midpoint over spot, bid-ask range, quote quality and time to expiry.
   This includes non-event time. Extend R039's existing event-risk calculation
   and share the quote checks with options analytics.
-- [ ] R076 **Implied versus realized** (Reuse)
+- [x] R076 **Implied versus realized** (Reuse)
   Match ATM IV maturity to a documented historical window. Show spread in
   volatility points, interpolation, sample size and tenor mismatch.
 - [ ] R078 **Modeled Greeks** (Reuse)

@@ -232,6 +232,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "industry": ["ofclient industry semiconductors"],
     "volatility": [
         "ofclient volatility AAPL",
+        "ofclient volatility SPY --implied --fields implied.windows",
         "ofclient volatility SPY --adjusted --as-of 2026-12-30",
     ],
     "ivrank": ["ofclient ivrank AAPL"],
@@ -367,6 +368,7 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("scan", "--max-debt-equity"): {"minimum": 0},
     ("scan", "--sort"): {"type": "enum", "allowed": ["rs-percentile", "rvol", "symbol"]},
     ("scan", "--replay"): {"minimum": 2, "maximum": 252},
+    ("volatility", "--implied"): {"excludes": ["--as-of"]},
     ("scan", "--earnings-versions"): {"requires": ["--exclude-earnings-days"]},
     ("scan", "--membership"): {"requires": ["--replay"]},
     ("scan", "--holding-days"): {"minimum": 1, "maximum": 252, "requires": ["--replay"]},
@@ -1228,7 +1230,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
         if name == "volatility":
+            from onefinance.options.term import ImpliedPoint, VolatilitySpread
+
             base.update(
+                implied_point_fields=describe(ImpliedPoint)["fields"],
+                spread_fields=describe(VolatilitySpread)["fields"],
                 python_method="get_volatility",
                 mcp_tool="get_volatility",
                 sessions=WINDOWS,

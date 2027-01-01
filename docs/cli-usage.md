@@ -479,6 +479,7 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 
 ```bash
 ofclient volatility AAPL
+ofclient volatility SPY --implied --fields implied.windows
 ofclient volatility SPY --adjusted --as-of 2026-12-30
 ```
 
@@ -495,6 +496,28 @@ Check `sample_size`, `missing_sessions`, `splits`, `split_coverage` and
 listing or unverified price basis leaves that window's volatility null
 with zero returns used. No gap is bridged. A shorter complete window
 can still be used. Requires a verified US listing in USD.
+
+### Compare live implied and realized volatility
+
+Add `--implied` or set `implied=True` on `get_volatility`. Live option
+chains cannot be combined with `--as-of`. The realized sample still ends
+at the last completed session. `implied.valued_at` dates the option side.
+
+The target tenor in calendar days is 365 times the session count divided
+by 252. For each target, check up to two Yahoo expirations on either side,
+sharing duplicate requests. Use the nearest valid pair on each side.
+Each expiration uses the earnings preview's two-sided quote and liquidity
+checks and the mean of positive call and put IVs at the same strike.
+`implied.points` shows the markets, original decimal IVs and annualized
+mean IV in percent. A missing quote timestamp leaves quality partial.
+
+`implied.windows` gives each tenor's signed offsets in days, the weight
+on the later expiry and the sample size. An exact tenor uses its own IV.
+Otherwise interpolate total variance (squared IV times days) linearly,
+divide by the target days and take the square root. No extrapolation is
+used. `spread_vol_points` is implied minus realized in volatility points.
+An absent bracket or an incomplete historical window leaves the spread
+null. Inspect `exclusion` and `implied.errors`.
 
 ## Portfolio stress
 

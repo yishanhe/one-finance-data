@@ -2915,15 +2915,18 @@ class OneFinanceClient:
         *,
         as_of: str | None = None,
         adjusted: bool = False,
+        implied: bool = False,
         no_cache: bool = False,
     ) -> Volatility:
         """Annualized 20/60/90-session realized volatility in percent for a US listing.
 
         Uses settled Yahoo closes and log returns. Set adjusted for dividend adjustment.
-        Check missing_sessions and issues before using a window."""
+        Check missing_sessions and issues before using a window.
+        Set implied for live ATM IV minus realized volatility in points.
+        Uses bracketing expirations without extrapolation. Omit as_of."""
         from onefinance.core.volatility import build_volatility
 
-        return build_volatility(self, symbol, as_of, adjusted, no_cache)
+        return build_volatility(self, symbol, as_of, adjusted, no_cache, implied)
 
     def get_iv_rank(
         self,

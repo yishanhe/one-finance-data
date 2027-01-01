@@ -12,6 +12,7 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import FinanceModel, PriceBar
 from onefinance.core.series import build_price_series, daily_window, require_comparable
+from onefinance.options.term import ImpliedComparison, compare_iv
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -39,11 +40,19 @@ class Volatility(FinanceModel):
     annual_sessions: int = ANNUAL_SESSIONS
     method: str = "sample_stdev_log_returns"
     realized: dict[str, RealizedWindow]
+    implied: ImpliedComparison | None = None
     sources: list[str]
     fetched_at: datetime | None
 
     def metadata(self) -> dict[str, Any]:
         partial = any(w.issues or w.split_coverage != "known" for w in self.realized.values())
+        if self.implied:
+            partial = (
+                partial
+                or bool(self.implied.errors)
+                or any(w.exclusion for w in self.implied.windows.values())
+                or any(p.warnings for p in self.implied.points.values())
+            )
         return dict(sources=self.sources, data_quality="partial" if partial else "complete")
 
 
@@ -84,8 +93,15 @@ def _window(
 
 
 def build_volatility(
-    client: OneFinanceClient, symbol: str, as_of: str | None, adjusted: bool, no_cache: bool
+    client: OneFinanceClient,
+    symbol: str,
+    as_of: str | None,
+    adjusted: bool,
+    no_cache: bool,
+    implied: bool,
 ) -> Volatility:
+    if implied and as_of is not None:
+        raise InvalidArgumentError("Live implied volatility cannot be used with --as-of.")
     symbol = normalize_symbol(symbol)
     start, end = daily_window(as_of, 180)
     sessions = expected_sessions(symbol, start, end)
@@ -94,11 +110,22 @@ def build_volatility(
     prices = client.get_price_history(
         symbol, sessions[-max(WINDOWS) - 1], end, provider="yfinance", no_cache=no_cache
     )
+    realized = {str(n): _window(symbol, prices, sessions[-n - 1 :], adjusted) for n in WINDOWS}
+    comparison = (
+        compare_iv(client, symbol, realized, ANNUAL_SESSIONS, no_cache) if implied else None
+    )
+    stamps = [b.fetched_at for b in prices]
+    sources = {b.source for b in prices}
+    if comparison:
+        for point in comparison.points.values():
+            sources.update((point.chain_source, point.price_source))
+            stamps.append(point.chain_fetched_at)
     return Volatility(
         symbol=symbol,
         as_of=end,
         basis="split_dividend" if adjusted else "split_only",
-        realized={str(n): _window(symbol, prices, sessions[-n - 1 :], adjusted) for n in WINDOWS},
-        sources=sorted({b.source for b in prices}),
-        fetched_at=min((b.fetched_at for b in prices), default=None),
+        realized=realized,
+        implied=comparison,
+        sources=sorted(sources),
+        fetched_at=min(stamps, default=None),
     )

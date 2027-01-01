@@ -36,7 +36,7 @@ These are computed locally from free data, so they work with no API key:
 | `options-walls` (CLI) | Primary and secondary call and put walls by strike, with open interest and expiration coverage. |
 | `gex` / `get_gex` | Dealer gamma exposure by strike, total GEX, and the **gamma flip** level. When the provider has no greeks (Yahoo), gamma is estimated with Black-Scholes from each contract's IV, and `gamma_source` says so. |
 | `maxpain` / `get_max_pain` | Max-pain strike for an expiration, with the pain curve. |
-| `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions with independent coverage checks. |
+| `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions. Add `--implied` for matched ATM IV spreads. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -2814,6 +2814,7 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 
 ```bash
 ofclient volatility AAPL
+ofclient volatility SPY --implied --fields implied.windows
 ofclient volatility SPY --adjusted --as-of 2026-12-30
 ```
 
@@ -2830,6 +2831,28 @@ Check `sample_size`, `missing_sessions`, `splits`, `split_coverage` and
 listing or unverified price basis leaves that window's volatility null
 with zero returns used. No gap is bridged. A shorter complete window
 can still be used. Requires a verified US listing in USD.
+
+### Compare live implied and realized volatility
+
+Add `--implied` or set `implied=True` on `get_volatility`. Live option
+chains cannot be combined with `--as-of`. The realized sample still ends
+at the last completed session. `implied.valued_at` dates the option side.
+
+The target tenor in calendar days is 365 times the session count divided
+by 252. For each target, check up to two Yahoo expirations on either side,
+sharing duplicate requests. Use the nearest valid pair on each side.
+Each expiration uses the earnings preview's two-sided quote and liquidity
+checks and the mean of positive call and put IVs at the same strike.
+`implied.points` shows the markets, original decimal IVs and annualized
+mean IV in percent. A missing quote timestamp leaves quality partial.
+
+`implied.windows` gives each tenor's signed offsets in days, the weight
+on the later expiry and the sample size. An exact tenor uses its own IV.
+Otherwise interpolate total variance (squared IV times days) linearly,
+divide by the target days and take the square root. No extrapolation is
+used. `spread_vol_points` is implied minus realized in volatility points.
+An absent bracket or an incomplete historical window leaves the spread
+null. Inspect `exclusion` and `implied.errors`.
 
 ## Portfolio stress
 

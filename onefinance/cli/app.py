@@ -160,6 +160,7 @@ app = typer.Typer(
       Use chart NVDA for a daily PNG or chart NVDA --inspect for JSON.
       Add --stages for weekly phases and transitions.
       Add --intraday for a provisional candle and projected volume.
+      Use performance AAPL MSFT for total returns and benchmark risk.
       Use volatility NVDA for realized volatility. Add --implied for ATM IV spreads.
       Use options with --expiration for a chain or repeat --leg for a strategy.
       Add --greeks to estimate missing option sensitivities.
@@ -4488,6 +4489,53 @@ def gex(
         _error_exit("gex", exc)
     except ValueError as exc:
         _error_exit("gex", InvalidArgumentError(str(exc)))
+
+
+@app.command()
+def performance(
+    symbols: list[str] | None = typer.Argument(None, help="Up to 25 US tickers."),
+    watchlist: str | None = typer.Option(None, help="Include a local ticker group."),
+    benchmark: str = typer.Option("SPY", help="US listing for return comparisons."),
+    sessions: int = typer.Option(252, help="Number of daily returns (20–1260)."),
+    beta_window: int | None = typer.Option(
+        None, help="Rolling sessions (3 to sample size). Defaults to min(60, sessions)."
+    ),
+    risk_free_rate: float = typer.Option(0.0, help="Effective annual fraction, e.g. 0.04."),
+    confidence: float = typer.Option(
+        0.95, help="One-day historical loss confidence, fraction between 0.5 and 1."
+    ),
+    as_of: str | None = typer.Option(None, help="Last completed session on or before YYYY-MM-DD."),
+    rolling: bool = typer.Option(False, "--rolling", help="Include every rolling regression."),
+    no_cache: bool = no_cache_option(),
+    fields: str | None = fields_option(),
+    fmt: str = output_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Compare total returns and risk on shared adjusted USD histories.
+
+    Inspect excluded for missing or incomparable securities. By default each
+    row contains the full regression and the latest rolling window.
+
+    EXAMPLES
+      ofclient performance AAPL MSFT --benchmark SPY --risk-free-rate 0.04
+      ofclient performance QQQ --sessions 90 --rolling --fields rows.QQQ.rolling
+    """
+    result = _make_client(config).get_performance(
+        members(symbols, watchlist),
+        benchmark=benchmark,
+        sessions=sessions,
+        beta_window=beta_window,
+        risk_free_rate=risk_free_rate,
+        confidence=confidence,
+        as_of=as_of,
+        rolling=rolling,
+        no_cache=no_cache,
+    )
+    _emit(
+        make_envelope("performance", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
 
 
 @app.command()

@@ -92,6 +92,7 @@ _FRESHNESS: dict[str, str] = {
     "ev": "B",
     "snapshot": "B",
     "maxpain": "B",
+    "performance": "A",
     "volatility": "B",
     "ivrank": "B",
     "short-interest": "B",
@@ -235,6 +236,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "gex": ["ofclient gex AAPL"],
     "holders": ["ofclient holders AAPL"],
     "industry": ["ofclient industry semiconductors"],
+    "performance": [
+        "ofclient performance AAPL MSFT --benchmark SPY --risk-free-rate 0.04",
+        "ofclient performance QQQ --sessions 90 --rolling --fields rows.QQQ.rolling",
+    ],
     "volatility": [
         "ofclient volatility AAPL",
         "ofclient volatility SPY --implied --fields implied.windows",
@@ -382,6 +387,8 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
         "repeatable": True,
         "syntax": "YYYY-MM-DD:call|put:STRIKE:QUANTITY",
     },
+    ("performance", "--sessions"): {"minimum": 20, "maximum": 1260},
+    ("performance", "--beta-window"): {"minimum": 3, "maximum": 1260},
     ("volatility", "--implied"): {"excludes": ["--as-of"]},
     ("scan", "--earnings-versions"): {"requires": ["--exclude-earnings-days"]},
     ("scan", "--membership"): {"requires": ["--replay"]},
@@ -1099,6 +1106,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
+    from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.reconciliations import IssuerBridge
@@ -1149,6 +1157,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "indicators": TechnicalIndicators,
         "options-analytics": m.OptionsAnalytics,
         "gex": GEXSnapshot,
+        "performance": Performance,
         "volatility": Volatility,
         "ivrank": IVRankResult,
         "maxpain": MaxPainResult,
@@ -1243,6 +1252,14 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
+        if name == "performance":
+            base.update(
+                python_method="get_performance",
+                mcp_tool="get_performance",
+                row_fields=describe(PerformanceRow)["fields"],
+                regression_fields=describe(Regression)["fields"],
+                drawdown_fields=describe(Drawdown)["fields"],
+            )
         if name == "volatility":
             from onefinance.options.term import ImpliedPoint, VolatilitySpread
 

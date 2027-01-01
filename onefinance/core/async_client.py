@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
+    from onefinance.core.performance import Performance
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
@@ -1288,6 +1289,38 @@ class AsyncOneFinanceClient:
             expiration,
             no_cache=no_cache,
             provider=provider,
+        )
+
+    async def get_performance(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        sessions: int = 252,
+        beta_window: int | None = None,
+        risk_free_rate: float = 0.0,
+        confidence: float = 0.95,
+        as_of: str | None = None,
+        rolling: bool = False,
+        no_cache: bool = False,
+    ) -> Performance:
+        """Compare up to 25 US securities on the benchmark's shared daily returns.
+
+        Uses complete Yahoo split and dividend adjusted USD histories. Supply
+        20–1260 sessions, effective annual risk_free_rate and one-day loss
+        confidence as fractions. Beta window defaults to 60 or the sample size
+        if shorter. Set rolling for all windows. Inspect excluded before use."""
+        return await asyncio.to_thread(
+            self._client.get_performance,
+            symbols,
+            benchmark=benchmark,
+            sessions=sessions,
+            beta_window=beta_window,
+            risk_free_rate=risk_free_rate,
+            confidence=confidence,
+            as_of=as_of,
+            rolling=rolling,
+            no_cache=no_cache,
         )
 
     async def get_volatility(

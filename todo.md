@@ -398,7 +398,7 @@ existing ofclient commands and sharing inputs across analyses.
   Accept signed legs and quantities. Return executable-side bounds, midpoint,
   net Greeks, expiry payoff, missing contracts, quote skew and multiplier
   uncertainty.
-- [ ] R081 **Return and risk comparisons** (Reuse)
+- [x] R081 **Return and risk comparisons** (Reuse)
   Compare securities and a benchmark on shared dates using R116. Include
   total returns, annualized volatility, drawdown depth and recovery, downside
   capture, historical VaR and expected shortfall, Sharpe, Sortino and Calmar.

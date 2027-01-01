@@ -256,6 +256,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_research",
         "get_risk_scenarios",
         "get_volatility",
+        "get_performance",
         "get_statement_check",
         "get_financials",
         "get_ratios",
@@ -2006,6 +2007,40 @@ def build_server(
         envelope = _call("maxpain", lambda: c().get_max_pain(symbol, expiration))
         center = envelope["data"].get("max_pain_strike")
         return _keep_nearest(envelope, "pain_by_strike", center, strikes)
+
+    @tool
+    def get_performance(
+        symbols: list[str],
+        benchmark: str = "SPY",
+        sessions: int = 252,
+        beta_window: int | None = None,
+        risk_free_rate: float = 0.0,
+        confidence: float = 0.95,
+        as_of: str | None = None,
+        rolling: bool = False,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare up to 25 US securities on the benchmark's shared daily returns.
+
+        Uses complete Yahoo split and dividend adjusted USD histories. Supply
+        20–1260 sessions, effective annual risk_free_rate and one-day loss
+        confidence as fractions. Beta window defaults to 60 or the sample size
+        if shorter. Set rolling for all windows. Inspect excluded before use."""
+        return _call(
+            "performance",
+            lambda: c().get_performance(
+                symbols,
+                benchmark=benchmark,
+                sessions=sessions,
+                beta_window=beta_window,
+                risk_free_rate=risk_free_rate,
+                confidence=confidence,
+                as_of=as_of,
+                rolling=rolling,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_volatility(

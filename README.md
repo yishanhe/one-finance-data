@@ -37,6 +37,7 @@ These are computed locally from free data, so they work with no API key:
 | `gex` / `get_gex` | Dealer gamma exposure by strike, total GEX, and the **gamma flip** level. When the provider has no greeks (Yahoo), gamma is estimated with Black-Scholes from each contract's IV, and `gamma_source` says so. |
 | `maxpain` / `get_max_pain` | Max-pain strike for an expiration, with the pain curve. |
 | `options --leg` / `get_option_strategy` | Signed multi-leg totals, net Greeks, quote timing and expiry payoff. |
+| `performance` / `get_performance` | Total returns, drawdown, downside risk, rolling beta and correlations on shared dates. |
 | `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions. Add `--implied` for matched ATM IV spreads. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
@@ -2859,6 +2860,46 @@ Use the same optional modeling inputs as above. One spot quote serves all expiri
   Groups with missing contracts or uncertain deliverables are omitted.
   These [expiry payoffs](https://www.optionseducation.org/strategies/all-strategies/bull-call-spread-debit-call-spread)
   exclude fees, financing, early exercise and assignment.
+
+## Benchmark performance and risk
+
+```bash
+ofclient performance AAPL MSFT --benchmark SPY --risk-free-rate 0.04
+ofclient performance QQQ --sessions 90 --rolling --fields rows.QQQ.rolling
+```
+
+Python, Async and both MCP profiles expose `get_performance(["AAPL", "MSFT"],
+benchmark="SPY", risk_free_rate=0.04)`. Use up to 25 securities plus one
+benchmark. The default window ends at the last completed US session. Set
+`--as-of` for an earlier cutoff and `--sessions` for 20–1260 daily returns
+(default 252). All rows require the same N+1 settled Yahoo split and dividend
+adjusted USD closes. Check `excluded` before comparing peers. Missing days,
+mixed sources and unverified units disqualify a series. An unusable benchmark
+fails the comparison.
+
+- Start and end levels determine total return. Annualized return compounds
+  over 252 sessions. Maximum drawdown is a positive loss from a prior high.
+  Recovery is the first close back at that high. A null recovery can mean
+  the decline is ongoing or there was no decline. Check `depth_pct`.
+- Risk uses simple daily returns. Volatility and tracking error annualize
+  sample deviations of returns and active returns by √252. Correlations use
+  returns. Downside capture compares geometric mean returns on benchmark
+  down days as a percent. Check `down_sessions`.
+- `--risk-free-rate` is an effective annual fraction, default 0. The daily
+  equivalent is the target for Sharpe and Sortino. Both annualize mean
+  excess return over deviation by √252. Sortino uses the root mean square
+  of negative excess returns with zeros on other days. Information ratio
+  uses active returns and their sample deviation. Calmar divides annualized
+  compounded return by maximum drawdown. Zero denominators yield null.
+- `regression` fits daily excess returns on benchmark excess returns with
+  an intercept, classical beta standard error, arithmetic annualized alpha
+  and R². `rolling` contains the latest fit over `--beta-window` sessions
+  (default 60 or the full sample if shorter). Add `--rolling` for all windows.
+- One-day historical VaR is the nearest-rank quantile of signed losses at
+  `--confidence` (default 0.95). Expected shortfall averages the worst
+  `sample_size × (1 − confidence)` losses with fractional weight on the
+  boundary. Gains are negative losses. Check `tail_observations` since a
+  small sample can leave only one observation driving the estimate.
 
 ## Volatility
 

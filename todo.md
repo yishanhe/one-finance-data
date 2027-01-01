@@ -65,7 +65,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R014 **Last twelve months** (Reuse)
   Require four consecutive comparable quarters or FY plus current YTD less prior
   YTD. Report included dates, method and gaps per metric. Use ending balances.
-- [ ] R103 **Isolate forced ratio providers** (Reuse)
+- [x] R103 **Isolate forced ratio providers** (Reuse)
   Separate cache and last-known-good entries by requested provider. A failed
   forced request must never return another provider's ratios.
 - [ ] R026 **Enterprise value bridge** (Reuse)

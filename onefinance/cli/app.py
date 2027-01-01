@@ -1034,6 +1034,7 @@ def ratios(
     WHEN TO USE
       Valuation screening, comparative analysis. Enterprise value is in whole
       currency units. See raw_values and metadata.metrics for source units.
+      --provider isolates both fresh and stale cache entries by source.
 
     WHEN NOT TO USE
       For raw financial statements use `ofclient financials`.
@@ -1048,7 +1049,13 @@ def ratios(
         from onefinance.cache.keys import make_key
 
         client = _make_client(config)
-        key = make_key("ratios", symbol=normalize_symbol(symbol), period=period, date=date.today())
+        key = make_key(
+            "ratios",
+            symbol=normalize_symbol(symbol),
+            period=period,
+            provider=provider,
+            date=date.today(),
+        )
         _dry_run_response("ratios", key, client, no_cache=no_cache)
         return
 

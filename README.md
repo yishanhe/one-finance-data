@@ -1522,6 +1522,11 @@ the treatment. Compare `metadata.requested_period` with the returned period.
 Alpha Vantage reports trailing figures even on a quarterly request. Some
 overview fields have a different or unknown basis.
 
+Forced `ratios --provider` requests use separate cache and last-known-good
+entries for each source. A stale response can only come from that source.
+`--no-cache` skips the normal cache read but can still return a stale
+response on failure. Check `metadata.cache_status` and the row's `source`.
+
 Old statement, ratio and price cache entries expire naturally.
 New reads bypass these entries, including financial last-known-good copies.
 

@@ -1175,6 +1175,43 @@ class TestGetInsiderTrades:
 
 
 class TestGetRatios:
+    def test_ratio_source_isolation(self, tmp_path: Path) -> None:
+        from tests.unit.test_cli_cache_metadata import invoke
+
+        class Other(_FakeProvider):
+            name = "other"
+            fail = False
+
+            def get_ratios(self, symbol: str, period: str = "annual") -> list[FinancialRatios]:
+                if self.fail:
+                    raise ProviderError("DATA_NOT_FOUND", "offline", provider=self.name)
+                return super().get_ratios(symbol, period)
+
+        other = Other()
+        tier = {"default": ["fake", "other"], "fresh": ["fake", "other"]}
+        with OneFinanceClient(
+            providers=[_FakeProvider(), other],
+            config=OneFinanceConfig(tiers={"ratios": tier}, fallback_order=[]),
+            cache_dir=tmp_path,
+            audit=False,
+        ) as client:
+            assert client.get_ratios("AAPL")[0].source == "fake"
+            forced = ["ratios", "AAPL", "--provider", "other"]
+            assert not invoke(client, [*forced, "--dry-run"])["plan"]["cache_hit_predicted"]
+            other.fail = True
+            # No copy exists for "other". The automatic copy cannot answer.
+            with pytest.raises(AllProvidersFailedError):
+                client.get_ratios("AAPL", provider="other", no_cache=True)
+            other.fail = False
+            assert client.get_ratios("AAPL", provider="other")[0].source == "other"
+            assert invoke(client, [*forced, "--dry-run"])["plan"]["cache_hit_predicted"]
+            assert client.get_ratios("AAPL")[0].source == "fake"
+            assert client.get_ratios("AAPL", provider="fake", no_cache=True)[0].source == "fake"
+            other.fail = True
+            stale = invoke(client, [*forced, "--no-cache"])
+            assert stale["metadata"]["cache_status"] == "stale"
+            assert stale["data"][0]["source"] == "other"
+
     def test_returns_ratios(self, client: OneFinanceClient) -> None:
         results = client.get_ratios("AAPL", no_cache=True)
         assert len(results) == 1

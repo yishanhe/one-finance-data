@@ -44,7 +44,8 @@ def make_key(data_type: str, **params: Any) -> str:
         # Split coverage travels with each bar. Match the range index version.
         normalised["cache_version"] = 3
     elif data_type == "ratios":
-        normalised["cache_version"] = 4
+        # Old automatic keys could contain a forced provider response.
+        normalised["cache_version"] = 5
     elif data_type == "financials":
         # EDGAR filing selection uses acceptance time for same-day versions.
         normalised["cache_version"] = 10

@@ -74,6 +74,7 @@ _FRESHNESS: dict[str, str] = {
     "revisions": "A",
     "earnings-preview": "A",
     "earnings-review": "A",
+    "reactions": "A",
     "drivers": "A",
     "shares": "A",
     "statement-check": "A",
@@ -227,6 +228,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "revisions": ["ofclient revisions MSFT --provider alpha_vantage"],
     "earnings-preview": ["ofclient earnings-preview MSFT --peer AAPL"],
     "earnings-review": ["ofclient earnings-review ABC --input release.json"],
+    "reactions": ["ofclient reactions MSFT --benchmark SPY"],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
@@ -831,6 +833,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
+    from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.review import EarningsReview, Reading, Variance
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
@@ -895,6 +898,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "revisions": Revisions,
         "earnings-preview": EarningsPreview,
         "earnings-review": EarningsReview,
+        "reactions": ReactionStudy,
         "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
@@ -949,6 +953,9 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "earnings-review":
             base["item_fields"] = describe(Reading)["fields"]
             base["comparison_fields"] = describe(Variance)["fields"]
+        if name == "reactions":
+            base["event_fields"] = describe(Reaction)["fields"]
+            base["window_fields"] = describe(Window)["fields"]
         if name == "drivers":
             base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":

@@ -1244,6 +1244,42 @@ def earnings_review(
 
 
 @app.command()
+def reactions(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    benchmark: str = typer.Option("SPY", "--benchmark", help="Benchmark ticker."),
+    limit: int = typer.Option(8, "--limit", min=1, max=40, help="Latest dated reports."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Measure earnings gaps and 1, 5 and 20-session returns against a benchmark.
+
+    EXAMPLES
+      ofclient reactions MSFT --benchmark SPY
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_reactions(
+                symbol, benchmark=benchmark, limit=limit, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "reactions",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("reactions", exc)
+
+
+@app.command()
 def drivers(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     limit: int = typer.Option(
@@ -1769,6 +1805,7 @@ def earnings(
     Check period_basis before comparing issuer and calendar labels.
 
     WHEN TO USE
+      Yahoo report_at preserves aware timestamps for reaction studies.
       Earnings surprise analysis, estimate tracking. Empty results fall through
       to other providers unless --provider is set.
 
@@ -1785,7 +1822,11 @@ def earnings(
 
         client = _make_client(config)
         key = make_key(
-            "earnings", symbol=normalize_symbol(symbol), date=date.today(), provider=provider
+            "earnings",
+            symbol=normalize_symbol(symbol),
+            date=date.today(),
+            provider=provider,
+            timing=1,
         )
         _dry_run_response("earnings", key, client, no_cache=no_cache)
         return

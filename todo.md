@@ -175,7 +175,7 @@ within a priority. Check each item in its implementation commit.
   Return actual versus pre-print consensus, prior company range and supplied
   analyst model. Compute signed and percentage variance only on comparable
   definitions.
-- [ ] R041 **Reaction study** (Reuse)
+- [x] R041 **Reaction study** (Reuse)
   Align before-open and after-close reports to the correct trading session.
   Extend existing gap and drift logic across events with 1, 5 and 20-session
   benchmark-adjusted returns.

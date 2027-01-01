@@ -498,6 +498,17 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_reactions(
+        symbol: str, benchmark: str = "SPY", limit: int = 8, no_cache: bool = False
+    ) -> dict[str, Any]:
+        """Measure earnings gaps and 1, 5 and 20-session returns against a benchmark."""
+        return _call(
+            "reactions",
+            lambda: c().get_reactions(symbol, benchmark=benchmark, limit=limit, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         return _call(

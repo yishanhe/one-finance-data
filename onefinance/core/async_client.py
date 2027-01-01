@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.reactions import ReactionStudy
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
@@ -427,6 +428,14 @@ class AsyncOneFinanceClient:
         """Compare results to cited pre-release consensus, guidance and model inputs."""
         return await asyncio.to_thread(
             self._client.get_earnings_review, symbol, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_reactions(
+        self, symbol: str, *, benchmark: str = "SPY", limit: int = 8, no_cache: bool = False
+    ) -> ReactionStudy:
+        """Measure earnings gaps and 1, 5 and 20-session returns against a benchmark."""
+        return await asyncio.to_thread(
+            self._client.get_reactions, symbol, benchmark=benchmark, limit=limit, no_cache=no_cache
         )
 
     async def get_drivers(

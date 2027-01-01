@@ -938,6 +938,20 @@ reports position versus both bounds. Percent variance divides actual minus
 reference by absolute reference, returning null at zero. Unknown definitions
 leave the raw observations visible without calculating a variance.
 
+**Earnings reaction study.** `ofclient reactions MSFT --benchmark SPY --limit 8`
+and `get_reactions("MSFT", benchmark="SPY", limit=8)` use timezone-aware
+Yahoo `earnings.report_at` timestamps and the XNYS trading calendar.
+Before-open announcements use the same session. At or after the close
+(including early closes), or on a closed day, use the next session.
+Intraday, midnight placeholder and unknown timestamps yield exclusions.
+
+The gap runs from the prior close to the reaction open. At 1, 5 and 20
+sessions, `returns` starts at the prior close and `drift` starts at the
+reaction close. Both use split-adjusted price returns without dividends.
+`excess_pp` subtracts the benchmark return over identical dates. Missing
+bars or unfinished windows stay null. Sample counts and median excess
+returns summarize the valid `returns` observations for each horizon.
+
 ## Combined technical and fundamental screens
 
 ```bash

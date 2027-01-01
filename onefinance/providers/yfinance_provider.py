@@ -15,6 +15,7 @@ import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from onefinance.cache.manager import _has_trading_days_in_gap, _is_trading_day
 from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
@@ -346,7 +347,7 @@ def _holders_from_df(df: Any, sym: str, now: datetime) -> list[InstitutionalHold
 
 def _yf_earnings_announcements(
     ticker: Any, symbol: str
-) -> list[tuple[date, float | None, float | None]]:
+) -> list[tuple[date, float | None, float | None, datetime | None]]:
     """Return Yahoo announcement dates oldest first, or [] when unavailable."""
     try:
         dates_df = ticker.earnings_dates
@@ -355,9 +356,12 @@ def _yf_earnings_announcements(
         return []
     if not isinstance(dates_df, pd.DataFrame) or dates_df.empty:
         return []
-    rows: list[tuple[date, float | None, float | None]] = []
+    rows: list[tuple[date, float | None, float | None, datetime | None]] = []
     for idx, row in dates_df.iterrows():
-        report_date = _cell_date(idx)
+        stamp = None
+        if isinstance(idx, datetime) and idx.tzinfo is not None:
+            stamp = idx.astimezone(ZoneInfo("America/New_York"))
+        report_date = stamp.date() if stamp else _cell_date(idx)
         if report_date is None:
             continue
         rows.append(
@@ -365,6 +369,7 @@ def _yf_earnings_announcements(
                 report_date,
                 _safe_float(row.get("Reported EPS")),
                 _safe_float(row.get("EPS Estimate")),
+                stamp,
             )
         )
     rows.sort(key=lambda item: item[0])
@@ -1695,10 +1700,11 @@ class YFinanceProvider(BaseProvider):
             try:
                 q_date: date = idx.date() if hasattr(idx, "date") else idx
                 period_str = format_period(q_date.year, quarter_from_date(q_date))
-                report_date = None
+                report_date = report_at = None
                 for i, announced in enumerate(unused):
-                    if announced[0] >= q_date:
+                    if 0 <= (announced[0] - q_date).days < 90:
                         report_date = announced[0]
+                        report_at = announced[3]
                         unused.pop(i)
                         break
                 results.append(
@@ -1708,6 +1714,7 @@ class YFinanceProvider(BaseProvider):
                         fiscal_date=q_date,
                         period_basis="calendar",
                         report_date=report_date,
+                        report_at=report_at,
                         eps_actual=_safe_float(row.get("epsActual")),
                         eps_estimate=_safe_float(row.get("epsEstimate")),
                         eps_surprise=_safe_float(row.get("epsDifference")),
@@ -1721,13 +1728,14 @@ class YFinanceProvider(BaseProvider):
                 logger.warning("Skipping earnings row for %s at %s: %s", symbol, idx, exc)
                 continue
 
-        for report_date, eps_actual, eps_estimate in unused:
+        for report_date, eps_actual, eps_estimate, report_at in unused:
             results.append(
                 EarningsRecord(
                     symbol=sym,
                     period="unknown",
                     fiscal_date=None,
                     report_date=report_date,
+                    report_at=report_at,
                     eps_actual=eps_actual,
                     eps_estimate=eps_estimate,
                     source=_SOURCE,

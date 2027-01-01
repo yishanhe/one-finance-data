@@ -396,6 +396,7 @@ class EarningsRecord(_FiscalRecord):
 
     fiscal_date: date | None = None
     report_date: date | None = None
+    report_at: datetime | None = None  # Provider event timestamp with a known offset.
     eps_actual: float | None = None
     eps_estimate: float | None = None
     eps_surprise: float | None = None

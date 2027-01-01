@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.reactions import ReactionStudy
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
@@ -947,6 +948,14 @@ class OneFinanceClient:
 
         return build_review(self, symbol, inputs=inputs, no_cache=no_cache)
 
+    def get_reactions(
+        self, symbol: str, *, benchmark: str = "SPY", limit: int = 8, no_cache: bool = False
+    ) -> ReactionStudy:
+        """Measure earnings gaps and 1, 5 and 20-session returns against a benchmark."""
+        from onefinance.core.reactions import build_reactions
+
+        return build_reactions(self, symbol, benchmark=benchmark, limit=limit, no_cache=no_cache)
+
     def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
         """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
         from onefinance.core.drivers import build_drivers
@@ -1250,7 +1259,7 @@ class OneFinanceClient:
             provider=provider,
             fresh=fresh,
             # A forced empty response must never replace routed data or its stale copy.
-            key_params={"provider": provider},
+            key_params={"provider": provider, "timing": 1},
             fetch_fn=lambda p, sym: _require_rows(
                 [
                     row

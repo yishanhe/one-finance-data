@@ -491,7 +491,8 @@ class NewsArticle(FinanceModel):
     title: str
     publisher: str
     link: str
-    published_at: datetime
+    published_at: datetime | None
+    listed_at: datetime | None = None
     via_search: bool = False
     summary: str | None = None
     source: str

@@ -2340,6 +2340,12 @@ def indicators(
 def news(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     limit: int = typer.Option(20, "--limit", "-n", help="Maximum number of entries to return."),
+    since: str | None = typer.Option(
+        None, "--since", help="Earliest publication, UTC date or ISO timestamp with offset."
+    ),
+    until: str | None = typer.Option(
+        None, "--until", help="Latest publication, inclusive UTC date or ISO timestamp with offset."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2348,28 +2354,27 @@ def news(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
-    """Fetch recent news articles, with Yahoo Search fallback on ticker feed outages."""
-    if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
-        from onefinance.cache.keys import make_key
+    """Filter a recent news feed by publication time. Coverage is limited.
 
-        client = _make_client(config)
-        key = make_key("news", symbol=normalize_symbol(symbol))
-        _dry_run_response("news", key, client, no_cache=no_cache)
-        return
+    EXAMPLES
+      ofclient news AAPL --since 2026-12-23 --until 2026-12-30
+    """
+    from onefinance.core.news import news_key, news_metadata
 
     try:
         client = _make_client(config)
-        results = client.get_news(
-            symbol,
-            limit=limit,
-            no_cache=no_cache,
-            provider=provider,
-        )
+        if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
+            _dry_run_response("news", news_key(symbol, provider), client, no_cache=no_cache)
+            return
+        with capture_cache_activity() as activity:
+            results = client.get_news(
+                symbol, limit=limit, since=since, until=until, no_cache=no_cache, provider=provider
+            )
         data = [r.model_dump(mode="json") for r in results]
-        source = results[0].source if results else "none"
-        metadata = {"source": source, "rows": len(data)}
-        if any(r.via_search for r in results):
-            metadata.update({"news_route": "yahoo_search", "fallback_used": True})
+        metadata = {
+            **activity.metadata,
+            **news_metadata(results, filtered=since is not None or until is not None),
+        }
         _emit(make_envelope("news", data, metadata), fmt)
     except FinanceError as exc:
         _error_exit("news", exc)

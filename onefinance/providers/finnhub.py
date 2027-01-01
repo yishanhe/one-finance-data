@@ -51,6 +51,7 @@ from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
     change_pct_from_prev_close,
+    news_epoch,
     normalize_symbol,
     parse_iso_date,
     parse_price_range,
@@ -686,7 +687,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         now = utc_now()
         sym = normalize_symbol(symbol)
         to_date = now.strftime("%Y-%m-%d")
-        from_date = f"{now.year}-{max(1, now.month - 1):02d}-{now.day:02d}"
+        from_date = (now - timedelta(days=30)).date().isoformat()
 
         data = self._get("/company-news", params={"symbol": sym, "from": from_date, "to": to_date})
         if not data or not isinstance(data, list):
@@ -695,7 +696,7 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         articles = []
         for n in data[:limit]:
             try:
-                published_at = datetime.fromtimestamp(n.get("datetime", 0), UTC)
+                published_at = news_epoch(n.get("datetime"))
                 articles.append(
                     NewsArticle(
                         symbol=sym,

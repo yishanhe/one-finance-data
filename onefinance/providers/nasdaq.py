@@ -192,7 +192,10 @@ class NasdaqProvider(BaseProvider):
             article = _article(item, sym, now) if sym in tickers else None
             if article is not None:
                 articles.append(article)
-        articles.sort(key=lambda a: a.published_at, reverse=True)
+        articles.sort(
+            key=lambda a: a.published_at.timestamp() if a.published_at else float("-inf"),
+            reverse=True,
+        )
         return articles[:limit]
 
     def is_rate_limited(self, response: Any) -> bool:
@@ -296,6 +299,8 @@ def _article(item: ElementTree.Element, symbol: str, now: datetime) -> NewsArtic
         return None
     try:
         published_at = parsedate_to_datetime(published)
+        if published_at.tzinfo is None:
+            return None
     except (TypeError, ValueError):
         return None
     return NewsArticle(

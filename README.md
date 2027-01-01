@@ -384,6 +384,7 @@ ofclient indicators NVDA,AMD,AVGO --range 6m --no-quote
 
 # Alternative data
 ofclient news AAPL
+ofclient news AAPL --since 2026-12-23 --until 2026-12-30
 ofclient actions AAPL                       # dividends and splits
 ofclient holders AAPL                       # institutional holders
 ofclient holders AAPL --mutual-funds        # mutual-fund holders
@@ -2243,6 +2244,15 @@ Enrichment records unsupported provider calls in the same negative cache as prim
 § Needs a paid plan: FMP insider trades, the FMP screener, FMP ETF holdings, the FMP IPO calendar, and FMP split-calendar ranges beyond the current week; Finnhub upgrades/downgrades and ETF holdings. On a free key these return HTTP 402/403, which is cached as "not supported", and the router uses the next provider.
 
 ¶ Nasdaq daily history: US stocks and ETFs only (no indices, futures, FX, crypto or foreign listings), at most the last 10 years, split-adjusted closes with no dividend adjustment (`adj_close` equals `close`) and no split events. It is the last price-history fallback and the default `--cross-check` reference when no key is set.
+
+**News timestamps.** `news` and `get_news` accept inclusive `since` and `until`
+bounds as UTC dates or timestamps with offsets. These filter one recent feed
+(up to 50 requested rows) before applying the result limit. A filtered response
+has `coverage=recent_feed` and partial quality, even when empty. Historical
+coverage can be incomplete. `published_at` is null when unknown. Yahoo's
+display time is `listed_at`, separate from `fetched_at`. Time filters exclude
+undated rows and report `excluded_undated` and `feed_rows` in CLI/MCP metadata.
+Alpha Vantage rows require a matching ticker in the article's sentiment tags.
 
 Keyless sources: Nasdaq serves news from its RSS feed (only items tagged with the symbol). The US Treasury serves the daily yield curve. yfinance serves the macro calendar. Cboe serves put/call ratios from its daily statistics file (the latest published trading day; see `as_of_date`).
 

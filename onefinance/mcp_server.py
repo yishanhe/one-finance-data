@@ -1246,9 +1246,19 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("indicators", lambda: c().get_indicators(symbol))
 
     @tool
-    def get_news(symbol: str, limit: int = 20) -> dict[str, Any]:
-        """Recent news articles about a symbol."""
-        return _call("news", lambda: c().get_news(symbol, limit))
+    def get_news(
+        symbol: str, limit: int = 20, since: str | None = None, until: str | None = None
+    ) -> dict[str, Any]:
+        """Recent feed only. Inclusive UTC dates or offset timestamps filter known publications."""
+        from onefinance.core.news import news_metadata
+
+        return _call(
+            "news",
+            lambda: c().get_news(symbol, limit, since=since, until=until),
+            quality=lambda rows: news_metadata(
+                rows, filtered=since is not None or until is not None
+            ),
+        )
 
     @tool
     def get_analyst_data(symbol: str) -> dict[str, Any]:

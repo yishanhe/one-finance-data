@@ -523,7 +523,7 @@ class TestGetNews:
             articles = provider.get_news("AAPL")
         assert len(articles) == 1
 
-    def test_bad_timestamp_falls_back_to_now(self, provider: MassiveProvider) -> None:
+    def test_bad_timestamp_stays_unknown(self, provider: MassiveProvider) -> None:
         payload = {
             "results": [
                 {
@@ -537,6 +537,8 @@ class TestGetNews:
         with patch.object(provider._client, "get", return_value=_mock_response(payload)):
             articles = provider.get_news("AAPL")
         assert len(articles) == 1
+
+        assert articles[0].published_at is None
 
     def test_missing_publisher_uses_unknown(self, provider: MassiveProvider) -> None:
         payload = {

@@ -1061,6 +1061,14 @@ Inline XBRL facts retain source scale, sign, dimensions, dates, units and
 linked footnotes when available. Cell text is displayed as filed, without
 applying numeric scaling.
 
+## Publication windows
+
+`ofclient news AAPL --since 2026-12-23 --until 2026-12-30` filters the
+recent feed before limiting results. Both UTC dates are inclusive. For a
+session cutoff, use an offset such as `--until 2026-12-30T16:00:00-05:00`.
+Only verified publication times qualify. Inspect `feed_rows` and
+`excluded_undated`. An empty page cannot establish a news-free period.
+
 ## Combined technical and fundamental screens
 
 ```bash

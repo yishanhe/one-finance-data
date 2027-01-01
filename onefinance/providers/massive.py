@@ -46,9 +46,9 @@ from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
     change_pct_from_prev_close,
+    news_timestamp,
     normalize_symbol,
     parse_iso_date,
-    parse_iso_datetime_utc,
     utc_now,
 )
 from onefinance.providers.base import BaseProvider
@@ -379,11 +379,7 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
                 url = item.get("article_url") or ""
                 if not title or not url:
                     continue
-                published_str = item.get("published_utc", "")
-                try:
-                    published_at = parse_iso_datetime_utc(published_str)
-                except Exception:
-                    published_at = now
+                published_at = news_timestamp(item.get("published_utc"), assume_utc=True)
                 articles.append(
                     NewsArticle(
                         symbol=sym,

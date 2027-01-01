@@ -59,6 +59,8 @@ from onefinance.providers._utils import (
     _safe_int,
     change_pct_from_prev_close,
     format_period,
+    news_epoch,
+    news_timestamp,
     normalize_symbol,
     quarter_from_date,
     screen_params,
@@ -813,11 +815,9 @@ class YFinanceProvider(BaseProvider):
                     or n.get("link", "")
                 )
                 publisher = (c.get("provider") or {}).get("displayName") or n.get("publisher", "")
-                pub_str = c.get("pubDate") or c.get("displayTime")
-                if pub_str:
-                    published_at = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
-                else:
-                    published_at = datetime.fromtimestamp(n.get("providerPublishTime", 0), UTC)
+                published_at = news_timestamp(c.get("pubDate")) or news_epoch(
+                    n.get("providerPublishTime")
+                )
                 articles.append(
                     NewsArticle(
                         symbol=sym,
@@ -826,6 +826,7 @@ class YFinanceProvider(BaseProvider):
                         link=link,
                         published_at=published_at,
                         summary=summary,
+                        listed_at=news_timestamp(c.get("displayTime")),
                         via_search=search_fallback,
                         source=_SOURCE,
                         fetched_at=now,

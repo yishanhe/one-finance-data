@@ -87,7 +87,7 @@ existing ofclient commands and sharing inputs across analyses.
   For each comparable metric show count, min, quartiles, median, max and target
   premium. Exclude the target from peer stats and mark nonmeaningful
   denominators.
-- [ ] R114 **News time and ticker integrity** (Adapter)
+- [x] R114 **News time and ticker integrity** (Adapter)
   Keep unknown publication time distinct from listing and retrieval. Replace
   the current-time fallback in Alpha Vantage and Massive and the epoch fallback
   in Finnhub and Yahoo. Check Alpha Vantage ticker associations before applying

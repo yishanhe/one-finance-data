@@ -641,6 +641,25 @@ class TestGetNews:
         },
     ]
 
+    def test_unknown_times_and_january_window(self, provider: FinnhubProvider) -> None:
+        from freezegun import freeze_time
+
+        with (
+            freeze_time("2027-01-01"),
+            patch.object(
+                provider,
+                "_get",
+                return_value=[
+                    {"headline": "one"},
+                    {"headline": "two", "datetime": 0},
+                    {"headline": "three", "datetime": "bad"},
+                ],
+            ) as fetch,
+        ):
+            articles = provider.get_news("AAPL")
+        assert len(articles) == 3 and all(a.published_at is None for a in articles)
+        assert fetch.call_args.kwargs["params"]["from"] == "2026-12-02"
+
     def test_returns_articles(self, provider: FinnhubProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(self._news_data)):
             articles = provider.get_news("AAPL")

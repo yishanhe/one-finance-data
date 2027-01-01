@@ -43,6 +43,7 @@ from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
+    news_timestamp,
     normalize_symbol,
     parse_iso_date,
     utc_now,
@@ -107,15 +108,10 @@ _MESSAGE_KEYS = frozenset({"Note", "Information", "Error Message"})
 
 
 def _parse_av_datetime(value: str) -> datetime:
-    """Parse Alpha Vantage's compact datetime format ``YYYYMMDDTHHmmss``."""
-    try:
-        return datetime.strptime(value, "%Y%m%dT%H%M%S").replace(
-            tzinfo=__import__("datetime").timezone.utc
-        )
-    except ValueError:
-        from onefinance.providers._utils import parse_iso_datetime_utc
-
-        return parse_iso_datetime_utc(value)
+    parsed = news_timestamp(value, assume_utc=True)
+    if parsed is None:
+        raise ValueError("Invalid publication time.")
+    return parsed
 
 
 def _av_str(value: Any) -> str | None:
@@ -665,12 +661,21 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
         data = self._get("NEWS_SENTIMENT", {"tickers": sym, "limit": str(limit)})
 
         articles: list[NewsArticle] = []
-        for item in data.get("feed", [])[:limit]:
-            time_str = item.get("time_published", "")
+        for item in data.get("feed", []):
+            if len(articles) >= limit:
+                break
+            if not isinstance(item, dict):
+                continue
+            tags = item.get("ticker_sentiment")
+            if not isinstance(tags, list) or not any(
+                isinstance(tag, dict) and str(tag.get("ticker", "")).strip().upper() == sym
+                for tag in tags
+            ):
+                continue
             try:
-                published_at = _parse_av_datetime(time_str)
-            except Exception:
-                published_at = now
+                published_at = _parse_av_datetime(item.get("time_published", ""))
+            except ValueError:
+                published_at = None
 
             title = _av_str(item.get("title")) or ""
             url = _av_str(item.get("url")) or ""

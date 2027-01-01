@@ -79,6 +79,29 @@ def parse_iso_datetime_utc(value: str) -> datetime:
     return parsed.astimezone(UTC)
 
 
+def news_epoch(value: object) -> datetime | None:
+    """Zero and invalid Unix timestamps do not establish publication."""
+    if not isinstance(value, (float, int)) or isinstance(value, bool) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value, UTC)
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def news_timestamp(value: object, *, assume_utc: bool = False) -> datetime | None:
+    """Accept compact or extended ISO times, never a date alone."""
+    if not isinstance(value, str) or "T" not in value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=UTC) if assume_utc else None
+        return parsed.astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+
+
 def quarter_from_date(d: date) -> int:
     """Return the calendar quarter (1–4), independent of the issuer fiscal year."""
     return (d.month - 1) // 3 + 1

@@ -213,7 +213,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "industry": ["ofclient industry semiconductors"],
     "ivrank": ["ofclient ivrank AAPL"],
     "maxpain": ["ofclient maxpain AAPL --expiration 2027-01-15"],
-    "news": ["ofclient news AAPL"],
+    "news": ["ofclient news AAPL", "ofclient news AAPL --since 2026-12-23 --until 2026-12-30"],
     "options-analytics": ["ofclient options-analytics AAPL"],
     "peers": ["ofclient peers AAPL"],
     "ratings": ["ofclient ratings AAPL"],

@@ -504,8 +504,20 @@ class TestGetNews:
     def test_returns_articles(self, provider: AlphaVantageProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(_NEWS_PAYLOAD)):
             articles = provider.get_news("AAPL")
-        assert len(articles) == 2
+        assert len(articles) == 1
         assert all(isinstance(a, NewsArticle) for a in articles)
+
+    def test_match_before_limit_and_keep_unknown_time(self, provider: AlphaVantageProvider) -> None:
+        base = {"title": "Story", "url": "https://example.org", "time_published": "bad"}
+        rows = [
+            dict(base, ticker_sentiment=[{"ticker": "AAPLX"}]),
+            dict(base, ticker_sentiment=None),
+            dict(base, title="Related", ticker_sentiment=[{"ticker": "aapl"}]),
+        ]
+        with patch.object(provider, "_get", return_value={"feed": rows}):
+            articles = provider.get_news("AAPL", limit=1)
+        assert [a.title for a in articles] == ["Related"]
+        assert articles[0].published_at is None
 
     def test_fields_correct(self, provider: AlphaVantageProvider) -> None:
         with patch.object(provider._client, "get", return_value=_mock_response(_NEWS_PAYLOAD)):
@@ -735,10 +747,11 @@ class TestGetEarningsMissingDate:
 
 
 class TestGetNewsEdgeCases:
-    def test_bad_timestamp_falls_back_to_now(self, provider: AlphaVantageProvider) -> None:
+    def test_bad_timestamp_stays_unknown(self, provider: AlphaVantageProvider) -> None:
         item = {
             "title": "Some News",
             "url": "https://example.com/news",
+            "ticker_sentiment": [{"ticker": "AAPL"}],
             "time_published": "NOT_A_DATE",
             "authors": [],
             "summary": "Summary text.",
@@ -747,18 +760,21 @@ class TestGetNewsEdgeCases:
         with patch.object(provider._client, "get", return_value=_mock_response({"feed": [item]})):
             articles = provider.get_news("AAPL")
         assert len(articles) == 1
+        assert articles[0].published_at is None
 
     def test_skips_article_with_no_title(self, provider: AlphaVantageProvider) -> None:
         items = [
             {
                 "title": "",
                 "url": "https://example.com/a",
+                "ticker_sentiment": [{"ticker": "AAPL"}],
                 "time_published": "20240105T143000",
                 "source": "X",
             },
             {
                 "title": "Valid",
                 "url": "https://example.com/b",
+                "ticker_sentiment": [{"ticker": "AAPL"}],
                 "time_published": "20240105T143000",
                 "source": "Y",
             },
@@ -773,12 +789,14 @@ class TestGetNewsEdgeCases:
             {
                 "title": "No URL",
                 "url": "",
+                "ticker_sentiment": [{"ticker": "AAPL"}],
                 "time_published": "20240105T143000",
                 "source": "X",
             },
             {
                 "title": "Valid",
                 "url": "https://example.com/valid",
+                "ticker_sentiment": [{"ticker": "AAPL"}],
                 "time_published": "20240105T143000",
                 "source": "Y",
             },

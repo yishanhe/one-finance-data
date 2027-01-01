@@ -2048,13 +2048,21 @@ class OneFinanceClient:
         symbol: str,
         limit: int = 20,
         *,
+        since: str | None = None,
+        until: str | None = None,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
     ) -> list[NewsArticle]:
-        """Fetch recent news articles for *symbol*."""
+        """Filter the recent feed by inclusive UTC date or offset-aware publication time."""
+        from onefinance.core.news import WindowedNews, news_key, publication_window
 
-        def fetch_news(current_provider: BaseProvider, sym: str) -> list[NewsArticle]:
+        if limit < 1:
+            raise InvalidArgumentError("News limit must be positive.")
+        start, stop = publication_window(since, until)
+        sym = normalize_symbol(symbol)
+
+        def fetch_news(current_provider: BaseProvider) -> list[NewsArticle]:
             return _require_rows(
                 current_provider.get_news(sym, limit=_NEWS_FETCH_MAX),
                 forced=provider is not None,
@@ -2062,15 +2070,28 @@ class OneFinanceClient:
                 what=f"news articles for {sym}",
             )
 
-        articles: list[NewsArticle] = self._cached_symbol_fetch(
-            symbol,
+        def remember_source(rows: list[NewsArticle]) -> None:
+            # A forced retry can recover from the same source's earlier routed answer.
+            stale = self._config.stale
+            seconds = stale.ttl_for("news")
+            if rows and stale.enabled and seconds and all(r.source == rows[0].source for r in rows):
+                self._cache.set_last_known_good(
+                    news_key(sym, rows[0].source), rows, seconds, tag="news"
+                )
+
+        articles: list[NewsArticle] = self._cached_fetch(
+            cache_key=news_key(sym, provider),
+            symbol=sym,
             endpoint="news",
             ttl=ttl,
             no_cache=no_cache,
-            provider=provider,
+            provider_name=provider,
             fetch_fn=fetch_news,
+            on_store=remember_source if provider is None else None,
         )
-        return articles if len(articles) <= limit else articles[:limit]
+        if start or stop:
+            return WindowedNews(articles, start, stop, limit)
+        return articles[:limit]
 
     def get_corporate_actions(
         self,

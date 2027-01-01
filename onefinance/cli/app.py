@@ -2659,6 +2659,53 @@ def patterns(
 
 
 @app.command()
+def comps(
+    symbol: str = typer.Argument(..., help="Target ticker."),
+    peers: str | None = typer.Option(
+        None, help="Comma-separated peers. Default uses up to eight suggestions."
+    ),
+    benchmark: str = typer.Option("SPY", help="Shared benchmark for 21-session comparisons."),
+    max_workers: int = typer.Option(4, min=1, max=16, help="Maximum concurrent symbols."),
+    request_budget: int = typer.Option(
+        64, min=1, help="Client calls, including batches, cache hits and explicit retries."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Compare FY growth, margins, returns, leverage and valuation by peer.
+    Inspect rows[].metrics for basis and units, and exclusions for missing values.
+
+    EXAMPLES
+      ofclient comps AAPL --peers MSFT,GOOGL
+      ofclient comps AAPL
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_comps(
+                symbol,
+                peers.split(",") if peers is not None else None,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "comps", result.model_dump(mode="json"), {**activity.metadata, **result.metadata()}
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("comps", exc)
+
+
+@app.command()
 def research(
     symbols: list[str] = typer.Argument(..., help="Space- or comma-separated tickers."),
     benchmark: str = typer.Option("SPY", help="Shared benchmark for 21-session comparisons."),

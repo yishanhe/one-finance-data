@@ -75,7 +75,7 @@ within a priority. Check each item in its implementation commit.
   Reuse existing quote and profile batching. Add bounded concurrency, shared
   benchmark retrieval, explicit request budgets and per-symbol coverage for
   multi-part analyses.
-- [ ] R024 **Peer comparison** (Reuse)
+- [x] R024 **Peer comparison** (Reuse)
   Take a target plus supplied or suggested peers. Return dated growth, margins,
   returns, leverage, P/E, P/B, EV/sales, EV/EBITDA and FCF yield with basis and
   exclusions.

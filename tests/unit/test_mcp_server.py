@@ -523,3 +523,17 @@ async def test_research_cli_and_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert response.structured_content["data"] == cli["data"]
         assert response.structured_content["metadata"]["data_quality"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_comps_cli_and_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        cli = invoke(client, ["comps", "ABC", "--peers", "DEF"])
+        response = await build_server(client).call_tool(
+            "get_comps", {"symbol": "ABC", "peers": ["DEF"]}
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert response.structured_content["data"] == cli["data"]

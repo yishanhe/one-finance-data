@@ -784,6 +784,33 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool
+    def get_comps(
+        symbol: str,
+        peers: list[str] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Compare FY growth, margins, returns, leverage and valuations.
+        Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
+        Budget counts client endpoint calls, including cache hits, not HTTP requests.
+        Check rows[].errors for missing data and BUDGET_EXHAUSTED.
+        """
+        return _call(
+            "comps",
+            lambda: c().get_comps(
+                symbol,
+                peers,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_research(
         symbols: list[str],
         benchmark: str = "SPY",

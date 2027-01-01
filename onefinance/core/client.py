@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.comps import PeerComparison
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
@@ -1819,6 +1820,21 @@ class OneFinanceClient:
             wanted = form.strip().upper()
             result = [f for f in result if f.form_type.upper() == wanted]
         return result if limit is None else result[:limit]
+
+    def get_comps(
+        self,
+        symbol: str,
+        peers: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> PeerComparison:
+        """Compare a target with supplied peers or up to eight suggested peers."""
+        from onefinance.core.comps import build_comps
+
+        return build_comps(self, symbol, peers, benchmark, max_workers, request_budget, no_cache)
 
     def get_research(
         self,

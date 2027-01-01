@@ -384,6 +384,7 @@ ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
+ofclient comps AAPL --peers MSFT,GOOGL       # dated peer metrics and exclusions
 ofclient research AAPL MSFT --benchmark QQQ  # shared performance and fundamentals
 ofclient ev AAPL                            # enterprise value and vendor comparison
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
@@ -1419,6 +1420,24 @@ indicate a restatement. Derived fields reference their inputs. History is
 limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
+
+**Peer comparison.** `ofclient comps AAPL --peers MSFT,GOOGL` or
+`get_comps("AAPL", ["MSFT", "GOOGL"])` returns the target first, then
+distinct peers in input order. Omit peers to use up to eight provider
+suggestions. Check `selection_source` and `omitted_peers`. Suggestions can
+span countries and industries. Selection costs one call from the same
+budget as batch research. The benchmark and worker options also apply.
+
+Each row lists dates, sources, retrieval times and 16 metrics or exclusion
+reasons. Revenue and net income growth compare successive regular fiscal
+years. Margins use the latest full FY, including FCF from a matching cash
+flow statement. EV/sales and EV/EBITDA use current bridge EV over FY flows.
+Bank debt warnings exclude both multiples. FCF yield uses FY FCF over
+current equity value. Cross-currency joins and nonpositive denominators
+are excluded. P/E, P/B, ROE, ROA and debt/equity carry the provider field
+and its period basis. Read `unit` before formatting. For example, a margin
+of 0.25 is 25%, while excess return is already in percentage points.
+Compare fiscal end dates across issuers before interpreting differences.
 
 **Batch research.** `ofclient research AAPL MSFT --benchmark QQQ` and
 `get_research(["AAPL", "MSFT"], benchmark="QQQ")` keep first-seen order and

@@ -49,6 +49,7 @@ from onefinance.core.models import (
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.comps import PeerComparison
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
@@ -442,6 +443,26 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_comps(
+        self,
+        symbol: str,
+        peers: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> PeerComparison:
+        return await asyncio.to_thread(
+            self._client.get_comps,
+            symbol,
+            peers,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            request_budget=request_budget,
+            no_cache=no_cache,
         )
 
     async def get_research(

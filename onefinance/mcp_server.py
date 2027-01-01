@@ -715,8 +715,12 @@ def build_server(
         offset: int = 0,
         limit: int = 20,
         no_cache: bool = False,
+        before_cik: str | None = None,
     ) -> dict[str, Any]:
-        """Compare passages in two 10-K or 10-Q filing sections."""
+        """Compare two 10-K or 10-Q sections including financial_statements.
+
+        Supply before and before_cik for an earlier filer. Verify succession separately.
+        """
         return _call(
             "filing-diff",
             lambda: c().get_filing_diff(
@@ -724,6 +728,7 @@ def build_server(
                 form=form,
                 section=section,
                 before=before,
+                before_cik=before_cik,
                 after=after,
                 offset=offset,
                 limit=limit,
@@ -745,7 +750,10 @@ def build_server(
         limit: int = 30,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Search SEC filing tables or text with cited cell and character locations."""
+        """Search SEC filing tables or text with citations.
+
+        Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4.
+        """
         return _call(
             "filing-tables",
             lambda: c().get_filing_tables(
@@ -1415,11 +1423,17 @@ def build_server(
     def get_sec_filings(
         symbol: str, form: str | None = None, limit: int | None = 20
     ) -> dict[str, Any]:
-        """SEC filings with links, newest first. form filters, e.g. "10-K".
+        """SEC filings by ticker or CIK plus ten digits. Comma-separated forms, e.g. "10-K,10-Q".
 
         EDGAR includes items, accession, period_end and accepted_at (UTC) when available.
         """
-        return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
+        from onefinance.core.filing_history import filing_history
+
+        return _call(
+            "filings",
+            lambda: c().get_sec_filings(symbol, form=form, limit=limit),
+            quality=lambda rows: filing_history(rows, form, limit),
+        )
 
     @tool
     def replay_comps(manifest: dict[str, Any], include_research: bool = False) -> dict[str, Any]:
@@ -1554,6 +1568,7 @@ def build_server(
 
         Use this instead of opening filing URLs: the SEC blocks generic fetchers,
         and a full filing is several MB of HTML.
+        Both 10-K and 10-Q support financial_statements.
         Sections: 10-K business, risk_factors, legal_proceedings, mda, market_risk;
         10-Q mda, market_risk, risk_factors, legal_proceedings; any form "full"
         (8-K and others). Default: the newest filing of the form; pass accession

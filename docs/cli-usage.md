@@ -1106,11 +1106,36 @@ can miss guidance in complex tables or calls. When a packet exists, run
 `ofclient guidance PLTR --input release.json` or pass its packet as `inputs`
 to `get_guidance`. Add comparable actuals or consensus to the packet as needed.
 
+**Filing history.** `ofclient filings ANT --form 10-K,10-Q,424B4,S-1/A,S-1`
+filters recent submissions before applying the limit. Use a ticker or a
+ten-digit SEC identifier prefixed with `CIK`, such as `CIK0000320193`.
+EDGAR rows carry the issuer CIK even when an agent submitted the filing.
+`metadata.filing_history` checks only the returned window. Warnings cover
+short results, missing identifiers or periods, and gaps over 110 days for
+combined 10-K and 10-Q results, 205 days for 10-Q alone or 385 days for
+10-K alone. These checks cannot prove that the entire history is present.
+
+`ofclient filing-section AAPL --section financial_statements --max-chars 2000`
+reads Item 8 of a 10-K or Item 1 of a 10-Q. Short explicit pointers to
+another document return `availability=incorporated_by_reference` with the
+pointer text. Missing headings return `INSUFFICIENT_DATA`. Comparisons
+require readable sections. Sections, tables and comparisons share one
+cached SEC document per symbol and URL.
+
+`ofclient financials AVGO --provider edgar --statement cashflow --citations`
+reports `cash_interest_paid_excluding_capitalized` from `us-gaap:InterestPaidNet`.
+The value stays null if the filing provides only interest expense or cash
+interest including capitalized amounts. EDGAR observations cite the issuer CIK.
+
 **Filing comparisons.** `ofclient filing-diff AAPL --section mda --limit 5`
 and `get_filing_diff` compare the latest two 10-K reports. Use `--form 10-Q`
 for successive quarterly reports or pin `--before` and `--after` accessions
 to compare specific filings of the same form. Sections are `mda`,
-`risk_factors` (default), `legal_proceedings` and `market_risk`.
+`risk_factors` (default), `legal_proceedings`, `market_risk` and `financial_statements`.
+Use `--before-cik` with `--before` to look up an earlier accession under
+another filer. Multiple CIKs trigger a partial result. Inspect both sources
+and any `predecessor_excerpt` against the filing before linking issuers.
+The excerpt is a text match and cannot verify legal succession.
 Each changed, added or removed block has half-open character offsets in
 each accession's `filing-section` text, including line breaks. Empty spans
 mark insertions or deletions. The comparison is line-based, so reformatting
@@ -1121,8 +1146,11 @@ can create changes. Use `next_offset` as `--offset` to page by change.
 tables with matching titles. Use `--table 3` to select one table number.
 `ofclient filing-tables AAPL --scope text --query tariff --filings 2`
 returns snippets with half-open character offsets in the full filing text.
-`get_filing_tables` searches one to five recent primary 10-K, 10-Q or 8-K
-documents, or one `--accession`. Searches are literal and case-insensitive.
+`get_filing_tables` searches one to five recent primary documents, or one
+`--accession`. Combine forms with commas, for example
+`ofclient filing-tables ANT --form 424B4,S-1/A,S-1 --query revenue --filings 2`.
+Supported forms are 10-K, 10-Q, 8-K, S-1, S-1/A and 424B4. Check the form,
+CIK and accession of each match. Searches are literal and case-insensitive.
 Page with `--offset` and `--limit` (up to 200 cells or snippets).
 Table, row and column numbers start at zero and account for merged cells.
 Titles, notes, headers and unit labels use nearby text and may be incomplete.

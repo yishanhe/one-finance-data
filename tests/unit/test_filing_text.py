@@ -73,3 +73,19 @@ def test_extract_section_phrase_separates_ten_q_parts() -> None:
 
 def test_extract_section_missing_returns_none() -> None:
     assert extract_section(filing_text("<p>No items here.</p>"), "7", "management") is None
+
+
+def test_financials_avoid_contents_and_part_two() -> None:
+    toc = "Item 8. Financial Statements and Supplementary Data 41\nItem 9. Other"
+    assert extract_section(toc, "8", "financial statements") is None
+    ten_q = "Item 1. Financial Statements\nCash 4\nItem 2. Discussion\n"
+    legal = "Item 1. Legal Proceedings\nSee notes to financial statements about pending actions."
+    found = extract_section(ten_q + legal, "1", "financial statements")
+    assert found and found.text.endswith("Cash 4") and not found.incorporated
+    pointer = "Item 8. Financial Statements\nThe annual report is incorporated herein by reference."
+    found = extract_section(pointer, "8", "financial statements")
+    assert found and found.incorporated
+    denied = extract_section(
+        pointer.replace("is incorporated", "is not incorporated"), "8", "financial statements"
+    )
+    assert denied and not denied.incorporated

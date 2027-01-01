@@ -12,6 +12,7 @@ from pydantic import ConfigDict
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.filing_history import filing_history, predecessor_excerpt
 from onefinance.core.models import FinanceModel, SecFiling
 from onefinance.providers._filing_text import SECTIONS, extract_section
 
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
 
 class SectionSource(FinanceModel):
+    cik: str | None
+    predecessor_excerpt: str | None
     accession: str
     filing_date: date
     period_end: date | None
@@ -48,13 +51,17 @@ class FilingDiff(FinanceModel):
     section: str
     before: SectionSource
     after: SectionSource
+    filing_history: dict[str, Any]
     total_changes: int
     offset: int
     next_offset: int | None
     changes: list[PassageChange]
 
     def metadata(self) -> dict[str, Any]:
-        return dict(sources=["edgar"], data_quality="complete")
+        return dict(
+            sources=["edgar"],
+            data_quality="partial" if self.filing_history["warnings"] else "complete",
+        )
 
 
 def changes(old: str, new: str) -> list[PassageChange]:
@@ -80,7 +87,11 @@ def _source(
     found = extract_section(doc.text, *SECTIONS[filing.form_type][section])
     if found is None:
         raise InsufficientDataError(f"No standard {section} heading in {filing.accession}.")
+    if found.incorporated:
+        raise InsufficientDataError(f"{section} incorporated by reference in {filing.accession}.")
     return SectionSource(
+        cik=filing.cik,
+        predecessor_excerpt=predecessor_excerpt(doc.text),
         accession=filing.accession,
         filing_date=filing.filing_date,
         period_end=filing.period_end,
@@ -98,6 +109,7 @@ def build_filing_diff(
     form: str,
     section: str,
     before: str | None,
+    before_cik: str | None,
     after: str | None,
     offset: int,
     limit: int,
@@ -110,6 +122,16 @@ def build_filing_diff(
         raise InvalidArgumentError("Use a 10-K or 10-Q and a comparable section.")
     if offset < 0 or not 1 <= limit <= 100:
         raise InvalidArgumentError("Use offset >= 0 and limit between 1 and 100.")
+    if before_cik is not None and (
+        not before
+        or not before_cik.isascii()
+        or not before_cik.isdecimal()
+        or len(before_cik) > 10
+        or not int(before_cik)
+    ):
+        raise InvalidArgumentError(
+            "Provide an earlier accession and a 1-10 digit nonzero before_cik."
+        )
     symbol = normalize_symbol(symbol)
     filings = [
         f
@@ -119,9 +141,17 @@ def build_filing_diff(
     newer, _ = _pick_filing(filings, after)
     if not newer:
         raise InsufficientDataError("No matching later report in recent submissions.")
-    older, _ = _pick_filing(
-        filings if before is not None else filings[filings.index(newer) + 1 :], before
-    )
+    candidates = filings if before is not None else filings[filings.index(newer) + 1 :]
+    if before_cik:
+        cik = before_cik.zfill(10)
+        candidates = [
+            f
+            for f in client.get_sec_filings(
+                "CIK" + cik, form=form, provider="edgar", no_cache=no_cache
+            )
+            if f.cik == cik and f.accession and f.url and f.form_type == form
+        ]
+    older, _ = _pick_filing(candidates, before)
     if not older:
         raise InsufficientDataError("No matching earlier report in recent submissions.")
     if older.accession == newer.accession or older.filing_date >= newer.filing_date:
@@ -134,6 +164,7 @@ def build_filing_diff(
         symbol=symbol,
         form=form,
         section=section,
+        filing_history=filing_history([older, newer], form, 2)["filing_history"],
         before=first,
         after=second,
         offset=offset,

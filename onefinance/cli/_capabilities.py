@@ -209,8 +209,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "dcf": ["ofclient dcf AAPL"],
     "earnings-date": ["ofclient earnings-date AAPL"],
     "estimates": ["ofclient estimates AAPL"],
-    "filing-section": ["ofclient filing-section AAPL --section risk_factors"],
-    "filings": ["ofclient filings AAPL"],
+    "filing-section": [
+        "ofclient filing-section AAPL --section financial_statements --max-chars 2000"
+    ],
+    "filings": ["ofclient filings AAPL --form 10-K,10-Q"],
     "fund-holdings": ["ofclient fund-holdings SPY"],
     "gex": ["ofclient gex AAPL"],
     "holders": ["ofclient holders AAPL"],
@@ -256,7 +258,9 @@ _EXAMPLES: dict[str, list[str]] = {
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
     "release-guidance": ["ofclient release-guidance PLTR"],
     "filing-diff": ["ofclient filing-diff AAPL --section mda"],
-    "filing-tables": ["ofclient filing-tables AAPL --query sales --limit 5"],
+    "filing-tables": [
+        "ofclient filing-tables AAPL --form 10-K,10-Q --filings 2 --query sales --limit 5"
+    ],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",

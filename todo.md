@@ -248,7 +248,7 @@ existing ofclient commands and sharing inputs across analyses.
   Distinguish close-only adjustment from consistent OHLC adjustment and label
   the volume basis separately. Offer strict comparisons with one data source
   and price basis for every leg. Flag or reject mixed-provider gap fills.
-- [ ] R117 **Filing continuity and cash flow evidence** (Adapter)
+- [x] R117 **Filing continuity and cash flow evidence** (Adapter)
   Trace changes of filer across periods using CIK, predecessor and accession
   evidence. Flag incomplete histories. Support multi-form searches and direct
   retrieval of the financial statements section. Distinguish unavailable text
@@ -429,6 +429,11 @@ existing ofclient commands and sharing inputs across analyses.
   deduplication, scoring method, sample size and missing days. Keep social
   scores separate from news tone, market put/call ratios and filed holdings.
   Require verifiable group labels for any retail versus institutional split.
+- [ ] R132 **Archived SEC submissions** (History)
+  When the recent submissions window cannot cover an earlier accession or
+  requested period, query the dated SEC submission archives for that CIK.
+  Bound requests, deduplicate accessions and disclose unsearched ranges.
+  Test an active filer with fewer than five 10-Ks in the recent window.
 - [ ] R110 **Multi-period guidance tables** (Adapter)
   Use R049 headers to separate quarterly and annual outlook columns in R109.
   Preserve original units, explicit plus/minus tolerances and the source of

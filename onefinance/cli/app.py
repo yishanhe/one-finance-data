@@ -1566,10 +1566,17 @@ def filing_diff(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     form: str = typer.Option("10-K", "--form", help="Compare two 10-K or two 10-Q reports."),
     section: str = typer.Option(
-        "risk_factors", "--section", help="risk_factors, mda, legal_proceedings or market_risk."
+        "risk_factors",
+        "--section",
+        help="risk_factors, mda, financial_statements, legal_proceedings or market_risk.",
     ),
     before: str | None = typer.Option(
         None, "--before", help="Earlier accession (defaults to preceding filing)."
+    ),
+    before_cik: str | None = typer.Option(
+        None,
+        "--before-cik",
+        help="Earlier filer CIK. Requires --before. Check succession separately.",
     ),
     after: str | None = typer.Option(None, "--after", help="Later accession (defaults to latest)."),
     offset: int = typer.Option(0, "--offset", help="Zero-based first change."),
@@ -1594,6 +1601,7 @@ def filing_diff(
                 form=form,
                 section=section,
                 before=before,
+                before_cik=before_cik,
                 after=after,
                 offset=offset,
                 limit=limit,
@@ -1618,7 +1626,9 @@ def filing_tables(
     accession: str | None = typer.Option(
         None, "--accession", help="EDGAR accession, with or without dashes."
     ),
-    form: str = typer.Option("10-K", "--form", help="Primary reports of type 10-K, 10-Q or 8-K."),
+    form: str = typer.Option(
+        "10-K", "--form", help="Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4."
+    ),
     filings: int = typer.Option(1, "--filings", help="Search the latest 1 to 5 reports."),
     query: str | None = typer.Option(
         None, "--query", help="Literal case-insensitive row, title or text search."
@@ -4480,7 +4490,7 @@ def ratings(
 @app.command()
 def filings(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
-    form: str | None = typer.Option(None, "--form", help="Only this form type, e.g. 10-K, 8-K, 4"),
+    form: str | None = typer.Option(None, "--form", help="Comma-separated forms, e.g. 10-K,10-Q"),
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N filings"),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
@@ -4491,7 +4501,8 @@ def filings(
 ) -> None:
     """
     List a company's SEC filings, newest first, with document links. Cached 4 hours.
-    EDGAR includes items, accession, period_end and accepted_at (UTC) when available.
+    Use a ticker or CIK followed by ten digits.
+    EDGAR includes cik, items, accession, period_end and accepted_at (UTC) when available.
 
     EXAMPLES
       ofclient filings AAPL
@@ -4499,12 +4510,17 @@ def filings(
     """
     try:
         client = _make_client(config)
-        result = client.get_sec_filings(
-            symbol, form=form, limit=limit, no_cache=no_cache, provider=provider
-        )
+        from onefinance.core.filing_history import filing_history
+
+        with capture_cache_activity() as activity:
+            result = client.get_sec_filings(
+                symbol, form=form, limit=limit, no_cache=no_cache, provider=provider
+            )
         data = [f.model_dump(mode="json") for f in result]
         source = result[0].source if result else "none"
         meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
+        meta.update(activity.metadata)
+        meta.update(filing_history(result, form, limit))
         _emit(make_envelope("filings", data, meta), fmt)
     except FinanceError as exc:
         _error_exit("filings", exc)
@@ -4518,6 +4534,7 @@ def filing_section(
         "--section",
         "-s",
         help=(
+            "10-K and 10-Q: financial_statements. "
             "10-K: business, risk_factors, legal_proceedings, mda, market_risk. "
             "10-Q: mda, market_risk, risk_factors, legal_proceedings. Any form: full."
         ),

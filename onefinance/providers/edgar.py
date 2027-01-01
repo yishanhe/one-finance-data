@@ -155,6 +155,7 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "PaymentsForCapitalImprovements",
     ],
+    "cash_interest_paid_excluding_capitalized": ["InterestPaidNet"],
     "dividends_paid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
 }
 
@@ -253,6 +254,7 @@ def _citation(
     except (KeyError, TypeError, ValueError):
         filed = None
     return StatementCitation(
+        cik=f"{cik:010d}",
         source_field=fact["tag"],
         raw_value=_safe_float(fact["val"]),
         split_basis=accession if fact["unit"] in {"USD/shares", "shares"} else None,
@@ -359,7 +361,10 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         """Fetch recent filings (up to ~1,000) from the EDGAR submissions API."""
         now = utc_now()
         sym = normalize_symbol(symbol)
-        cik = self._cik_for(sym, "sec_filings")
+        if sym.startswith("CIK") and len(sym) == 13 and sym[3:].isdigit() and int(sym[3:]):
+            cik = int(sym[3:])
+        else:
+            cik = self._cik_for(sym, "sec_filings")
         recent = self._recent_submissions(cik)
 
         # "recent" is column-oriented: parallel arrays, one entry per filing.
@@ -384,6 +389,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         period_end=optional_date(_column(recent, "reportDate", i)),
                         accepted_at=acceptance(_column(recent, "acceptanceDateTime", i)),
                         accession=accession or None,
+                        cik=f"{cik:010d}",
                         items=[
                             v.strip()
                             for v in (_column(recent, "items", i) or "").split(",")

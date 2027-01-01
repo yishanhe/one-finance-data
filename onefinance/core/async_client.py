@@ -571,6 +571,7 @@ class AsyncOneFinanceClient:
         offset: int = 0,
         limit: int = 20,
         no_cache: bool = False,
+        before_cik: str | None = None,
     ) -> FilingDiff:
         """Compare passages in two 10-K or 10-Q filing sections."""
         return await asyncio.to_thread(
@@ -579,6 +580,7 @@ class AsyncOneFinanceClient:
             form=form,
             section=section,
             before=before,
+            before_cik=before_cik,
             after=after,
             offset=offset,
             limit=limit,

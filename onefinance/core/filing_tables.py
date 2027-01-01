@@ -12,6 +12,7 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Cell, grids
+from onefinance.core.filing_history import filing_history, form_types, predecessor_excerpt
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
 
 
 class FilingSource(FinanceModel):
+    form_type: str
+    cik: str | None
+    predecessor_excerpt: str | None
     accession: str
     filing_date: date
     period_end: date | None
@@ -53,6 +57,7 @@ class FilingTables(FinanceModel):
     scope: str
     query: str | None
     filings: list[FilingSource]
+    filing_history: dict[str, Any]
     total_matches: int
     offset: int
     next_offset: int | None
@@ -60,7 +65,12 @@ class FilingTables(FinanceModel):
     snippets: list[TextHit]
 
     def metadata(self) -> dict[str, Any]:
-        return dict(sources=["edgar"], data_quality="complete" if self.total_matches else "partial")
+        return dict(
+            sources=["edgar"],
+            data_quality="complete"
+            if self.total_matches and not self.filing_history["warnings"]
+            else "partial",
+        )
 
 
 _UNITS = re.compile(
@@ -123,9 +133,15 @@ def build_filing_tables(
 ) -> FilingTables:
     from onefinance.core.client import _pick_filing
 
-    form = form.strip().upper()
-    if form not in ("10-K", "10-Q", "8-K") or scope not in ("tables", "text"):
-        raise InvalidArgumentError("Use 10-K, 10-Q or 8-K with scope tables or text.")
+    forms = form_types(form)
+    form = ",".join(forms)
+    if not set(forms) <= {"10-K", "10-Q", "8-K", "S-1", "S-1/A", "424B4"} or scope not in (
+        "tables",
+        "text",
+    ):
+        raise InvalidArgumentError(
+            "Use 10-K, 10-Q, 8-K, S-1, S-1/A or 424B4 with scope tables or text."
+        )
     if not 1 <= filings <= 5 or (accession is not None and filings != 1):
         raise InvalidArgumentError("Search 1 to 5 filings or give one accession.")
     if offset < 0 or not 1 <= limit <= 200 or (table is not None and table < 0):
@@ -140,7 +156,7 @@ def build_filing_tables(
     reports = [
         f
         for f in client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
-        if f.form_type == form and f.url and f.accession
+        if f.form_type in forms and f.url and f.accession
     ]
     if accession is not None:
         chosen, _ = _pick_filing(reports, accession)
@@ -183,6 +199,9 @@ def build_filing_tables(
             )
         sources.append(
             FilingSource(
+                form_type=f.form_type,
+                cik=f.cik,
+                predecessor_excerpt=predecessor_excerpt(doc.text),
                 accession=f.accession,
                 filing_date=f.filing_date,
                 period_end=f.period_end,
@@ -198,6 +217,7 @@ def build_filing_tables(
         scope=scope,
         query=query,
         filings=sources,
+        filing_history=filing_history(reports[:filings], form, filings)["filing_history"],
         total_matches=total,
         offset=offset,
         next_offset=offset + limit if total > offset + limit else None,

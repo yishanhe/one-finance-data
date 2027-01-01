@@ -30,6 +30,7 @@ _ADDITIVE = (
     "capital_expenditure",
     "productive_asset_purchases",
     "dividends_paid",
+    "cash_interest_paid_excluding_capitalized",
 )
 
 

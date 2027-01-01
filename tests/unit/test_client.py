@@ -2236,6 +2236,10 @@ class TestSecFilings:
         try:
             newest = c.get_sec_filings("aapl")
             annual = c.get_sec_filings("AAPL", form="10-k")
+            mixed = c.get_sec_filings("AAPL", form="10-q, 10-K", limit=1)
+            assert mixed == annual
+            with pytest.raises(InvalidArgumentError):
+                c.get_sec_filings("AAPL", form="10-K,")
             latest = c.get_sec_filings("AAPL", limit=1)
         finally:
             c.close()
@@ -2324,6 +2328,8 @@ class _FilingTextProvider(BaseProvider):
                 filing_date=d,
                 form_type="10-K",
                 url=_ARCHIVE.format(acc=acc),
+                accession=f"{acc[:10]}-{acc[10:12]}-{acc[12:]}",
+                cik="0000320193",
                 source=self.name,
                 fetched_at=NOW,
             )
@@ -2375,7 +2381,12 @@ class TestSecFilingSection:
         assert risk.title == "Item 1A. Risk Factors"
         assert "Unresolved" not in risk.text and risk.next_offset is None
         assert mda.text.endswith("Growth.")
-        assert provider.text_calls == 1  # one download serves every section
+        tables = client.get_filing_tables("AAPL", form="10-K,10-Q", scope="text", query="Growth")
+        assert tables.filings[0].form_type == "10-K" and tables.total_matches
+        assert provider.text_calls == 1
+        diff = client.get_filing_diff("AAPL")
+        assert diff.before.cik == risk.cik == "0000320193"
+        assert provider.text_calls == 2  # only the earlier document was missing
 
     def test_older_filing_by_accession(
         self, setup: tuple[OneFinanceClient, _FilingTextProvider]

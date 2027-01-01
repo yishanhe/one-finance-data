@@ -103,7 +103,6 @@ from onefinance.core.models import (
     RatingChange,
     ScreenerResult,
     SecFiling,
-    SecFilingDocument,
     SecFilingSection,
     SectorInfo,
     ShortInterest,
@@ -1110,6 +1109,7 @@ class OneFinanceClient:
         offset: int = 0,
         limit: int = 20,
         no_cache: bool = False,
+        before_cik: str | None = None,
     ) -> FilingDiff:
         """Compare passages in two 10-K or 10-Q filing sections."""
         from onefinance.core.filing_diff import build_filing_diff
@@ -1120,6 +1120,7 @@ class OneFinanceClient:
             form=form,
             section=section,
             before=before,
+            before_cik=before_cik,
             after=after,
             offset=offset,
             limit=limit,
@@ -2257,10 +2258,17 @@ class OneFinanceClient:
     ) -> list[SecFiling]:
         """Fetch SEC filings by *symbol*, newest first.
 
-        *form* keeps one form type (``"10-K"``, ``"8-K"``, ``"4"``; case ignored).
+        *form* accepts comma-separated types, e.g. ``"10-K,10-Q"`` (case ignored).
         The full list is cached, so filters do not cost another provider call.
         """
+        from onefinance.core.filing_history import form_types
+
+        wanted = form_types(form) if form is not None else None
         sym = normalize_symbol(symbol)
+        if sym.startswith("CIK") and len(sym) == 13 and sym[3:].isdigit():
+            if not int(sym[3:]) or provider not in (None, "edgar"):
+                raise InvalidArgumentError("A nonzero CIK requires EDGAR.")
+            provider = "edgar"
         filings: list[SecFiling] = self._cached_fetch(
             cache_key=make_key("sec_filings", symbol=sym, provider=provider, items=True),
             symbol=sym,
@@ -2276,9 +2284,8 @@ class OneFinanceClient:
             ),
         )
         result = sorted(filings, key=lambda f: f.filing_date, reverse=True)
-        if form is not None:
-            wanted = form.strip().upper()
-            result = [f for f in result if f.form_type.upper() == wanted]
+        if wanted:
+            result = [f for f in result if f.form_type.upper() in wanted]
         return result if limit is None else result[:limit]
 
     def get_comps(
@@ -2374,8 +2381,8 @@ class OneFinanceClient:
         *accession* (dashes optional). Sections: 10-K ``business``,
         ``risk_factors``, ``legal_proceedings``, ``mda``, ``market_risk``;
         10-Q ``mda``, ``market_risk``, ``risk_factors``, ``legal_proceedings``;
-        any form ``full`` (the whole document). The document text is cached
-        for a year, because a filed document never changes.
+        both forms ``financial_statements``, any form ``full`` (the whole document).
+        The document text is cached for a year, because a filed document never changes.
 
         Pass *max_chars* to page through a long section: the result holds
         ``text[offset:offset + max_chars]`` (cut at a line break when one is
@@ -2385,9 +2392,12 @@ class OneFinanceClient:
         accession, and ``InsufficientDataError`` when the document has no
         standard heading for the section (use ``section="full"``).
         """
+        from onefinance.core.exhibits import document as load_document
         from onefinance.providers._filing_text import FULL, SECTIONS, extract_section
 
         wanted_form = form.strip().upper()
+        if "," in wanted_form:
+            raise InvalidArgumentError("Select a single form for filing-section.")
         if section != FULL and section not in SECTIONS.get(wanted_form, {}):
             allowed = sorted(SECTIONS.get(wanted_form, {})) + [FULL]
             raise InvalidArgumentError(
@@ -2397,22 +2407,15 @@ class OneFinanceClient:
             raise InvalidArgumentError("offset must be >= 0 and max_chars must be >= 1")
 
         sym = normalize_symbol(symbol)
-        filings = self.get_sec_filings(sym, form=wanted_form, no_cache=no_cache)
+        filings = self.get_sec_filings(sym, form=wanted_form, no_cache=no_cache, provider=provider)
         filing, accession_no = _pick_filing(filings, accession)
         if filing is None or filing.url is None:
             target = f"accession {accession}" if accession else f"{wanted_form} filing"
             raise InvalidArgumentError(f"No {target} with a document found for {sym}")
 
         url = filing.url
-        document: SecFilingDocument = self._cached_fetch(
-            cache_key=make_key("sec_filing_text", url=url),
-            endpoint="sec_filing_text",
-            ttl=ttl,
-            no_cache=no_cache,
-            provider_name=provider,
-            symbol=sym,
-            fetch_fn=lambda p: p.get_sec_filing_text(filing),
-        )
+        document = load_document(self, filing, url, no_cache, provider=provider, ttl=ttl)
+        incorporated = False
 
         if section == FULL:
             title, body = f"{wanted_form} full text", document.text
@@ -2425,6 +2428,7 @@ class OneFinanceClient:
                     f"filed {filing.filing_date}. Use section='full' to read the whole document."
                 )
             title, body = found.title, found.text
+            incorporated = found.incorporated
 
         text, next_offset = _text_page(body, offset, max_chars)
         return SecFilingSection(
@@ -2432,6 +2436,8 @@ class OneFinanceClient:
             form_type=filing.form_type,
             filing_date=filing.filing_date,
             accession=accession_no,
+            cik=filing.cik,
+            availability="incorporated_by_reference" if incorporated else "available",
             section=section,
             title=title,
             text=text,

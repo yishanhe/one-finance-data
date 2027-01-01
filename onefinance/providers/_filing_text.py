@@ -21,6 +21,7 @@ from lxml import html as lxml_html  # type: ignore[import-untyped]
 # factors), so the phrase also keeps Part I and Part II items apart.
 SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
     "10-K": {
+        "financial_statements": ("8", "financial statements"),
         "business": ("1", "business"),
         "risk_factors": ("1a", "risk factors"),
         "legal_proceedings": ("3", "legal proceedings"),
@@ -28,6 +29,7 @@ SECTIONS: dict[str, dict[str, tuple[str, str]]] = {
         "market_risk": ("7a", "market risk"),
     },
     "10-Q": {
+        "financial_statements": ("1", "financial statements"),
         "mda": ("2", "management"),
         "market_risk": ("3", "market risk"),
         "risk_factors": ("1a", "risk factors"),
@@ -54,6 +56,21 @@ _TITLE_WINDOW = 200
 class Section:
     title: str
     text: str
+
+    @property
+    def incorporated(self) -> bool:
+        # Limit to short, explicit pointers. Long disclosures often contain
+        # incidental references to other documents.
+        if len(self.text) >= 1500:
+            return False
+        body = " ".join(self.text.lower().split())
+        return bool(
+            re.search(
+                r"\b(?:(?:is|are) (?:hereby |herein )?|we )"
+                r"(?:incorporated|incorporate) (?:herein )?by reference\b",
+                body,
+            )
+        )
 
 
 def filing_text(document: bytes | str) -> str:
@@ -93,14 +110,27 @@ def extract_section(text: str, item: str, phrase: str) -> Section | None:
     for index, match in enumerate(headings):
         if match.group(1).lower() != item:
             continue
-        window = text[match.start() : match.start() + _TITLE_WINDOW]
-        if phrase not in " ".join(window.lower().split()):
-            continue
         end = next(
             (h.start() for h in headings[index + 1 :] if h.group(1).lower() != item),
             len(text),
         )
         body = text[match.start() : end].strip()
+        window = " ".join(body[:_TITLE_WINDOW].lower().split())
+        if phrase not in window:
+            continue
+        if phrase == "financial statements":
+            # Avoid Part II litigation prose and standalone contents entries.
+            if not re.match(
+                r"item\s*\d+[. :–—-]*(?:condensed |consolidated |interim |unaudited )*"
+                r"financial statements",
+                window,
+            ):
+                continue
+            if re.fullmatch(
+                r"item\s*\d+[. :–—-]*financial statements(?: and supplementary data)?[. \d]*",
+                " ".join(body.lower().split()),
+            ):
+                continue
         if best is None or len(body) > len(best.text):
             best = Section(title=_title(body), text=body)
     return best

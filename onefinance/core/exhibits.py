@@ -47,7 +47,13 @@ class ExhibitPage(FinanceModel):
 
 
 def document(
-    client: OneFinanceClient, filing: SecFiling, url: str, no_cache: bool
+    client: OneFinanceClient,
+    filing: SecFiling,
+    url: str,
+    no_cache: bool,
+    *,
+    provider: str | None = "edgar",
+    ttl: int | None = None,
 ) -> SecFilingDocument:
     home = (filing.url or "").rsplit("/", 1)[0] + "/"
     if (
@@ -59,7 +65,8 @@ def document(
     return client._cached_fetch(
         cache_key=make_key("sec_filing_html", url=url, symbol=filing.symbol),
         endpoint="sec_filing_text",
-        provider_name="edgar",
+        provider_name=provider,
+        ttl=ttl,
         no_cache=no_cache,
         symbol=filing.symbol,
         fetch_fn=lambda p: p.get_sec_filing_text(filing.model_copy(update={"url": url})),

@@ -115,6 +115,7 @@ class StatementFact(FinanceModel):
     """Source evidence for a single reported observation."""
 
     unit: str
+    cik: str | None = None
     source_field: str | None = None
     raw_value: float | None = None
     split_basis: str | None = None
@@ -285,6 +286,7 @@ class CashFlow(_FinancialStatement):
     capital_expenditure: float | None
     free_cash_flow: float | None
     dividends_paid: float | None
+    cash_interest_paid_excluding_capitalized: float | None = None
     currency: Currency
     source: str
     fetched_at: datetime
@@ -740,6 +742,7 @@ class SecFiling(FinanceModel):
     filing_date: date
     form_type: str
     accession: str | None = None
+    cik: str | None = None
     items: list[str] = Field(default_factory=list)
     period_end: date | None = None
     accepted_at: datetime | None = None
@@ -773,6 +776,8 @@ class SecFilingSection(FinanceModel):
     form_type: str
     filing_date: date
     accession: str | None = None
+    cik: str | None = None
+    availability: Literal["available", "incorporated_by_reference"] = "available"
     section: str
     title: str
     text: str

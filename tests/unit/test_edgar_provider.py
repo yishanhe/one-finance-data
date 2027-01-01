@@ -462,6 +462,9 @@ class TestGetSecFilings:
             filings = provider.get_sec_filings("aapl")
         assert all(isinstance(f, SecFiling) for f in filings)
         ten_k, form4 = filings
+        assert ten_k.cik == form4.cik == "0000320193"
+        with patch.object(provider, "_get_json", side_effect=self._fake):
+            assert provider.get_sec_filings("CIK0000320193")[0].url == ten_k.url
         assert (ten_k.symbol, ten_k.form_type, ten_k.filing_date) == (
             "AAPL",
             "10-K",
@@ -1010,3 +1013,22 @@ def test_broader_asset_purchases_never_substitute_for_ppe(provider: SecEdgarProv
                     len(row.ltm_coverage["cash_after_productive_asset_purchases"].included_ends)
                     == 4
                 )
+
+
+def test_only_operating_cash_interest_excluding_capitalized(provider: SecEdgarProvider) -> None:
+    gaap = _FACTS["facts"]["us-gaap"]
+    cash = gaap["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"][0]
+    gross = _usd([{**cash, "val": 104}])
+    net = _usd([{**cash, "val": 89, "accn": "0001140361-24-000123"}])
+    with (
+        patch.object(provider, "_get_json", side_effect=_fake_get),
+        patch.dict(gaap, InterestPaid=gross, InterestExpense=gross),
+    ):
+        row = provider.get_financials("AAPL", "cashflow", "annual")[0]
+        assert isinstance(row, CashFlow) and row.cash_interest_paid_excluding_capitalized is None
+        gaap["InterestPaidNet"] = net
+        row = provider.get_financials("AAPL", "cashflow", "annual")[0]
+        assert isinstance(row, CashFlow) and row.cash_interest_paid_excluding_capitalized == 89
+        citation = row.citations["cash_interest_paid_excluding_capitalized"]
+        assert citation.tag == "us-gaap:InterestPaidNet" and citation.cik == "0000320193"
+        assert citation.accession == "0001140361-24-000123"

@@ -306,6 +306,7 @@ class TestGetFinancials:
         assert isinstance(stmts[0], CashFlow)
         assert stmts[0].free_cash_flow == 108295000000
         assert stmts[0].dividends_paid == -15892000000
+        assert stmts[0].citations["dividends_paid"].source_field == "dividendsPaid"
 
     def test_stable_cash_movements(self, provider: FMPProvider) -> None:
         row = provider._normalise_cashflow(
@@ -323,6 +324,8 @@ class TestGetFinancials:
             datetime.now(UTC),
         )
         assert row.dividends_paid == 0
+        assert row.citations["dividends_paid"].source_field == "netDividendsPaid"
+        assert row.citations["dividends_paid"].raw_value == 0
         assert row.acquisitions_net == -2 and row.business_purchases is None
         assert row.investment_purchases == -10 and row.investment_sales_and_maturities == 4
         assert row.net_debt_issuance == -3 and row.debt_repaid is None

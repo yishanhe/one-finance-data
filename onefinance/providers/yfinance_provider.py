@@ -50,6 +50,7 @@ from onefinance.core.models import (
     option_quote_quality,
 )
 from onefinance.core.quality import normalize_ratios
+from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     LazyModule,
     _safe_float,
@@ -69,6 +70,74 @@ logger = logging.getLogger(__name__)
 # process that never calls Yahoo (cache hit, another provider) does not pay.
 pd: Any = LazyModule("pandas")
 yf: Any = LazyModule("yfinance")
+
+_INCOME_FIELDS: FieldMap = {
+    "revenue": "Total Revenue",
+    "cost_of_revenue": "Cost Of Revenue",
+    "gross_profit": "Gross Profit",
+    "operating_income": "Operating Income",
+    "net_income": "Net Income",
+    "eps_basic": "Basic EPS",
+    "eps_diluted": "Diluted EPS",
+    "ebitda": "EBITDA",
+    "research_and_development": "Research And Development",
+    "sga_expenses": ("Selling General And Administration", "Selling General Administrative"),
+    "net_income_attributable": (
+        "Net Income",
+        "Net Income From Continuing Operation Net Minority Interest",
+    ),
+    "net_income_common": ("Net Income Common Stockholders", "Diluted NI Availto Com Stockholders"),
+    "weighted_avg_shares_basic": "Basic Average Shares",
+    "weighted_avg_shares_diluted": "Diluted Average Shares",
+}
+
+_BALANCE_FIELDS: FieldMap = {
+    "total_assets": "Total Assets",
+    "total_liabilities": "Total Liabilities Net Minority Interest",
+    "total_equity": "Total Equity Gross Minority Interest",
+    "consolidated_equity": "Total Equity Gross Minority Interest",
+    "cash_and_equivalents": "Cash And Cash Equivalents",
+    "total_debt": "Total Debt",
+    "short_term_investments": "Short Term Investments",
+    "total_current_assets": "Current Assets",
+    "total_current_liabilities": "Current Liabilities",
+    "net_debt": "Net Debt",
+    "goodwill": "Goodwill",
+    "inventory": "Inventory",
+}
+
+_CASHFLOW_FIELDS: FieldMap = {
+    "operating_cash_flow": "Operating Cash Flow",
+    "capital_expenditure": "Capital Expenditure",
+    "free_cash_flow": "Free Cash Flow",
+    "cash_beginning": "Beginning Cash Position",
+    "cash_ending": "End Cash Position",
+    "investing_cash_flow": "Investing Cash Flow",
+    "financing_cash_flow": "Financing Cash Flow",
+    "fx_effect_on_cash": "Effect Of Exchange Rate Changes",
+    "acquisitions_net": "Net Business Purchase And Sale",
+    "business_purchases": "Purchase Of Business",
+    "business_disposals": "Sale Of Business",
+    "investment_purchases": "Purchase Of Investment",
+    "investment_sales_and_maturities": "Sale Of Investment",
+    "debt_issued": "Issuance Of Debt",
+    "debt_repaid": "Repayment Of Debt",
+    "net_short_term_debt_issuance": "Net Short Term Debt Issuance",
+    "net_long_term_debt_issuance": "Net Long Term Debt Issuance",
+    "net_debt_issuance": "Net Issuance Payments Of Debt",
+    "common_stock_issued": "Common Stock Issuance",
+    "common_stock_repurchased": "Common Stock Payments",
+    "change_in_working_capital": "Change In Working Capital",
+    "stock_based_compensation": "Stock Based Compensation",
+    "dividends_paid": "Common Stock Dividend Paid",
+    "depreciation_and_amortization": "Depreciation And Amortization",
+}
+
+_STATEMENTS = {
+    "income": (IncomeStatement, _INCOME_FIELDS),
+    "balance": (BalanceSheet, _BALANCE_FIELDS),
+    "cashflow": (CashFlow, _CASHFLOW_FIELDS),
+}
 
 _SOURCE = "yfinance"
 
@@ -1456,121 +1525,33 @@ class YFinanceProvider(BaseProvider):
             col_date: date = col.date() if hasattr(col, "date") else col
             period_str = _yf_period_label(col_date, is_quarterly)
             try:
-                if statement == "income":
-                    attributable = _df_get(df, "Net Income", col)
-                    if attributable is None:
-                        attributable = _df_get(
-                            df,
-                            "Net Income From Continuing Operation Net Minority Interest",
-                            col,
-                        )
-                    common = _df_get(df, "Net Income Common Stockholders", col)
-                    if common is None:
-                        common = _df_get(df, "Diluted NI Availto Com Stockholders", col)
-                    results.append(
-                        IncomeStatement(
-                            symbol=sym,
-                            period=period_str,
-                            period_basis="calendar",
-                            period_kind="quarterly" if is_quarterly else "annual",
-                            fiscal_date=col_date,
-                            revenue=_df_get(df, "Total Revenue", col),
-                            cost_of_revenue=_df_get(df, "Cost Of Revenue", col),
-                            gross_profit=_df_get(df, "Gross Profit", col),
-                            operating_income=_df_get(df, "Operating Income", col),
-                            net_income=_df_get(df, "Net Income", col),
-                            eps_basic=_df_get(df, "Basic EPS", col),
-                            eps_diluted=_df_get(df, "Diluted EPS", col),
+
+                def lookup(key: str, column: Any = col) -> float | None:
+                    return _df_get(df, key, column)
+
+                model, fields = _STATEMENTS[statement]
+                results.append(
+                    model(
+                        symbol=sym,
+                        period=period_str,
+                        period_basis="calendar",
+                        period_kind="instant"
+                        if statement == "balance"
+                        else "quarterly"
+                        if is_quarterly
+                        else "annual",
+                        fiscal_date=col_date,
+                        currency=currency,
+                        source=_SOURCE,
+                        fetched_at=now,
+                        **statement_fields(
+                            fields,
+                            lookup,
                             currency=currency,
-                            source=_SOURCE,
-                            fetched_at=now,
-                            ebitda=_df_get(df, "EBITDA", col),
-                            research_and_development=_df_get(df, "Research And Development", col),
-                            sga_expenses=_df_get(
-                                df,
-                                "Selling General And Administration"
-                                if "Selling General And Administration" in df.index
-                                else "Selling General Administrative",
-                                col,
-                            ),
-                            net_income_attributable=attributable,
-                            net_income_common=common,
-                            weighted_avg_shares_basic=_df_get(df, "Basic Average Shares", col),
-                            weighted_avg_shares_diluted=_df_get(df, "Diluted Average Shares", col),
-                        )
+                            end=col_date,
+                        ),
                     )
-                elif statement == "balance":
-                    results.append(
-                        BalanceSheet(
-                            symbol=sym,
-                            period=period_str,
-                            period_basis="calendar",
-                            period_kind="instant",
-                            fiscal_date=col_date,
-                            total_assets=_df_get(df, "Total Assets", col),
-                            total_liabilities=_df_get(
-                                df, "Total Liabilities Net Minority Interest", col
-                            ),
-                            total_equity=_df_get(df, "Total Equity Gross Minority Interest", col),
-                            consolidated_equity=_df_get(
-                                df, "Total Equity Gross Minority Interest", col
-                            ),
-                            cash_and_equivalents=_df_get(df, "Cash And Cash Equivalents", col),
-                            total_debt=_df_get(df, "Total Debt", col),
-                            currency=currency,
-                            source=_SOURCE,
-                            fetched_at=now,
-                            short_term_investments=_df_get(df, "Short Term Investments", col),
-                            total_current_assets=_df_get(df, "Current Assets", col),
-                            total_current_liabilities=_df_get(df, "Current Liabilities", col),
-                            net_debt=_df_get(df, "Net Debt", col),
-                            goodwill=_df_get(df, "Goodwill", col),
-                            inventory=_df_get(df, "Inventory", col),
-                        )
-                    )
-                else:
-                    results.append(
-                        CashFlow(
-                            symbol=sym,
-                            period=period_str,
-                            period_basis="calendar",
-                            period_kind="quarterly" if is_quarterly else "annual",
-                            fiscal_date=col_date,
-                            operating_cash_flow=_df_get(df, "Operating Cash Flow", col),
-                            capital_expenditure=_df_get(df, "Capital Expenditure", col),
-                            free_cash_flow=_df_get(df, "Free Cash Flow", col),
-                            cash_beginning=_df_get(df, "Beginning Cash Position", col),
-                            cash_ending=_df_get(df, "End Cash Position", col),
-                            investing_cash_flow=_df_get(df, "Investing Cash Flow", col),
-                            financing_cash_flow=_df_get(df, "Financing Cash Flow", col),
-                            fx_effect_on_cash=_df_get(df, "Effect Of Exchange Rate Changes", col),
-                            acquisitions_net=_df_get(df, "Net Business Purchase And Sale", col),
-                            business_purchases=_df_get(df, "Purchase Of Business", col),
-                            business_disposals=_df_get(df, "Sale Of Business", col),
-                            investment_purchases=_df_get(df, "Purchase Of Investment", col),
-                            investment_sales_and_maturities=_df_get(df, "Sale Of Investment", col),
-                            debt_issued=_df_get(df, "Issuance Of Debt", col),
-                            debt_repaid=_df_get(df, "Repayment Of Debt", col),
-                            net_short_term_debt_issuance=_df_get(
-                                df, "Net Short Term Debt Issuance", col
-                            ),
-                            net_long_term_debt_issuance=_df_get(
-                                df, "Net Long Term Debt Issuance", col
-                            ),
-                            net_debt_issuance=_df_get(df, "Net Issuance Payments Of Debt", col),
-                            common_stock_issued=_df_get(df, "Common Stock Issuance", col),
-                            common_stock_repurchased=_df_get(df, "Common Stock Payments", col),
-                            change_in_working_capital=_df_get(df, "Change In Working Capital", col),
-                            stock_based_compensation=_df_get(df, "Stock Based Compensation", col),
-                            dividends_paid=_df_get(df, "Common Stock Dividend Paid", col),
-                            currency=currency,
-                            source=_SOURCE,
-                            fetched_at=now,
-                            depreciation_and_amortization=_df_get(
-                                df, "Depreciation And Amortization", col
-                            ),
-                        )
-                    )
+                )
             except Exception as exc:
                 logger.warning("Skipping %s row for %s at %s: %s", statement, symbol, col_date, exc)
                 continue

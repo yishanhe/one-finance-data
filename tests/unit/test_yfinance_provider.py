@@ -1124,6 +1124,10 @@ class TestGetFinancials:
         assert cf.period_basis == "calendar" and cf.period_kind == "quarterly"
         assert cf.fiscal_year is None and cf.fiscal_quarter is None
         assert cf.free_cash_flow == 27131e6
+        assert cf.citations["free_cash_flow"].source_field == "Free Cash Flow"
+        assert cf.citations["free_cash_flow"].formula is None
+        assert cf.citations["debt_issued"].raw_value == 0
+        assert "net_debt_issuance" not in cf.citations
         assert (cf.acquisitions_net, cf.business_purchases, cf.business_disposals) == (-2, -3, 1)
         assert (cf.debt_issued, cf.debt_repaid, cf.net_debt_issuance) == (0, -10, None)
         assert (cf.net_short_term_debt_issuance, cf.net_long_term_debt_issuance) == (-2, -10)

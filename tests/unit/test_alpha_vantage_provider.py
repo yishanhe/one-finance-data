@@ -407,6 +407,12 @@ class TestGetFinancialsCashFlow:
         cf = stmts[0]
         assert isinstance(cf, CashFlow)
         assert cf.operating_cash_flow == 110_543_000_000.0
+        assert cf.citations["capital_expenditure"].raw_value == -10_959_000_000
+        assert cf.citations["free_cash_flow"].inputs == (
+            "operating_cash_flow",
+            "capital_expenditure",
+        )
+        assert cf.citations["free_cash_flow"].raw_value is None
         assert cf.capital_expenditure == 10_959_000_000.0  # absolute value
         assert cf.free_cash_flow == cf.operating_cash_flow - cf.capital_expenditure
         assert cf.dividends_paid == 15_025_000_000.0  # absolute value

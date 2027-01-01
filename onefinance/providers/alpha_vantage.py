@@ -37,6 +37,7 @@ from onefinance.core.models import (
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._fiscal import optional_date
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
@@ -47,6 +48,42 @@ from onefinance.providers._utils import (
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
+
+_INCOME_FIELDS: FieldMap = {
+    "revenue": "totalRevenue",
+    "cost_of_revenue": "costOfRevenue",
+    "gross_profit": "grossProfit",
+    "operating_income": "operatingIncome",
+    "net_income": "netIncome",
+    "eps_basic": "eps",
+    "eps_diluted": "epsDiluted",
+    "ebitda": "ebitda",
+    "research_and_development": "researchAndDevelopment",
+    "sga_expenses": "sellingGeneralAndAdministrative",
+    "net_income_attributable": "netIncome",
+}
+
+_BALANCE_FIELDS: FieldMap = {
+    "total_assets": "totalAssets",
+    "total_liabilities": "totalLiabilities",
+    "total_equity": "totalShareholderEquity",
+    "cash_and_equivalents": "cashAndCashEquivalentsAtCarryingValue",
+    "total_debt": "shortLongTermDebtTotal",
+    "short_term_investments": "shortTermInvestments",
+    "total_current_assets": "totalCurrentAssets",
+    "total_current_liabilities": "totalCurrentLiabilities",
+    "goodwill": "goodwill",
+    "inventory": "inventory",
+}
+
+_CASHFLOW_FIELDS: FieldMap = {
+    "operating_cash_flow": "operatingCashflow",
+    "capital_expenditure": "capitalExpenditures",
+    "dividends_paid": "dividendPayout",
+    "depreciation_and_amortization": "depreciationDepletionAndAmortization",
+    "change_in_working_capital": "changeInOperatingAssets",
+    "common_stock_repurchased": "paymentsForRepurchaseOfCommonStock",
+}
 
 _SOURCE = "alpha_vantage"
 _BASE_URL = "https://www.alphavantage.co/query"
@@ -431,22 +468,15 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             fiscal_date=fiscal_date,
             period_basis="calendar",
             period_kind="quarterly" if period == "quarterly" else "annual",
-            revenue=_av_float(item.get("totalRevenue")),
-            cost_of_revenue=_av_float(item.get("costOfRevenue")),
-            gross_profit=_av_float(item.get("grossProfit")),
-            operating_income=_av_float(item.get("operatingIncome")),
-            net_income=_av_float(item.get("netIncome")),
-            eps_basic=_av_float(item.get("eps")),
-            eps_diluted=_av_float(item.get("epsDiluted")),
             currency=currency,
-            ebitda=_av_float(item.get("ebitda")),
-            research_and_development=_av_float(item.get("researchAndDevelopment")),
-            sga_expenses=_av_float(item.get("sellingGeneralAndAdministrative")),
             source=_SOURCE,
             fetched_at=now,
-            # AV maps netIncome to us-gaap NetIncomeLoss (attributable to parent).
-            # The income statement has no weighted-average share fields.
-            net_income_attributable=_av_float(item.get("netIncome")),
+            **statement_fields(
+                _INCOME_FIELDS,
+                lambda key: _av_float(item.get(key)),
+                currency=currency,
+                end=fiscal_date,
+            ),
         )
 
     def _normalise_balance(
@@ -460,19 +490,15 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             fiscal_date=fiscal_date,
             period_basis="calendar",
             period_kind="instant",
-            total_assets=_av_float(item.get("totalAssets")),
-            total_liabilities=_av_float(item.get("totalLiabilities")),
-            total_equity=_av_float(item.get("totalShareholderEquity")),
-            cash_and_equivalents=_av_float(item.get("cashAndCashEquivalentsAtCarryingValue")),
-            total_debt=_av_float(item.get("shortLongTermDebtTotal")),
             currency=currency,
-            short_term_investments=_av_float(item.get("shortTermInvestments")),
-            total_current_assets=_av_float(item.get("totalCurrentAssets")),
-            total_current_liabilities=_av_float(item.get("totalCurrentLiabilities")),
-            goodwill=_av_float(item.get("goodwill")),
-            inventory=_av_float(item.get("inventory")),
             source=_SOURCE,
             fetched_at=now,
+            **statement_fields(
+                _BALANCE_FIELDS,
+                lambda key: _av_float(item.get(key)),
+                currency=currency,
+                end=fiscal_date,
+            ),
         )
 
     def _normalise_cashflow(
@@ -480,32 +506,23 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
     ) -> CashFlow:
         period_label, fiscal_date = self._period_str(item, period)
         currency = (_av_str(item.get("reportedCurrency")) or "USD")[:3].upper()
-        capex_raw = _av_float(item.get("capitalExpenditures"))
-        # AV reports capex as a negative number; normalise to positive
-        capex = abs(capex_raw) if capex_raw is not None else None
-        opcf = _av_float(item.get("operatingCashflow"))
-        div_raw = _av_float(item.get("dividendPayout"))
-        dividends = abs(div_raw) if div_raw is not None else None
-        repurchase = _av_float(item.get("paymentsForRepurchaseOfCommonStock"))
         return CashFlow(
             symbol=symbol,
             period=period_label,
             fiscal_date=fiscal_date,
             period_basis="calendar",
             period_kind="quarterly" if period == "quarterly" else "annual",
-            operating_cash_flow=opcf,
-            capital_expenditure=capex,
-            free_cash_flow=opcf - capex if opcf is not None and capex is not None else None,
-            dividends_paid=dividends,
             currency=currency,
-            depreciation_and_amortization=_av_float(
-                item.get("depreciationDepletionAndAmortization")
-            ),
-            change_in_working_capital=_av_float(item.get("changeInOperatingAssets")),
-            stock_based_compensation=None,
-            common_stock_repurchased=abs(repurchase) if repurchase is not None else None,
             source=_SOURCE,
             fetched_at=now,
+            **statement_fields(
+                _CASHFLOW_FIELDS,
+                lambda key: _av_float(item.get(key)),
+                currency=currency,
+                end=fiscal_date,
+                absolute=("capital_expenditure", "dividends_paid", "common_stock_repurchased"),
+                derive_fcf=True,
+            ),
         )
 
     # -------------------------------------------------------------------

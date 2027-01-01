@@ -31,7 +31,7 @@ from onefinance.core.models import (
     RatingChange,
     SymbolMatch,
 )
-from onefinance.providers.finnhub import FinnhubProvider, _xbrl_float
+from onefinance.providers.finnhub import FinnhubProvider
 
 
 @pytest.fixture
@@ -562,29 +562,53 @@ class TestGetInsiderTrades:
 
 
 # -----------------------------------------------------------------------
-# _xbrl_float helpers
+# XBRL field selection and evidence
 # -----------------------------------------------------------------------
 
 
-class TestXbrlHelpers:
-    def test_xbrl_float_returns_first_match(self) -> None:
-        vals = {"us-gaap:Revenues": "100.5"}
-        assert _xbrl_float(vals, ["us-gaap:Revenues"]) == 100.5
-
-    def test_xbrl_float_skips_unconvertible(self) -> None:
-        vals = {"us-gaap:Revenues": "bad", "us-gaap:SalesRevenueNet": "200.0"}
-        assert _xbrl_float(vals, ["us-gaap:Revenues", "us-gaap:SalesRevenueNet"]) == 200.0
-
-    def test_xbrl_float_returns_none_when_no_match(self) -> None:
-        assert _xbrl_float({}, ["us-gaap:NoMatch"]) is None
-
-    def test_xbrl_float_all_unconvertible(self) -> None:
-        vals = {"us-gaap:Assets": "bad"}
-        assert _xbrl_float(vals, ["us-gaap:Assets"]) is None
-
-    def test_xbrl_float_returns_value(self) -> None:
-        vals = {"us-gaap:Assets": "500.0"}
-        assert _xbrl_float(vals, ["us-gaap:Assets"]) == 500.0
+@pytest.mark.parametrize(
+    ("first", "second", "expected", "selected"),
+    [
+        ("100.5", "200", 100.5, "us-gaap:Revenues"),
+        ("bad", "200", 200, "us-gaap_RevenueFromContractWithCustomerExcludingAssessedTax"),
+        ("bad", "bad", None, None),
+        (None, None, None, None),
+        (0, "500", 0, "us-gaap:Revenues"),
+    ],
+)
+def test_xbrl_selection_and_citations(
+    provider: FinnhubProvider, first: Any, second: Any, expected: float | None, selected: str | None
+) -> None:
+    concepts = [
+        {"concept": k, "value": v, "unit": "usd"}
+        for k, v in (
+            ("us-gaap:Revenues", first),
+            ("us-gaap_RevenueFromContractWithCustomerExcludingAssessedTax", second),
+        )
+        if v is not None
+    ]
+    entry = {
+        "endDate": "2026-09-26",
+        "accessNumber": "0000320193-26-000026",
+        "cik": "320193",
+        "form": "10-K",
+        "report": {"ic": concepts},
+    }
+    with patch.object(provider, "_get", return_value={"data": [entry]}):
+        row = provider.get_financials("AAPL", "income", "annual")[0]
+    assert isinstance(row, IncomeStatement)
+    assert row.revenue == expected
+    if selected is None:
+        assert "revenue" not in row.citations
+    else:
+        ref = row.citations["revenue"]
+        assert ref.source_field == selected and ref.raw_value == expected
+        assert ref.unit == "usd" and ref.tag == selected.replace("_", ":")
+        assert ref.form == "10-K" and ref.accession == entry["accessNumber"]
+        assert (
+            ref.url
+            == "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html"
+        )
 
 
 # -----------------------------------------------------------------------

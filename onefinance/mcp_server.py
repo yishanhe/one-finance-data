@@ -212,7 +212,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
-        Set citations=true for per-field EDGAR sources and derived formulas.
+        Set citations=true for per-field provider sources, raw values and derived formulas.
         Check period_basis for issuer vs calendar labels and period_kind before
         summing flows. Quarterly requests can include cumulative ytd amounts.
         Filing and acceptance times can differ by field in comparative rows.

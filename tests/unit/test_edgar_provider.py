@@ -504,6 +504,8 @@ def test_statement_citations_survive_cache(tmp_path: Path) -> None:
         refs = response["data"][0]["citations"]
         assert refs["revenue"]["tag"] == "us-gaap:Revenues"
         assert refs["revenue"]["unit"] == "USD"
+        assert refs["revenue"]["source_field"] == "Revenues"
+        assert refs["revenue"]["raw_value"] == 391e9
         assert refs["revenue"]["start"] == "2023-10-01"
         assert refs["revenue"]["filed"] == "2024-11-01"
         assert refs["revenue"]["url"] == (

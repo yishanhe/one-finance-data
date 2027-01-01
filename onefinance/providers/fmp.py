@@ -51,6 +51,7 @@ from onefinance.core.models import (
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._fiscal import optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
@@ -66,6 +67,61 @@ from onefinance.providers._utils import (
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
+
+_INCOME_FIELDS: FieldMap = {
+    "revenue": "revenue",
+    "cost_of_revenue": "costOfRevenue",
+    "gross_profit": "grossProfit",
+    "operating_income": "operatingIncome",
+    "net_income": "netIncome",
+    "eps_basic": "eps",
+    "eps_diluted": "epsDiluted",
+    "ebitda": "ebitda",
+    "research_and_development": "researchAndDevelopmentExpenses",
+    "sga_expenses": "sellingGeneralAndAdministrativeExpenses",
+    "net_income_attributable": "netIncome",
+    "net_income_common": "bottomLineNetIncome",
+    "weighted_avg_shares_basic": "weightedAverageShsOut",
+    "weighted_avg_shares_diluted": "weightedAverageShsOutDil",
+}
+
+_BALANCE_FIELDS: FieldMap = {
+    "total_assets": "totalAssets",
+    "total_liabilities": "totalLiabilities",
+    "total_equity": "totalStockholdersEquity",
+    "consolidated_equity": "totalEquity",
+    "cash_and_equivalents": "cashAndCashEquivalents",
+    "total_debt": "totalDebt",
+    "short_term_investments": "shortTermInvestments",
+    "total_current_assets": "totalCurrentAssets",
+    "total_current_liabilities": "totalCurrentLiabilities",
+    "net_debt": "netDebt",
+    "goodwill": "goodwill",
+    "inventory": "inventory",
+}
+
+_CASHFLOW_FIELDS: FieldMap = {
+    "operating_cash_flow": "operatingCashFlow",
+    "capital_expenditure": "capitalExpenditure",
+    "free_cash_flow": "freeCashFlow",
+    "cash_beginning": "cashAtBeginningOfPeriod",
+    "cash_ending": "cashAtEndOfPeriod",
+    "investing_cash_flow": "netCashProvidedByInvestingActivities",
+    "financing_cash_flow": "netCashProvidedByFinancingActivities",
+    "fx_effect_on_cash": "effectOfForexChangesOnCash",
+    "acquisitions_net": "acquisitionsNet",
+    "investment_purchases": "purchasesOfInvestments",
+    "investment_sales_and_maturities": "salesMaturitiesOfInvestments",
+    "net_short_term_debt_issuance": "shortTermNetDebtIssuance",
+    "net_long_term_debt_issuance": "longTermNetDebtIssuance",
+    "net_debt_issuance": "netDebtIssuance",
+    "common_stock_issued": "commonStockIssuance",
+    "dividends_paid": ("netDividendsPaid", "dividendsPaid"),
+    "depreciation_and_amortization": "depreciationAndAmortization",
+    "change_in_working_capital": "changeInWorkingCapital",
+    "stock_based_compensation": "stockBasedCompensation",
+    "common_stock_repurchased": "commonStockRepurchased",
+}
 
 _SOURCE = "fmp"
 _BASE_URL = "https://financialmodelingprep.com/stable"
@@ -410,76 +466,63 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
     def _normalise_income(
         self, item: dict[str, Any], symbol: str, now: datetime
     ) -> IncomeStatement:
+        calendar = _statement_period(item)
+        currency = item.get("reportedCurrency", "USD")[:3].upper()
         return IncomeStatement(
             symbol=symbol,
-            **_statement_period(item),
-            revenue=_safe_float(item.get("revenue")),
-            cost_of_revenue=_safe_float(item.get("costOfRevenue")),
-            gross_profit=_safe_float(item.get("grossProfit")),
-            operating_income=_safe_float(item.get("operatingIncome")),
-            net_income=_safe_float(item.get("netIncome")),
-            eps_basic=_safe_float(item.get("eps")),
-            eps_diluted=_safe_float(item.get("epsDiluted")),
-            currency=item.get("reportedCurrency", "USD")[:3].upper(),
+            **calendar,
+            currency=currency,
             source=_SOURCE,
             fetched_at=now,
-            ebitda=_safe_float(item.get("ebitda")),
-            research_and_development=_safe_float(item.get("researchAndDevelopmentExpenses")),
-            sga_expenses=_safe_float(item.get("sellingGeneralAndAdministrativeExpenses")),
-            net_income_attributable=_safe_float(item.get("netIncome")),
-            net_income_common=_safe_float(item.get("bottomLineNetIncome")),
-            weighted_avg_shares_basic=_safe_float(item.get("weightedAverageShsOut")),
-            weighted_avg_shares_diluted=_safe_float(item.get("weightedAverageShsOutDil")),
+            **statement_fields(
+                _INCOME_FIELDS,
+                lambda key: _safe_float(item.get(key)),
+                currency=currency,
+                end=calendar["fiscal_date"],
+                start=calendar["fiscal_start"],
+                filed=calendar["filing_date"],
+                accepted_at=calendar["accepted_at"],
+            ),
         )
 
     def _normalise_balance(self, item: dict[str, Any], symbol: str, now: datetime) -> BalanceSheet:
+        calendar = _statement_period(item, instant=True)
+        currency = item.get("reportedCurrency", "USD")[:3].upper()
         return BalanceSheet(
             symbol=symbol,
-            **_statement_period(item, instant=True),
-            total_assets=_safe_float(item.get("totalAssets")),
-            total_liabilities=_safe_float(item.get("totalLiabilities")),
-            total_equity=_safe_float(item.get("totalStockholdersEquity")),
-            consolidated_equity=_safe_float(item.get("totalEquity")),
-            cash_and_equivalents=_safe_float(item.get("cashAndCashEquivalents")),
-            total_debt=_safe_float(item.get("totalDebt")),
-            currency=item.get("reportedCurrency", "USD")[:3].upper(),
+            **calendar,
+            currency=currency,
             source=_SOURCE,
             fetched_at=now,
-            short_term_investments=_safe_float(item.get("shortTermInvestments")),
-            total_current_assets=_safe_float(item.get("totalCurrentAssets")),
-            total_current_liabilities=_safe_float(item.get("totalCurrentLiabilities")),
-            net_debt=_safe_float(item.get("netDebt")),
-            goodwill=_safe_float(item.get("goodwill")),
-            inventory=_safe_float(item.get("inventory")),
+            **statement_fields(
+                _BALANCE_FIELDS,
+                lambda key: _safe_float(item.get(key)),
+                currency=currency,
+                end=calendar["fiscal_date"],
+                start=calendar["fiscal_start"],
+                filed=calendar["filing_date"],
+                accepted_at=calendar["accepted_at"],
+            ),
         )
 
     def _normalise_cashflow(self, item: dict[str, Any], symbol: str, now: datetime) -> CashFlow:
+        calendar = _statement_period(item)
+        currency = item.get("reportedCurrency", "USD")[:3].upper()
         return CashFlow(
             symbol=symbol,
-            **_statement_period(item),
-            operating_cash_flow=_safe_float(item.get("operatingCashFlow")),
-            capital_expenditure=_safe_float(item.get("capitalExpenditure")),
-            free_cash_flow=_safe_float(item.get("freeCashFlow")),
-            cash_beginning=_safe_float(item.get("cashAtBeginningOfPeriod")),
-            cash_ending=_safe_float(item.get("cashAtEndOfPeriod")),
-            investing_cash_flow=_safe_float(item.get("netCashProvidedByInvestingActivities")),
-            financing_cash_flow=_safe_float(item.get("netCashProvidedByFinancingActivities")),
-            fx_effect_on_cash=_safe_float(item.get("effectOfForexChangesOnCash")),
-            acquisitions_net=_safe_float(item.get("acquisitionsNet")),
-            investment_purchases=_safe_float(item.get("purchasesOfInvestments")),
-            investment_sales_and_maturities=_safe_float(item.get("salesMaturitiesOfInvestments")),
-            net_short_term_debt_issuance=_safe_float(item.get("shortTermNetDebtIssuance")),
-            net_long_term_debt_issuance=_safe_float(item.get("longTermNetDebtIssuance")),
-            net_debt_issuance=_safe_float(item.get("netDebtIssuance")),
-            common_stock_issued=_safe_float(item.get("commonStockIssuance")),
-            dividends_paid=_first_float(item, "netDividendsPaid", "dividendsPaid"),
-            currency=item.get("reportedCurrency", "USD")[:3].upper(),
+            **calendar,
+            currency=currency,
             source=_SOURCE,
             fetched_at=now,
-            depreciation_and_amortization=_safe_float(item.get("depreciationAndAmortization")),
-            change_in_working_capital=_safe_float(item.get("changeInWorkingCapital")),
-            stock_based_compensation=_safe_float(item.get("stockBasedCompensation")),
-            common_stock_repurchased=_safe_float(item.get("commonStockRepurchased")),
+            **statement_fields(
+                _CASHFLOW_FIELDS,
+                lambda key: _safe_float(item.get(key)),
+                currency=currency,
+                end=calendar["fiscal_date"],
+                start=calendar["fiscal_start"],
+                filed=calendar["filing_date"],
+                accepted_at=calendar["accepted_at"],
+            ),
         )
 
     # -------------------------------------------------------------------

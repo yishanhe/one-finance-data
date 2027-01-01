@@ -320,6 +320,7 @@ ofclient quotes AAPL MSFT --enrich          # fill missing fields via single-quo
 ofclient financials AAPL --statement income --period annual
 ofclient financials AAPL --statement balance --limit 1
 ofclient financials AAPL --provider edgar --citations --limit 1
+ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
 ofclient financials AAPL --provider edgar --period quarterly --limit 4
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
@@ -1345,10 +1346,19 @@ command also exposes `accession`, `period_end` and `accepted_at` when available.
 
 **Statement citations.** Use `financials --citations` or MCP
 `get_financials(citations=True)`. In Python and Async, inspect
-`row.citations` directly. Each EDGAR entry is keyed by the normalized field
-name. It identifies the selected XBRL tag, unit, period, form, filing date,
-accession and SEC filing index URL when available. Follow `inputs` on the same
-row for derived free cash flow. Other providers currently return an empty map.
+`row.citations` directly. All five providers key citations by the normalized field
+name. For a reported value, `source_field` is the selected provider field,
+including fallbacks, and `raw_value` retains the original numeric sign.
+Check `unit`, `start` and `end` before comparing values. For a computed
+value, follow `formula` and `inputs` on the same row. For example, Yahoo and
+FMP report free cash flow directly, while EDGAR, Finnhub and Alpha Vantage
+derive it from operating cash flow and capital expenditure.
+
+EDGAR and Finnhub include XBRL tags, form, accession and the SEC filing
+index URL when available. FMP includes filing dates when published. Missing
+identifiers and time zones stay unknown. Only offset-aware timestamps can
+populate `accepted_at`.
+
 Comparative figures on one row can come from different filings. Row-level
 filing times follow the selected revenue, total assets or operating cash flow
 fact. Check each citation's `filed` and `accepted_at` for other fields.

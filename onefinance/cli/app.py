@@ -721,7 +721,7 @@ def financials(
         None, "--limit", "-n", help="Max number of periods to return (most recent first)"
     ),
     citations: bool = typer.Option(
-        False, "--citations", help="Include per-field EDGAR sources and formulas."
+        False, "--citations", help="Include per-field provider sources, raw values and formulas."
     ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
@@ -747,6 +747,7 @@ def financials(
     EXAMPLES
       ofclient financials AAPL --statement income --period annual
       ofclient financials AAPL --citations --limit 1
+      ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1
       ofclient financials AAPL --provider edgar --period quarterly --limit 4
       ofclient financials MSFT --statement balance --period quarterly
     """

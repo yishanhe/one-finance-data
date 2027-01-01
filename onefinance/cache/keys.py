@@ -45,7 +45,10 @@ def make_key(data_type: str, **params: Any) -> str:
         normalised["cache_version"] = 3
     elif data_type == "ratios":
         normalised["cache_version"] = 3
-    elif data_type in {"financials", "earnings", "sec_filings"}:
+    elif data_type == "financials":
+        # Preserve metric citations across all statement providers.
+        normalised["cache_version"] = 8
+    elif data_type in {"earnings", "sec_filings"}:
         # Fiscal labels, period spans and SEC acceptance timestamps.
         normalised["cache_version"] = 7
     elif data_type == "estimates":

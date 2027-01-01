@@ -109,6 +109,8 @@ class StatementCitation(FinanceModel):
     """One reported fact or a formula referencing fields on this statement row."""
 
     unit: str
+    source_field: str | None = None
+    raw_value: float | None = None
     start: date | None = None
     end: date
     tag: str | None = None

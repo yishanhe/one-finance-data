@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from datetime import date, timedelta
 from itertools import pairwise
 from typing import Any
@@ -51,6 +50,7 @@ from onefinance.core.models import (
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._fiscal import acceptance, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._statements import sec_reference
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
@@ -162,26 +162,21 @@ def _period_contexts(
 def _citation(
     cik: int, fact: dict[str, Any], end: date, accepted: dict[str, str]
 ) -> StatementCitation:
-    accession = str(fact.get("accn") or "")
-    if not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", accession):
-        accession = ""
-    url = None
-    if accession:
-        url = _ARCHIVE_URL.format(
-            cik=cik, accession=accession.replace("-", ""), document=f"{accession}-index.html"
-        )
+    accession, url = sec_reference(cik, fact.get("accn"))
     try:
         filed = parse_iso_date(fact["filed"])
     except (KeyError, TypeError, ValueError):
         filed = None
     return StatementCitation(
+        source_field=fact["tag"],
+        raw_value=_safe_float(fact["val"]),
         tag="us-gaap:" + fact["tag"],
         unit=fact["unit"],
         form=fact["form"],
-        accession=accession or None,
+        accession=accession,
         url=url,
         filed=filed,
-        accepted_at=acceptance(accepted.get(accession)),
+        accepted_at=acceptance(accepted.get(accession or "")),
         start=fact.get("start"),
         end=end,
     )

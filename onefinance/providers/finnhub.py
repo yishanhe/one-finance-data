@@ -45,6 +45,7 @@ from onefinance.core.models import (
 from onefinance.core.quality import normalize_ratios
 from onefinance.providers._fiscal import issuer_period, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._statements import FieldMap, sec_reference, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
@@ -59,21 +60,72 @@ from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
 
+_INCOME_FIELDS: FieldMap = {
+    "revenue": ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
+    "gross_profit": "GrossProfit",
+    "operating_income": "OperatingIncomeLoss",
+    "net_income": "NetIncomeLoss",
+    "eps_basic": "EarningsPerShareBasic",
+    "eps_diluted": "EarningsPerShareDiluted",
+    "research_and_development": "ResearchAndDevelopmentExpense",
+    "sga_expenses": "SellingGeneralAndAdministrativeExpense",
+    "net_income_attributable": "NetIncomeLoss",
+    "net_income_common": (
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        "NetIncomeLossAvailableToCommonStockholdersDiluted",
+        "NetIncomeLoss",
+    ),
+    "weighted_avg_shares_basic": "WeightedAverageNumberOfSharesOutstandingBasic",
+    "weighted_avg_shares_diluted": "WeightedAverageNumberOfDilutedSharesOutstanding",
+}
+
+_BALANCE_FIELDS: FieldMap = {
+    "total_assets": "Assets",
+    "total_liabilities": "Liabilities",
+    "total_equity": (
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ),
+    "total_current_assets": "AssetsCurrent",
+    "total_current_liabilities": "LiabilitiesCurrent",
+    "inventory": "InventoryNet",
+    "goodwill": "Goodwill",
+    **{field: tuple(tags) for field, tags in CAPITAL_TAGS.items()},
+}
+
+_CASHFLOW_FIELDS: FieldMap = {
+    "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
+    "capital_expenditure": "PaymentsToAcquirePropertyPlantAndEquipment",
+    "dividends_paid": "PaymentsOfDividends",
+    "depreciation_and_amortization": (
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortization",
+    ),
+    "stock_based_compensation": "ShareBasedCompensation",
+}
+
+_STATEMENTS = {
+    "income": (IncomeStatement, _INCOME_FIELDS),
+    "balance": (BalanceSheet, _BALANCE_FIELDS),
+    "cashflow": (CashFlow, _CASHFLOW_FIELDS),
+}
+
 _SOURCE = "finnhub"
 _BASE_URL = "https://finnhub.io/api/v1"
 _NEXT_EARNINGS_WINDOW_DAYS = 180  # two quarters: past any late or delayed report
 
 
-def _xbrl_float(vals: dict[str, Any], concepts: list[str]) -> float | None:
-    """Return the first finite fact, preserving explicit zeros.
-
-    Finnhub reports concepts as ``us-gaap:Tag`` or ``us-gaap_Tag``.
-    """
-    for concept in concepts:
-        for key in (concept, concept.replace(":", "_", 1)):
-            if (value := _safe_float(vals.get(key))) is not None:
-                return value
-    return None
+def _concepts(fields: FieldMap) -> FieldMap:
+    """Expand both Finnhub concept spellings in priority order."""
+    return {
+        name: tuple(
+            f"us-gaap{separator}{tag}"
+            for tag in ((tags,) if isinstance(tags, str) else tags)
+            for separator in (":", "_")
+        )
+        for name, tags in fields.items()
+    }
 
 
 class FinnhubProvider(HttpProviderMixin, BaseProvider):
@@ -351,6 +403,8 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             return []
 
         results: list[IncomeStatement | BalanceSheet | CashFlow] = []
+        model, fields = _STATEMENTS[statement]
+        candidates = _concepts(fields)
         for entry in entries[:5]:
             report = entry.get("report", {})
             concepts = report.get(stmt_code, [])
@@ -371,150 +425,34 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
             )
 
             try:
-                if statement == "income":
-                    results.append(
-                        IncomeStatement(
-                            symbol=sym,
-                            **calendar,
-                            revenue=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:Revenues",
-                                    "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
-                                ],
-                            ),
-                            cost_of_revenue=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:CostOfRevenue",
-                                    "us-gaap:CostOfGoodsAndServicesSold",
-                                ],
-                            ),
-                            gross_profit=_xbrl_float(vals, ["us-gaap:GrossProfit"]),
-                            operating_income=_xbrl_float(vals, ["us-gaap:OperatingIncomeLoss"]),
-                            net_income=_xbrl_float(vals, ["us-gaap:NetIncomeLoss"]),
-                            eps_basic=_xbrl_float(vals, ["us-gaap:EarningsPerShareBasic"]),
-                            eps_diluted=_xbrl_float(vals, ["us-gaap:EarningsPerShareDiluted"]),
+
+                def lookup(key: str, facts: dict[str, Any] = vals) -> float | None:
+                    return _safe_float(facts.get(key))
+
+                accession, url = sec_reference(entry.get("cik"), entry.get("accessNumber"))
+                results.append(
+                    model(
+                        symbol=sym,
+                        **calendar,
+                        currency="USD",
+                        source=_SOURCE,
+                        fetched_at=now,
+                        **statement_fields(
+                            candidates,
+                            lookup,
                             currency="USD",
-                            source=_SOURCE,
-                            fetched_at=now,
-                            research_and_development=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:ResearchAndDevelopmentExpense",
-                                ],
-                            ),
-                            sga_expenses=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:SellingGeneralAndAdministrativeExpense",
-                                ],
-                            ),
-                            net_income_attributable=_xbrl_float(vals, ["us-gaap:NetIncomeLoss"]),
-                            net_income_common=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic",
-                                    "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted",
-                                    "us-gaap:NetIncomeLoss",
-                                ],
-                            ),
-                            weighted_avg_shares_basic=_xbrl_float(
-                                vals, ["us-gaap:WeightedAverageNumberOfSharesOutstandingBasic"]
-                            ),
-                            weighted_avg_shares_diluted=_xbrl_float(
-                                vals, ["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding"]
-                            ),
-                        )
+                            end=fiscal_date,
+                            start=calendar["fiscal_start"],
+                            filed=calendar["filing_date"],
+                            accepted_at=calendar["accepted_at"],
+                            xbrl_units={c.get("concept", ""): c.get("unit") for c in concepts},
+                            form=entry.get("form"),
+                            accession=accession,
+                            url=url,
+                            derive_fcf=statement == "cashflow",
+                        ),
                     )
-                elif statement == "balance":
-                    results.append(
-                        BalanceSheet(
-                            symbol=sym,
-                            **calendar,
-                            total_assets=_xbrl_float(vals, ["us-gaap:Assets"]),
-                            total_liabilities=_xbrl_float(vals, ["us-gaap:Liabilities"]),
-                            total_equity=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:StockholdersEquity",
-                                    "us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-                                ],
-                            ),
-                            **{
-                                field: _xbrl_float(vals, [f"us-gaap:{tag}" for tag in tags])
-                                for field, tags in CAPITAL_TAGS.items()
-                            },
-                            currency="USD",
-                            source=_SOURCE,
-                            fetched_at=now,
-                            total_current_assets=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:AssetsCurrent",
-                                ],
-                            ),
-                            total_current_liabilities=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:LiabilitiesCurrent",
-                                ],
-                            ),
-                            inventory=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:InventoryNet",
-                                ],
-                            ),
-                            goodwill=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:Goodwill",
-                                ],
-                            ),
-                        )
-                    )
-                else:  # cashflow
-                    op_cf = _xbrl_float(
-                        vals,
-                        [
-                            "us-gaap:NetCashProvidedByUsedInOperatingActivities",
-                        ],
-                    )
-                    capex = _xbrl_float(
-                        vals,
-                        [
-                            "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
-                        ],
-                    )
-                    results.append(
-                        CashFlow(
-                            symbol=sym,
-                            **calendar,
-                            operating_cash_flow=op_cf,
-                            capital_expenditure=capex,
-                            free_cash_flow=op_cf - capex
-                            if op_cf is not None and capex is not None
-                            else None,
-                            dividends_paid=_xbrl_float(vals, ["us-gaap:PaymentsOfDividends"]),
-                            currency="USD",
-                            source=_SOURCE,
-                            fetched_at=now,
-                            depreciation_and_amortization=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:DepreciationDepletionAndAmortization",
-                                    "us-gaap:DepreciationAndAmortization",
-                                ],
-                            ),
-                            stock_based_compensation=_xbrl_float(
-                                vals,
-                                [
-                                    "us-gaap:ShareBasedCompensation",
-                                ],
-                            ),
-                        )
-                    )
+                )
             except Exception as exc:
                 logger.warning("Skipping Finnhub financial entry for %s: %s", sym, exc)
                 continue

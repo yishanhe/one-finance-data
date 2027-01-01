@@ -254,6 +254,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_sector_comparison",
         "replay_comps",
         "get_research",
+        "get_risk_scenarios",
         "get_statement_check",
         "get_financials",
         "get_ratios",
@@ -514,6 +515,18 @@ def build_server(
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_risk_scenarios(inputs: dict[str, Any]) -> dict[str, Any]:
+        """Compute read-only linear portfolio stress from caller inputs.
+
+        Supply currency, positions [{id, sensitivities}] and shocks [{name, changes}].
+        Keys are equity_pct, rates_bp, fx_pct and volatility_pp. Sensitivities
+        are signed P&L per +1 unit. Use explicit zero for no exposure.
+        Missing exposure to a nonzero shock makes total pnl null."""
+        return _call(
+            "risk", lambda: c().get_risk_scenarios(inputs=inputs), quality=lambda r: r.metadata()
         )
 
     @tool

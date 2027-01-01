@@ -2795,6 +2795,39 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
 
+## Portfolio stress
+
+Run `ofclient risk --input risk.json` or pass the same object to
+`get_risk_scenarios(inputs=...)` in Python, async or MCP. This read-only
+calculation uses supplied position sensitivities in a single currency.
+
+```json
+{
+  "currency": "USD",
+  "positions": [
+    {"id": "stock", "sensitivities": {"equity_pct": 100, "rates_bp": 0, "volatility_pp": 0}},
+    {"id": "hedge", "sensitivities": {"equity_pct": -20, "rates_bp": -4, "volatility_pp": 30}}
+  ],
+  "shocks": [
+    {"name": "selloff", "changes": {"equity_pct": -10, "rates_bp": 25, "volatility_pp": 5}},
+    {"name": "currency", "changes": {"fx_pct": 2}}
+  ]
+}
+```
+
+Each sensitivity is the signed change in the whole position's value for
+a +1 unit factor move. Enter equity and FX returns in percent, rate
+changes in basis points and absolute volatility changes in percentage
+points. Choose a consistent FX quote direction across positions.
+The example selloff contributes −1,000 and +250 USD, for a total of −750.
+There is no FX estimate. Set an exposure to zero only when it is known
+to be zero. For a nonzero shock, missing or null sensitivities leave
+`pnl` null. Inspect `known_pnl`, `contributions[].missing` and `by_factor`.
+
+Supply up to 500 unique positions and 50 named shocks. Each scenario is
+independent. The linear model excludes convexity, interactions and
+execution costs. It does not estimate sensitivities from holdings.
+
 ## Morning brief
 
 ```bash

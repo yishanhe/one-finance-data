@@ -172,6 +172,7 @@ app = typer.Typer(
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
+      Use risk --input risk.json to stress positions with supplied sensitivities.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
@@ -1002,6 +1003,34 @@ def dcf_model(
         )
     except FinanceError as exc:
         _error_exit("dcf-model", exc)
+
+
+@app.command()
+def risk(
+    path: str = typer.Option(..., "--input", help="JSON with currency, positions and shocks."),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Apply supplied shocks to signed position P&L per +1 factor unit.
+
+    Use equity_pct, rates_bp, fx_pct and volatility_pp for sensitivities
+    and changes. A missing exposure under stress leaves total pnl null.
+
+    EXAMPLES
+      ofclient risk --input risk.json
+      ofclient risk --input risk.json --fields scenarios.0.contributions
+    """
+    from pathlib import Path
+
+    try:
+        inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read risk JSON.") from exc
+    result = _make_client(config).get_risk_scenarios(inputs=inputs)
+    _emit(
+        make_envelope("risk", result.model_dump(mode="json"), result.metadata()), fmt, fields=fields
+    )
 
 
 @app.command()

@@ -615,7 +615,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [ ] R083 **Fund look-through** (Reuse)
   Use dated fund constituents for overlap, issuer and sector concentration.
   Report residual and unobserved weights when holdings are partial.
-- [ ] R084 **Stress tests** (Reuse)
+- [x] R084 **Stress tests** (Reuse)
   Apply supplied equity, rates, FX and volatility shocks. Return position-level
   contributions, sensitivities, missing risk factors and model assumptions.
 - [ ] R087 **Macro time series** (Source)

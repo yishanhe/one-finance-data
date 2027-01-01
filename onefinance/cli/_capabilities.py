@@ -69,6 +69,7 @@ _FRESHNESS: dict[str, str] = {
     "trends": "A",
     "wacc": "A",
     "dcf-model": "A",
+    "risk": "A",
     "scenarios": "A",
     "bands": "A",
     "ntm": "A",
@@ -278,6 +279,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "dcf-model": [
         "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
         "--wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120"
+    ],
+    "risk": [
+        "ofclient risk --input risk.json",
+        "ofclient risk --input risk.json --fields scenarios.0.contributions",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": ["ofclient bands MSFT --months 12"],
@@ -1067,6 +1072,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.review import EarningsReview, Reading, Variance
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
+    from onefinance.core.risk import Contribution, Position, RiskInput, RiskReport, Shock, Stress
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
@@ -1123,6 +1129,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "trends": TrendHistory,
         "wacc": CostOfCapital,
         "dcf-model": DiscountedCashFlow,
+        "risk": RiskReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
@@ -1200,6 +1207,17 @@ def _output_contract(name: str) -> dict[str, Any]:
             }
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
+        if name == "risk":
+            base.update(
+                python_method="get_risk_scenarios",
+                mcp_tool="get_risk_scenarios",
+                input_fields=describe(RiskInput)["fields"],
+                position_fields=describe(Position)["fields"],
+                shock_fields=describe(Shock)["fields"],
+                scenario_fields=describe(Stress)["fields"],
+                contribution_fields=describe(Contribution)["fields"],
+                factors=["equity_pct", "rates_bp", "fx_pct", "volatility_pp"],
+            )
         if name == "snapshot":
             from onefinance.core.snapshot_research import SECTIONS
             from onefinance.core.thesis import Assessment, Expectation, Plan

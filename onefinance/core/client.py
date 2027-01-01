@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from onefinance.core.research import ResearchBatch
     from onefinance.core.review import EarningsReview
     from onefinance.core.revisions import Revisions
+    from onefinance.core.risk import RiskReport
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
@@ -918,6 +919,17 @@ class OneFinanceClient:
             compare=compare,
             no_cache=no_cache,
         )
+
+    def get_risk_scenarios(self, *, inputs: dict[str, Any]) -> RiskReport:
+        """Compute read-only linear portfolio stress from caller inputs.
+
+        Supply currency, positions [{id, sensitivities}] and shocks [{name, changes}].
+        Keys are equity_pct, rates_bp, fx_pct and volatility_pp. Sensitivities
+        are signed P&L per +1 unit. Use explicit zero for no exposure.
+        Missing exposure to a nonzero shock makes total pnl null."""
+        from onefinance.core.risk import build_risk
+
+        return build_risk(inputs)
 
     def get_scenarios(
         self,

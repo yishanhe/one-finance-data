@@ -713,6 +713,42 @@ _VALID_PERIODS = {"annual", "quarterly", "ytd", "discrete", "ltm"}
 
 
 @app.command()
+def identity(
+    symbols: list[str] = typer.Argument(..., help="Space- or comma-separated tickers."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Check issuer and listing identity before batching research or comparisons.
+    Inspect shared CIKs, listing aliases, share classes, ADR ratios and warnings.
+
+    EXAMPLES
+      ofclient identity GOOG GOOGL
+      ofclient identity BABA TSM --fields rows.0.ordinary_shares_per_ads
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_identity(
+                [s for arg in symbols for s in arg.split(",")], no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "identity",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("identity", exc)
+
+
+@app.command()
 def statement_check(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     statement: str = typer.Option("income", help="income|balance|cashflow"),
@@ -900,7 +936,7 @@ def info(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Fetch company profile (name, sector, market cap, etc.). Type A endpoint
+    Fetch company profile, including CIK, ISIN and ADR status when available. Type A endpoint
     — cached 30 days.
 
     WHEN TO USE

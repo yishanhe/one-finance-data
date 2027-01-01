@@ -390,8 +390,15 @@ class FMPProvider(HttpProviderMixin, BaseProvider):
         if raw_currency and isinstance(raw_currency, str) and len(raw_currency) == 3:
             currency = raw_currency.upper()
 
+        cik = str(item.get("cik") or "").strip()
         return CompanyInfo(
             symbol=sym,
+            provider_symbol=item.get("symbol") or None,
+            cik=cik.zfill(10)
+            if cik.isascii() and cik.isdigit() and len(cik) <= 10 and int(cik) > 0
+            else None,
+            isin=item.get("isin") or None,
+            is_adr=item.get("isAdr") if isinstance(item.get("isAdr"), bool) else None,
             name=item.get("companyName") or symbol,
             exchange=item.get("exchange"),
             sector=item.get("sector"),

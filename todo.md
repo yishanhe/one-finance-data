@@ -89,7 +89,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R006 **Independent source checks** (Reuse)
   Compare like-for-like statements from two independently fetched sources. Keep
   both values, dates and definitions when they disagree.
-- [ ] R007 **Issuer and security identity** (Adapter)
+- [x] R007 **Issuer and security identity** (Adapter)
   Connect issuer, CIK, listing, currency, share class, ADR ratio and symbol
   aliases. Flag subsidiaries and ambiguous matches before batching.
 - [ ] R008 **Reproducible research runs** (Reuse)

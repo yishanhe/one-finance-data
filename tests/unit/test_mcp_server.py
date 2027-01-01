@@ -559,3 +559,15 @@ async def test_statement_check_cli_and_mcp(tmp_path: Path) -> None:
         assert isinstance(response, CallToolResult) and response.structured_content
         assert response.structured_content["data"] == cli["data"]
         assert response.structured_content["metadata"]["compared"] > 0
+
+
+@pytest.mark.asyncio
+async def test_identity_cli_and_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_identity import identity_client
+
+    with identity_client(tmp_path) as client:
+        cli = invoke(client, ["identity", "ABC"])
+        response = await build_server(client).call_tool("get_identity", {"symbols": ["ABC"]})
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert response.structured_content["data"] == cli["data"]

@@ -50,6 +50,7 @@ from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
@@ -247,6 +248,9 @@ class AsyncOneFinanceClient:
             provider=provider,
             ttl=ttl,
         )
+
+    async def get_identity(self, symbols: list[str], *, no_cache: bool = False) -> IdentityCheck:
+        return await asyncio.to_thread(self._client.get_identity, symbols, no_cache=no_cache)
 
     async def get_statement_check(
         self,

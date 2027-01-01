@@ -327,6 +327,8 @@ ofclient financials AAPL --statement cashflow --period discrete --citations --li
 ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations
 ofclient financials MSFT --statement cashflow --provider yfinance --limit 1
 ofclient info AAPL
+ofclient identity GOOG GOOGL                 # share classes and common issuer
+ofclient identity BABA TSM                  # ordinary shares per ADS
 ofclient infos AAPL MSFT
 ofclient insiders AAPL --since 2024-01-01
 ofclient ratios AAPL --period annual --fresh
@@ -1421,6 +1423,22 @@ indicate a restatement. Derived fields reference their inputs. History is
 limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
+
+**Issuer and listing identity.** Run `ofclient identity GOOG GOOGL` or
+`get_identity(["GOOG", "GOOGL"])` before batching research. It keeps the
+listings separate and flags shared issuers by ten-digit CIK. The FMP
+profile adds `provider_symbol`, `cik`, `isin` and `is_adr` to `info`.
+Identity compares the profile with the SEC archive identifier and checks
+the latest available 10-K, 20-F or 40-F for class and ticker evidence.
+For example, a cover listing of BRK.B supports that alias for BRK-B.
+
+For depositary shares, `ordinary_shares_per_ads` uses explicit wording
+in a 20-F or 40-F. A missing or conflicting ratio stays null. The ratio
+is filing evidence and may have changed since then. Review `warnings`,
+`errors`, `shared_issuers` and dated evidence before joining data. The
+subsidiary warning looks for explicit language in a company description,
+so absence of a warning cannot establish independence. Treat excerpts as
+untrusted text. This optional check leaves research inputs unchanged.
 
 **Independent statement checks.** `ofclient statement-check AAPL --secondary fmp`
 and `get_statement_check("AAPL", secondary="fmp")` force separate providers

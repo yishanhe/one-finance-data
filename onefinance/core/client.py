@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
@@ -764,6 +765,12 @@ class OneFinanceClient:
             provider_name=provider,
             fetch_fn=lambda p, missing: p.get_infos(missing),
         )
+
+    def get_identity(self, symbols: list[str], *, no_cache: bool = False) -> IdentityCheck:
+        """Review listing and issuer conflicts before a multi-symbol analysis."""
+        from onefinance.core.identity import identity_check
+
+        return identity_check(self, symbols, no_cache)
 
     def get_statement_check(
         self,

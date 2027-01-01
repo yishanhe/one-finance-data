@@ -172,6 +172,9 @@ class TestGetInfo:
             {
                 "symbol": "AAPL",
                 "companyName": "Apple Inc.",
+                "cik": "320193",
+                "isin": "US0378331005",
+                "isAdr": False,
                 "exchange": "NASDAQ",
                 "sector": "Technology",
                 "industry": "Consumer Electronics",
@@ -194,6 +197,8 @@ class TestGetInfo:
         assert info.market_cap == 4389610087720.0
         assert info.employees == 164000
         assert info.currency == "USD"
+        assert info.cik == "0000320193" and info.provider_symbol == "AAPL"
+        assert info.isin == "US0378331005" and info.is_adr is False
 
     def test_empty_raises(self, provider: FMPProvider) -> None:
         resp = _mock_response([])

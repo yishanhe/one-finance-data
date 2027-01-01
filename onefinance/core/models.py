@@ -267,6 +267,11 @@ class CashFlow(_FinancialStatement):
 class CompanyInfo(FinanceModel):
     """Static / slow-changing company profile information."""
 
+    provider_symbol: str | None = None
+    cik: str | None = None
+    isin: str | None = None
+    is_adr: bool | None = None
+
     symbol: Symbol
     name: str
     exchange: str | None = None

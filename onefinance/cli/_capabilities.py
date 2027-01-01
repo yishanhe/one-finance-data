@@ -63,6 +63,7 @@ _FRESHNESS: dict[str, str] = {
     "options": "B",
     "options-analytics": "B",
     "gex": "B",
+    "identity": "A",
     "statement-check": "A",
     "comps": "B",
     "research": "B",
@@ -199,6 +200,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "search": ["ofclient search apple"],
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
+    "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
     "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
     "comps": [
         "ofclient comps AAPL --peers MSFT,GOOGL",
@@ -788,6 +790,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
+    from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
@@ -835,6 +838,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "filing-section": m.SecFilingSection,
         "market-status": m.MarketStatus,
         "industry": m.SectorInfo,
+        "identity": IdentityCheck,
         "statement-check": StatementCheck,
         "comps": PeerComparison,
         "research": ResearchBatch,
@@ -863,6 +867,8 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "fields": ["symbol", "status", "data", "error", "metadata"],
                 "item_data_shape": base["data_shape"],
             }
+        if name == "identity":
+            base["row_fields"] = describe(Listing)["fields"]
         if name == "statement-check":
             base["period_fields"] = describe(PeriodCheck)["fields"]
         if name == "comps":

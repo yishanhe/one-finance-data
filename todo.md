@@ -205,6 +205,19 @@ within a priority. Check each item in its implementation commit.
   Retain column periods, units, table titles, footnotes and cell locations from
   filing HTML or inline XBRL. Support text search across a bounded set of
   filings.
+- [ ] R112 **One earnings release per analysis** (Reuse)
+  Let `adjustments` and `guidance` take an 8-K accession or latest release
+  directly. Share the Item 2.02 index and exhibit per request across R106 and
+  R109. Keep extract-only tools, saved inputs, citations and review reasons.
+  Infer period from a saved bridge unless explicitly contradicted. Match
+  disclosed fiscal ends before limiting the display. Test CRM quarterly EPS
+  including the prior-year column outside the default three periods.
+- [ ] R113 **Agent tool selection and reuse** (Reuse)
+  Benchmark a compact opt-in MCP tool set against the full catalog with R011.
+  Update the earnings workflow to start with preview and request cited review
+  inputs only for comparisons. Reuse the research inputs already fetched by
+  comps. Keep raw evidence accessible and existing tool names compatible.
+  Measure schema bytes, calls, duplicate reads and answer correctness.
 - [ ] R050 **Segment and geography series** (Adapter)
   Track sales, profit, mix and growth by disclosed division and geography.
   Preserve recasts and reconcile eliminations to consolidated figures.
@@ -263,7 +276,8 @@ within a priority. Check each item in its implementation commit.
 - [ ] R075 **Earnings implied move** (Reuse)
   Find a liquid same-strike ATM straddle expiring after the reaction session.
   Return midpoint over spot, bid-ask range, quote quality and time to expiry.
-  This includes non-event time.
+  This includes non-event time. Extend R039's existing event-risk calculation
+  and share the quote checks with options analytics.
 - [ ] R076 **Implied versus realized** (Reuse)
   Match ATM IV maturity to a documented historical window. Show spread in
   volatility points, interpolation, sample size and tenor mismatch.

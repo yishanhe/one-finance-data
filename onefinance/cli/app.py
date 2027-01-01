@@ -724,6 +724,7 @@ def identity(
 ) -> None:
     """Check issuer and listing identity before batching research or comparisons.
     Inspect shared CIKs, listing aliases, share classes, ADR ratios and warnings.
+    Before the first annual filing, check the latest 10-Q or 8-K cover.
 
     EXAMPLES
       ofclient identity GOOG GOOGL

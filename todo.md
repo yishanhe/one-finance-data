@@ -101,7 +101,7 @@ existing ofclient commands and sharing inputs across analyses.
   Test a previous close and a swing high both mislabeled as the latest price,
   a quarterly flow compared with a full year and a missing intervening quarter.
   Keep unsupported comparisons unknown while returning verified observations.
-- [ ] R129 **Listing checks before the first annual filing** (Reuse)
+- [x] R129 **Listing checks before the first annual filing** (Reuse)
   When annual evidence is absent, verify the requested ticker against a
   recent SEC filing cover and extract the issuer CIK from the SEC archive
   path. Preserve the form and filing date. Reject unrelated tickers,
@@ -259,8 +259,10 @@ existing ofclient commands and sharing inputs across analyses.
   Extend R117 to S-1, S-1/A and final 424B4 statements before the first
   periodic report. Cite the selected table, column, issuer and filing
   vintage. Separate actual from pro forma amounts and cumulative interim
-  flows from discrete quarters. Only derive Q3 when a comparable first
-  half is available. Avoid duplicates across amendments and later 10-Qs.
+  flows from discrete quarters. Test a quarterly income table alongside
+  nine-month operating cash flow ending on the same date. Prefer explicit
+  quarterly values. Derive Q3 from nine months only with a comparable first
+  half. Avoid duplicates across amendments and later 10-Qs.
 - [ ] R118 **Searchable news feed** (Adapter)
   Extend `news` to market-wide, symbol and keyword searches with inclusive UTC
   windows, durable article IDs, newest-first ordering and filter-bound cursors.
@@ -277,7 +279,9 @@ existing ofclient commands and sharing inputs across analyses.
 - [ ] R053 **Debt schedule** (Adapter)
   Extract contractual maturities, fixed or floating mix, coupon, revolvers,
   covenants and liquidity. Show refinancing dates, coverage and rate-shock
-  exposure.
+  exposure. Separate the carrying value of convertible notes from principal
+  and cash interest. Show the effect of conversion at an IPO separately
+  from the pre-offering balance and subsequent reported debt.
 - [ ] R055 **Insider activity** (Adapter)
   Classify Form 4 open-market trades versus grants, exercises and tax sales.
   Aggregate net dollars, distinct insiders and clusters over selectable windows.
@@ -291,6 +295,8 @@ existing ofclient commands and sharing inputs across analyses.
   and require both cash and debt for net debt. Combine target range, rating
   distribution, estimates, earnings date and last dividend with independent
   errors. Reuse the inputs and definitions in peer comparisons.
+  Compare analyst targets with the dated reference close in the same currency
+  and split basis. Keep comparisons to a moving average separately labeled.
 - [ ] R120 **Historical indicator series and crossings** (Reuse)
   Extend `indicators` with selected dated series, window extrema and crossings
   with explicit warm-up periods and missing-data flags. Preserve snapshot

@@ -1865,6 +1865,11 @@ profile adds `provider_symbol`, `cik`, `isin` and `is_adr` to `info`.
 Identity compares the profile with the SEC archive identifier and checks
 the latest available 10-K, 20-F or 40-F for class and ticker evidence.
 For example, a cover listing of BRK.B supports that alias for BRK-B.
+Before the first annual filing, `identity` can check the latest available
+10-Q or 8-K cover. Inspect `filing_form`, `filing_date`, `filing_url` and
+`ticker_evidence`. The fallback requires an unambiguous common equity row
+with the requested ticker and a recognized exchange. A match identifies
+the filer even when EDGAR financial statements are still unavailable.
 
 For depositary shares, `ordinary_shares_per_ads` uses explicit wording
 in a 20-F or 40-F. A missing or conflicting ratio stays null. The ratio

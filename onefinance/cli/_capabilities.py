@@ -221,7 +221,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "search": ["ofclient search apple"],
     "sector": ["ofclient sector technology"],
     "short-interest": ["ofclient short-interest AAPL"],
-    "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
+    "identity": [
+        "ofclient identity GOOG GOOGL",
+        "ofclient identity BABA TSM",
+        "ofclient identity ANT",
+    ],
     "adjustments": ["ofclient adjustments MSFT --limit 1"],
     "trends": ["ofclient trends MSFT --limit 1"],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],

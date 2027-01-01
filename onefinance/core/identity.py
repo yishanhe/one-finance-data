@@ -31,6 +31,8 @@ class Listing(FinanceModel):
     ordinary_shares_per_ads: float | None
     ratio_evidence: list[str]
     subsidiary_evidence: str | None
+    filing_form: str | None = None
+    ticker_evidence: str | None = None
     filing_url: str | None
     filing_date: date | None
     profile_source: str | None
@@ -118,6 +120,38 @@ def _listing_details(symbol: str, text: str) -> tuple[str | None, str | None, li
     return None, None, aliases
 
 
+def _cover_row(symbol: str, text: str) -> str | None:
+    """Require a single common equity row in a US registration table."""
+    cover = text[:8000]
+    header = re.search(
+        r"Trading\s+Symbols?(?:\(s\))?.{0,140}?exchange.{0,60}?registered", cover, re.I | re.S
+    )
+    if not header:
+        return None
+    table = cover[header.end() : header.end() + 1800].strip()
+    table = re.split(r"\n\s*\n|Indicate by check mark|Item \d+\.", table, maxsplit=1, flags=re.I)[0]
+    tickers = {symbol, symbol.replace("-", "."), symbol.replace(".", "-")}
+    matches = []
+    for row in table.splitlines():
+        securities = list(
+            re.finditer(
+                r"\s([A-Z0-9][A-Z0-9.-]*)\s+(?i:(?:the )?"
+                r"(?:Nasdaq|New York Stock Exchange|NYSE|Cboe))\b",
+                row,
+            )
+        )
+        if len(securities) > 1:
+            return None
+        if not securities:
+            continue
+        ticker = securities[0]
+        if ticker[1] in tickers and re.search(
+            r"\b(?:common|ordinary)\s+(?:stock|shares?)\b", row[: ticker.start()], re.I
+        ):
+            matches.append(row[max(0, ticker.start() - 160) : ticker.end() + 80].strip())
+    return matches[0] if len(matches) == 1 else None
+
+
 def _identify(client: OneFinanceClient, symbol: str, no_cache: bool) -> Listing:
     errors = {}
     warnings = []
@@ -127,12 +161,20 @@ def _identify(client: OneFinanceClient, symbol: str, no_cache: bool) -> Listing:
         errors["profile"] = exc.effective_code
         profile = None
     doc: SecFilingSection | None = None
+    ticker_evidence = None
+    lookup = "annual_filing"
     sec_symbol = re.sub(r"^([A-Z]+)\.([A-Z])$", r"\1-\2", symbol)
     try:
         filings = client.get_sec_filings(sec_symbol, no_cache=no_cache)
         filing = next(
             (f for f in filings if f.form_type in {"10-K", "20-F", "40-F"} and f.url), None
         )
+        if filing is None:
+            lookup = "listing_filing"
+            filing = next(
+                (f for f in filings if f.form_type in {"10-Q", "8-K"} and f.url and f.accession),
+                None,
+            )
         if filing:
             doc = client.get_sec_filing_section(
                 sec_symbol,
@@ -142,10 +184,26 @@ def _identify(client: OneFinanceClient, symbol: str, no_cache: bool) -> Listing:
                 no_cache=no_cache,
                 provider="edgar",
             )
+            if lookup == "listing_filing":
+                if (
+                    doc.source == "edgar"
+                    and doc.url == filing.url
+                    and doc.filing_date == filing.filing_date
+                    and doc.form_type == filing.form_type
+                    and doc.symbol == sec_symbol
+                    and doc.accession
+                    and filing.accession
+                    and doc.accession.replace("-", "") == filing.accession.replace("-", "")
+                    and _CIK.match(doc.url)
+                ):
+                    ticker_evidence = _cover_row(symbol, doc.text)
+                if not ticker_evidence:
+                    warnings.append("unverified_filing_ticker")
+                    doc = None
         else:
             errors["annual_filing"] = "DATA_NOT_FOUND"
     except FinanceError as exc:
-        errors["annual_filing"] = exc.effective_code
+        errors[lookup] = exc.effective_code
     profile_cik = profile.cik if profile else None
     match = _CIK.match(doc.url) if doc else None
     filing_cik = match[1].zfill(10) if match else None
@@ -155,7 +213,11 @@ def _identify(client: OneFinanceClient, symbol: str, no_cache: bool) -> Listing:
     if profile_cik and filing_cik and profile_cik != filing_cik:
         warnings.append("conflicting_cik")
         cik = None
-    share_class, evidence, aliases = _listing_details(symbol, doc.text if doc else "")
+    if "unverified_filing_ticker" in warnings:
+        cik = None
+    share_class, evidence, aliases = _listing_details(
+        symbol, ticker_evidence or (doc.text if doc else "")
+    )
     if (
         sec_symbol != symbol
         and doc
@@ -206,6 +268,8 @@ def _identify(client: OneFinanceClient, symbol: str, no_cache: bool) -> Listing:
         ratio_evidence=quotes,
         subsidiary_evidence=sub[0] if sub else None,
         filing_date=doc.filing_date if doc else None,
+        filing_form=doc.form_type if doc else None,
+        ticker_evidence=ticker_evidence,
         filing_url=doc.url if doc else None,
         profile_source=profile.source if profile else None,
         profile_fetched_at=profile.fetched_at if profile else None,

@@ -1069,6 +1069,15 @@ session cutoff, use an offset such as `--until 2026-12-30T16:00:00-05:00`.
 Only verified publication times qualify. Inspect `feed_rows` and
 `excluded_undated`. An empty page cannot establish a news-free period.
 
+## Checking the issuer
+
+Run `ofclient identity ANT --fields rows.0.cik,rows.0.filing_form,rows.0.ticker_evidence,rows.0.warnings`.
+When no 10-K, 20-F or 40-F document is listed, the newest available
+10-Q or 8-K with an accession can supply the SEC identifier. The cover
+must have a unique matching common equity row in the trading symbol table.
+Look for `unverified_filing_ticker` when that check fails. Current profile
+and filing checks do not establish historical ownership of a ticker.
+
 ## Dated research evidence
 
 Run `ofclient snapshot AAPL --as-of 2026-12-30` to obtain evidence IDs,

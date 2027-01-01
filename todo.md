@@ -129,11 +129,10 @@ within a priority. Check each item in its implementation commit.
 - [x] R021 **Reported and adjusted bridge** (Adapter)
   Store GAAP and adjusted EPS, EBIT and EBITDA separately. Identify exceptional
   items, amortization, SBC and tax impacts with source citations.
-- [ ] R022 **Point-in-time fundamentals** (History)
+- [x] R022 **Point-in-time fundamentals** (History)
   Build ratios from prices and filings available at each cutoff. Include the
   selection in cache keys. Enable historical scan, diff and replay only when
-  inputs qualify. Existing ratio rows lack publication dates for --as-of, --diff
-  and --replay.
+  inputs qualify. Use annual EDGAR facts at the cutoff close.
 - [ ] R027 **Growth and profitability trends** (Reuse)
   Compute YoY and sequential growth, acceleration, CAGR, margin changes in basis
   points, incremental margins, ROIC, ROE and cash conversion with denominator

@@ -82,10 +82,7 @@ def screen(
         "debt_to_equity": max_debt_equity,
     }
     active = {k: v for k, v in limits.items() if v is not None}
-    if active and (as_of is not None or diff is not None or replay is not None):
-        raise InvalidArgumentError(
-            "Current financial ratios cannot be used with --as-of, --diff or --replay."
-        )
+    historical = bool(active) and any(v is not None for v in (as_of, diff, replay))
     if (
         any(not isfinite(v) for v in active.values())
         or (max_pe is not None and max_pe <= 0)
@@ -94,7 +91,7 @@ def screen(
         raise InvalidArgumentError(
             "Use finite thresholds, positive max PE and nonnegative max debt/equity."
         )
-    fundamental_errors = {}
+    fundamental_errors: Row = {}
     unknown: dict[str, list[str]] = {}
     names = read_symbols(symbols, None)
     benchmark = normalize_symbol(benchmark)
@@ -134,6 +131,21 @@ def screen(
     )
     ref = series[benchmark]
     end = ref.end
+    snapshots: dict[str, dict[date, Row]] = {}
+    if historical:
+        from onefinance.indicators.historical import historical_rows
+
+        if diff and len(ref.bars) <= diff:
+            raise InsufficientDataError("Benchmark history shorter than --diff.")
+        if replay and len(ref.bars) < replay:
+            raise InsufficientDataError("Benchmark history shorter than --replay.")
+        lags = [0] + ([diff] if diff else list(range(replay - 1, 0, -step)) if replay else [])
+        dates = [ref.bars[-1 - lag].date for lag in lags]
+        for ticker in names:
+            if ticker in series:
+                snapshots[ticker] = historical_rows(
+                    client, ticker, dates, series[ticker].bars, set(active), no_cache
+                )
     earnings_history: dict[str, list[Any] | FinanceError] = {}
 
     def evaluate(lag: int) -> tuple[dict[str, Row], int]:
@@ -232,28 +244,36 @@ def screen(
                     checks["earnings"] = None
             fundamentals: Row | None = None
             if active:
-                ratios = []
-                try:
-                    ratios = client.get_ratios(
-                        name, period="annual", provider=provider, no_cache=no_cache
-                    )
-                except FinanceError as exc:
-                    fundamental_errors[name] = exc.to_dict()
-                if ratios:
-                    row = max(ratios, key=lambda r: r.fiscal_date or date.min)
-                    fundamentals = dict(
-                        source=row.source,
-                        period=row.period,
-                        fiscal_date=row.fiscal_date,
-                        fetched_at=row.fetched_at.isoformat(),
-                        values={k: getattr(row, k) for k in active},
-                        metadata=ratio_metadata([row]),
-                    )
+                if historical:
+                    fundamentals = snapshots[name][end]
+                    if fundamentals["errors"]:
+                        fundamental_errors.setdefault(name, {})[end.isoformat()] = fundamentals[
+                            "errors"
+                        ]
+                else:
+                    ratios = []
+                    try:
+                        ratios = client.get_ratios(
+                            name, period="annual", provider=provider, no_cache=no_cache
+                        )
+                    except FinanceError as exc:
+                        fundamental_errors[name] = exc.to_dict()
+                    if ratios:
+                        row = max(ratios, key=lambda r: r.fiscal_date or date.min)
+                        fundamentals = dict(
+                            source=row.source,
+                            period=row.period,
+                            fiscal_date=row.fiscal_date,
+                            fetched_at=row.fetched_at.isoformat(),
+                            values={k: getattr(row, k) for k in active},
+                            metadata=ratio_metadata([row]),
+                        )
                 for field, limit in active.items():
                     value = fundamentals["values"][field] if fundamentals else None
                     if value is None:
                         checks[field] = None
-                        unknown.setdefault(name, []).append(field)
+                        if field not in unknown.setdefault(name, []):
+                            unknown[name].append(field)
                     elif field == "pe_ratio":
                         checks[field] = 0 < value <= limit
                     elif field == "debt_to_equity":
@@ -341,6 +361,8 @@ def screen(
                 cost_pct=None,
                 net_return_pct=None,
             )
+            if historical:
+                cohort["fundamentals"] = {k: v["fundamentals"] for k, v in snapshot.items()}
             if lag >= step + 1:
                 entry_bar = ref.bars[-1 - lag + 1]
                 exit_bar = ref.bars[-1 - lag + 1 + step]
@@ -430,6 +452,8 @@ def screen(
             raise InsufficientDataError("Benchmark history shorter than --diff.")
         old, count = evaluate(diff)
         data["diff"] = compare(old, results, names)
+        if historical:
+            data["diff"]["previous_fundamentals"] = {k: v["fundamentals"] for k, v in old.items()}
         data["diff"].update(as_of=ref.bars[-1 - diff].date, sessions=diff, ranked=count)
         if explain_fn is not None:
             for name, change_row in data["diff"]["changed"].items():
@@ -442,6 +466,7 @@ def screen(
             row["explanation"] = explain_fn(row, explain_filters)
     metadata = universe_metadata(names, series, bool(errors or unknown))
     if active:
+        metadata["fundamental_basis"] = "edgar_as_of_fy" if historical else "vendor"
         metadata.update(fundamental_errors=fundamental_errors, unknown_fundamentals=unknown)
     return dict(data=data, metadata=metadata)
 

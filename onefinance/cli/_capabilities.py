@@ -451,10 +451,11 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         ]
     if name == "scan":
         capability["fundamentals"] = dict(
-            live_only=True,
+            live_only=False,
+            historical_basis="annual EDGAR facts public by cutoff close",
             field="results.SYMBOL.fundamentals",
             filters=["--max-pe", "--min-roe-pct", "--min-net-margin-pct", "--max-debt-equity"],
-            metadata=["fundamental_errors", "unknown_fundamentals"],
+            metadata=["fundamental_errors", "unknown_fundamentals", "fundamental_basis"],
         )
     if name in {
         "scan",

@@ -32,6 +32,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Any
@@ -61,6 +64,19 @@ from onefinance.providers.base import BaseProvider
 logger = logging.getLogger(__name__)
 
 _SOURCE = "edgar"
+_DOCUMENTS: ContextVar[dict[str, Any] | None] = ContextVar("edgar_documents", default=None)
+
+
+@contextmanager
+def reuse_statement_documents() -> Iterator[None]:
+    """Reuse the raw filing feed only within one symbol's historical evaluation."""
+    token = _DOCUMENTS.set({})
+    try:
+        yield
+    finally:
+        _DOCUMENTS.reset(token)
+
+
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
@@ -325,8 +341,16 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
     # get_sec_filings
     # -------------------------------------------------------------------
 
+    def _statement_document(self, url: str) -> Any:
+        documents = _DOCUMENTS.get()
+        if documents is None:
+            return self._get_json(url)
+        if url not in documents:
+            documents[url] = self._get_json(url)
+        return documents[url]
+
     def _recent_submissions(self, cik: int) -> dict[str, Any]:
-        data = self._get_json(_SUBMISSIONS_URL.format(cik=cik))
+        data = self._statement_document(_SUBMISSIONS_URL.format(cik=cik))
         filings = data.get("filings") if isinstance(data, dict) else None
         recent = filings.get("recent") if isinstance(filings, dict) else None
         return recent if isinstance(recent, dict) else {}
@@ -438,7 +462,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         sym = normalize_symbol(symbol)
         cik = self._cik_for(sym)
         try:
-            facts = self._get_json(_FACTS_URL.format(cik=cik))
+            facts = self._statement_document(_FACTS_URL.format(cik=cik))
         except ProviderError as exc:
             # No XBRL facts filed for this CIK (e.g. a registered entity that
             # never filed). Structurally unservable → fall through cleanly.

@@ -1161,7 +1161,7 @@ class AsyncOneFinanceClient:
 
         Rank before filtering. Pivot distance is absolute percent. RVOL uses 20 prior sessions.
         Compare with the close 1–252 sessions earlier.
-        Current ratio filters cannot be replayed.
+        Historical ratios use annual EDGAR facts available at each cutoff.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next

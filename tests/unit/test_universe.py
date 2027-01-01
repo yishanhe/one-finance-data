@@ -347,11 +347,9 @@ def test_replay_respects_signal_dates_and_censors_tail() -> None:
 
 
 def test_live_ratio_screen_and_replay_guard() -> None:
-    import pytest
 
     from onefinance.cache.manager import completed_sessions
     from onefinance.core.client import OneFinanceClient
-    from onefinance.core.errors import InvalidArgumentError
     from onefinance.core.models import FinancialRatios
     from onefinance.core.series import daily_window
 
@@ -372,9 +370,13 @@ def test_live_ratio_screen_and_replay_guard() -> None:
         fetched_at=datetime.now(UTC),
     )
     client.get_ratios.return_value = [row]
-    with pytest.raises(InvalidArgumentError):
-        OneFinanceClient.get_scan(client, ["SPY"], max_pe=30, replay=10)
-    client.get_price_series.assert_not_called()
+    client.get_financials.return_value = []
+    client.get_corporate_actions.return_value = []
+    historical = OneFinanceClient.get_scan(client, ["SPY"], max_pe=30, replay=10)
+    client.get_ratios.assert_not_called()
+    assert historical["metadata"]["fundamental_basis"] == "edgar_as_of_fy"
+    assert historical["data"]["results"]["SPY"]["matched"] is None
+    assert all(c["unavailable"] == ["SPY"] for c in historical["data"]["replay"]["cohorts"])
     payload = OneFinanceClient.get_scan(
         client, ["SPY"], max_pe=30, min_net_margin_pct=15, min_roe_pct=5, max_debt_equity=1
     )

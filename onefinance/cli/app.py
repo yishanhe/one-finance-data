@@ -1960,7 +1960,7 @@ def scan(
 
     Rank the entire list before filtering. Combine filters with AND.
     Use patterns for detailed evidence or screen to discover tickers by FMP query.
-    Ratio filters cannot be combined with --as-of, --diff or --replay.
+    Historical ratios use annual EDGAR facts available at each cutoff.
 
     Example: ofclient scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only
     """

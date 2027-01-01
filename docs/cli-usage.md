@@ -765,12 +765,20 @@ ofclient scan AAPL MSFT --stage 2 --min-net-margin-pct 15 --max-debt-equity 2
 ```
 
 Add --max-pe (positive P/E), --max-debt-equity (nonnegative multiple),
---min-roe-pct or --min-net-margin-pct to live scans. Bounds are inclusive.
+--min-roe-pct or --min-net-margin-pct to scans. Bounds are inclusive.
 ROE and margin inputs are percentages, returned ratios are fractions.
-The latest fiscal row from the annual ratios request supplies all checks.
+Live scans use the latest fiscal row from the annual ratios request.
 Some providers return TTM or snapshot fields. Inspect fundamentals for
 period, source, values, units and basis. Missing fields yield null checks
 and are listed in metadata.unknown_fundamentals even with --matched-only.
-Provider failures appear in metadata.fundamental_errors. No historic
-publication timestamps are assumed. --as-of, --diff and --replay reject
-these filters. Python, async and MCP get_scan accept snake_case names.
+Provider failures appear in metadata.fundamental_errors.
+
+`ofclient scan AAPL --as-of 2026-11-05 --diff 5 --min-net-margin-pct 10`
+uses annual USD EDGAR facts public by each 16:00 ET cutoff. Date-only
+filings qualify from the next session. Historical ROE uses average parent
+equity, margin uses parent income and leverage uses ending parent equity.
+For US shares, P/E uses the cutoff close and positive diluted EPS. Yahoo
+actions undo later split adjustments. Missing actions or a split between
+year-end and cutoff leave P/E unknown. Inspect inputs and exclusions in
+`results.SYMBOL.fundamentals`, `diff.previous_fundamentals` and
+`replay.cohorts[].fundamentals`. Python, async and MCP get_scan accept snake_case names.

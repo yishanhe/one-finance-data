@@ -207,3 +207,115 @@ async def test_claims_cli_and_mcp(tmp_path: Path) -> None:
             c.get_snapshot("ABC", claims=claims)
         with pytest.raises(InvalidArgumentError):
             c.get_snapshot("ABC", as_of=DAY, claims=[{"symbol": "ABC"}])
+
+
+@pytest.mark.asyncio
+async def test_prospectus_claims_distinguish_ytd_from_quarter(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from onefinance.mcp_server import build_server
+    from tests.unit.test_exhibits import FILING, HOME, doc
+    from tests.unit.test_prospectus import _HTML
+
+    url = HOME + "offering.htm"
+    filed = date(2024, 10, 22)
+    accepted = datetime(2024, 10, 22, 21, tzinfo=UTC)
+    filing = FILING.model_copy(
+        update={
+            "url": url,
+            "form_type": "424B4",
+            "cik": "0000000123",
+            "filing_date": filed,
+            "accepted_at": accepted,
+        }
+    )
+    html = _HTML.replace(
+        "Six Months Ended June 30, 2024", "Pro Forma Six Months Ended June 30, 2024"
+    )
+    document = doc(url, html, "All amounts reported in U.S. dollars.").model_copy(
+        update={"filing_date": filed, "form_type": "424B4"}
+    )
+    revenue = "ABC.revenue.quarterly.2024-09-30"
+    cash = "ABC.operating_cash_flow.quarterly.2024-09-30"
+    ytd = cash.replace("quarterly", "ytd")
+    claims = [
+        dict(symbol="ABC", evidence_id=k, value=v)
+        for k, v in [
+            (CLOSE, 153.37),
+            (CLOSE, 150.34),
+            (revenue, 21e6),
+            (ytd, 400000),
+            (cash, 400000),
+        ]
+    ]
+    path = tmp_path / "prospectus.json"
+    path.write_text(json.dumps(claims))
+    with (
+        _client(tmp_path) as c,
+        patch(
+            "onefinance.core.evidence.prospectus_document", return_value=(filing, document)
+        ) as source,
+    ):
+        cli = invoke(c, ["snapshot", "ABC", "--as-of", DAY, "--claims", str(path), "--prospectus"])
+        evidence = cli["data"]["evidence"]
+        assert [item["matched"] for item in evidence["checks"]] == [True, False, True, True, None]
+        assert (
+            evidence["checks"][-1]["reason"]
+            == "missing_comparable_first_half:2024-01-01/2024-06-30"
+        )
+        values = {r["evidence_id"]: r for r in evidence["observations"]}
+        assert cash not in values and values[ytd]["period_start"] == "2024-01-01"
+        assert values[revenue]["prospectus_citation"]["cell"]["column"] == 2
+        assert values[revenue]["available_at"] == "2024-10-22T21:00:00Z"
+        assert values[ytd]["prospectus_citation"]["accession"] == filing.accession
+        tool = await build_server(c).call_tool(
+            "get_ticker_snapshot", dict(symbol="ABC", prospectus=True, as_of=DAY, claims=claims)
+        )
+        assert hasattr(tool, "structured_content") and tool.structured_content
+        assert tool.structured_content["data"]["evidence"] == evidence
+
+        source.return_value = (filing, document.model_copy(update={"html": _HTML}))
+        derived = c.get_snapshot("ABC", as_of=DAY, prospectus=True).evidence
+        assert derived
+        q = next(o for o in derived.observations if o.evidence_id == cash)
+        assert q.value == 600000 and q.formula == "current - previous"
+        assert q.prospectus_citation and q.prospectus_citation.components["previous"].cell
+        with pytest.raises(InvalidArgumentError):
+            c.get_snapshot("ABC", prospectus=True)
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"cik": "0000000124"}, "unverified_filing"),
+        ({"accepted_at": None}, "unknown_acceptance"),
+        ({"accepted_at": datetime(2025, 12, 30, 21, 0, 1, tzinfo=UTC)}, "future_input"),
+    ],
+)
+def test_unverified_prospectus_keeps_periodic_evidence(
+    tmp_path: Path, change: dict[str, object], reason: str
+) -> None:
+    from unittest.mock import patch
+
+    from tests.unit.test_exhibits import FILING, HOME, doc
+    from tests.unit.test_prospectus import _HTML
+
+    url = HOME + "offering.htm"
+    info = {
+        "url": url,
+        "cik": "0000000123",
+        "form_type": "424B4",
+        "filing_date": date(2025, 12, 30),
+        "accepted_at": datetime(2025, 12, 30, 21, tzinfo=UTC),
+    }
+    filing = FILING.model_copy(update=info | change)
+    document = doc(url, _HTML, "All amounts reported in USD").model_copy(
+        update={"filing_date": filing.filing_date, "form_type": "424B4"}
+    )
+    with (
+        _client(tmp_path, _flow("2025-07-01", "2025-09-30", 125)) as c,
+        patch("onefinance.core.evidence.prospectus_document", return_value=(filing, document)),
+    ):
+        result = c.get_snapshot("ABC", as_of=DAY, prospectus=True).evidence
+        assert result and f"prospectus:{reason}" in result.issues
+        assert {o.evidence_id for o in result.observations} == {CLOSE, Q3, FY}

@@ -14,7 +14,10 @@ from onefinance.cache.manager import price_bar_is_settled
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.identity import Listing
 from onefinance.core.models import CashFlow, FinanceModel, IncomeStatement, StatementCitation
+from onefinance.core.prospectus import parse_prospectus, prospectus_document
 from onefinance.core.series import daily_window
+from onefinance.core.units import Statement
+from onefinance.providers._quarters import discrete_quarters
 from onefinance.providers.edgar import reuse_statement_documents
 
 if TYPE_CHECKING:
@@ -31,7 +34,7 @@ _FIELDS = {
 class Observation(FinanceModel):
     evidence_id: str
     metric: str
-    basis: Literal["session_close", "quarterly", "annual"]
+    basis: Literal["session_close", "quarterly", "annual", "ytd"]
     effective_date: date
     period_start: date | None = None
     available_at: datetime | None
@@ -41,6 +44,7 @@ class Observation(FinanceModel):
     value: FiniteFloat
     split_adjusted: bool | None = None
     citations: list[str] = []
+    prospectus_citation: StatementCitation | None = None
     formula: str | None = None
     issues: list[str] = []
 
@@ -86,6 +90,59 @@ class SnapshotEvidence(FinanceModel):
         return dict(data_quality="partial" if partial else "complete", sources=self.sources)
 
 
+def _prospectus_flows(
+    client: OneFinanceClient, listing: Listing, cutoff: datetime, no_cache: bool, issues: list[str]
+) -> dict[str, list[Statement]]:
+    """Use one eligible document for both statements, including derived quarters."""
+    if not listing.cik:
+        issues.append("prospectus:unverified_filer")
+        return {}
+    try:
+        filing, doc = prospectus_document(client, listing.symbol, cutoff.date(), no_cache)
+    except FinanceError as exc:
+        issues.append(f"prospectus:{exc.effective_code}")
+        return {}
+    if not filing.accepted_at or not filing.accepted_at.tzinfo:
+        issues.append("prospectus:unknown_acceptance")
+        return {}
+    if filing.accepted_at > cutoff or filing.filing_date > cutoff.date():
+        issues.append("prospectus:future_input")
+        return {}
+    match = _CIK.match(doc.url)
+    if (
+        not match
+        or match[1].zfill(10) != listing.cik
+        or filing.cik != listing.cik
+        or filing.symbol != listing.symbol
+        or filing.source != "edgar"
+        or filing.form_type not in {"S-1", "S-1/A", "424B4"}
+        or doc.symbol != listing.symbol
+        or doc.source != "edgar"
+        or doc.url != filing.url
+        or doc.form_type != filing.form_type
+        or doc.filing_date != filing.filing_date
+        or not filing.accession
+        or doc.url.split("/")[-2] != filing.accession.replace("-", "")
+    ):
+        issues.append("prospectus:unverified_filing")
+        return {}
+    flows = {}
+    for statement in _FIELDS:
+        try:
+            rows = parse_prospectus(filing, doc, statement, cutoff.date())
+        except FinanceError as exc:
+            issues.append(f"prospectus.{statement}:{exc.effective_code}")
+            continue
+        annual = [r for r in rows if r.period_kind == "annual"]
+        ytd = [r for r in rows if r.period_kind == "ytd"]
+        quarterly = [r for r in rows if r.period_kind == "quarterly"]
+        cumulative = ytd + [r for r in quarterly if r.fiscal_quarter == 1]
+        flows[statement] = (
+            annual + ytd + discrete_quarters(quarterly, cumulative, annual, vintages=False)
+        )
+    return flows
+
+
 def _fiscal_observation(
     row: IncomeStatement | CashFlow,
     metric: str,
@@ -98,6 +155,7 @@ def _fiscal_observation(
     issues = []
     times = []
     urls = []
+    prospectus = any(fact.form in {"S-1", "S-1/A", "424B4"} for fact in facts)
     if row.symbol != listing.symbol or row.source != "edgar":
         issues.append("issuer_or_source_mismatch")
     if not row.currency_confirmed or row.currency != ref.unit:
@@ -105,6 +163,16 @@ def _fiscal_observation(
     if row.fiscal_start is None or ref.start != row.fiscal_start or ref.end != row.fiscal_date:
         issues.append("unverified_period")
     for fact in facts:
+        if prospectus and (
+            not fact.cell
+            or fact.raw_value is None
+            or fact.cik != listing.cik
+            or not fact.accession
+            or not fact.cell.headers
+            or not fact.cell.displayed
+            or fact.cell.multiplier <= 0
+        ):
+            issues.append("unverified_cell")
         match = _CIK.match(fact.url or "")
         if not match or match[1].zfill(10) != listing.cik:
             issues.append("unverified_filer" if not match or not listing.cik else "conflicting_cik")
@@ -121,10 +189,11 @@ def _fiscal_observation(
     available = max(times) if len(times) == len(facts) else None
     if row.fiscal_date > cutoff.date() or any(t > cutoff for t in times):
         issues.append("future_input")
+    assert row.period_kind in ("annual", "quarterly", "ytd")
     return Observation(
         evidence_id=f"{row.symbol}.{metric}.{row.period_kind}.{row.fiscal_date}",
         metric=metric,
-        basis="annual" if row.period_kind == "annual" else "quarterly",
+        basis=row.period_kind,
         effective_date=row.fiscal_date,
         period_start=row.fiscal_start,
         available_at=available,
@@ -133,6 +202,7 @@ def _fiscal_observation(
         currency=row.currency,
         value=value,
         citations=sorted(set(urls)),
+        prospectus_citation=ref if prospectus else None,
         formula=ref.formula,
         issues=sorted(set(issues)),
     )
@@ -142,6 +212,7 @@ def _change(current: Observation, prior: Observation) -> tuple[float | None, str
     if (
         current.metric != prior.metric
         or current.basis != prior.basis
+        or current.basis == "ytd"
         or current.currency != prior.currency
     ):
         return None, "incompatible_basis"
@@ -162,8 +233,24 @@ def _change(current: Observation, prior: Observation) -> tuple[float | None, str
     return 100 * (current.value / prior.value - 1), None
 
 
+def _missing_half(total: Observation) -> str | None:
+    if not total.prospectus_citation or total.issues or not total.period_start:
+        return None
+    start, end = total.period_start, total.effective_date
+    if (end.year - start.year) * 12 + end.month - start.month != 8:
+        return None
+    # Prospectus tables use whole calendar months, including non-December fiscal years.
+    year, month = divmod(start.year * 12 + start.month - 1 + 6, 12)
+    half_end = date(year, month + 1, 1) - timedelta(days=1)
+    return f"missing_comparable_first_half:{start}/{half_end}"
+
+
 def check_claim(
-    claim: Claim, listing: Listing, cutoff: datetime, refs: dict[str, Observation]
+    claim: Claim,
+    listing: Listing,
+    cutoff: datetime,
+    refs: dict[str, Observation],
+    gaps: dict[str, str],
 ) -> ClaimCheck:
     def unknown(reason: str) -> ClaimCheck:
         return ClaimCheck(claim=claim, expected=None, matched=None, reason=reason)
@@ -184,7 +271,7 @@ def check_claim(
         return unknown("future_input")
     ref = refs.get(claim.evidence_id)
     if not ref:
-        return unknown("missing_evidence")
+        return unknown(gaps.get(claim.evidence_id, "missing_evidence"))
     if ref.issues:
         return unknown(ref.issues[0])
     if claim.available_at and ref.available_at and claim.available_at < ref.available_at:
@@ -197,7 +284,7 @@ def check_claim(
     if claim.prior_id is not None:
         prior = refs.get(claim.prior_id)
         if not prior:
-            return unknown("missing_comparison")
+            return unknown(gaps.get(claim.prior_id, "missing_comparison"))
         pct, reason = _change(ref, prior)
         if pct is None:
             return unknown(reason or "unknown_change")
@@ -217,6 +304,7 @@ def build_evidence(
     as_of: str,
     claims: list[dict[str, Any]] | None,
     no_cache: bool,
+    prospectus: bool = False,
 ) -> SnapshotEvidence:
     if not as_of:
         raise InvalidArgumentError("Use a date for as_of.")
@@ -276,12 +364,21 @@ def build_evidence(
             issues.append("missing_close")
     except FinanceError as exc:
         issues.append(f"price:{exc.effective_code}")
+    quarter_ids: set[str] = set()
     with reuse_statement_documents():
+        supplements = (
+            _prospectus_flows(client, listing, cutoff, no_cache, issues) if prospectus else {}
+        )
         for statement, fields in _FIELDS.items():
-            for period, kind in (("discrete", "quarterly"), ("annual", "annual")):
+            extra = supplements.get(statement, [])
+            periods = [("discrete", "quarterly"), ("annual", "annual")]
+            if any(r.period_kind == "ytd" for r in extra):
+                periods.append(("ytd", "ytd"))
+            for period, kind in periods:
                 label = f"{statement}.{kind}"
+                selected = {r.fiscal_date: r for r in extra if r.period_kind == kind}
                 try:
-                    rows = client.get_financials(
+                    periodic = client.get_financials(
                         symbol,
                         statement,
                         period,
@@ -290,21 +387,32 @@ def build_evidence(
                         no_cache=no_cache,
                     )
                 except FinanceError as exc:
-                    issues.append(f"{label}:{exc.effective_code}")
-                    continue
+                    prefix = "periodic." if extra else ""
+                    issues.append(f"{prefix}{label}:{exc.effective_code}")
+                    if not selected:
+                        continue
+                else:
+                    # A periodic filing supersedes the whole row, never individual cells.
+                    selected.update((r.fiscal_date, r) for r in periodic if r.period_kind == kind)
+                if kind == "quarterly" and extra:
+                    # An older explicit quarter outside the display window is not missing.
+                    quarter_ids.update(
+                        f"{symbol}.{field}.quarterly.{r.fiscal_date}"
+                        for r in selected.values()
+                        for field in fields
+                        if field in r.citations and getattr(r, field, None) is not None
+                    )
                 recent = sorted(
-                    (
-                        r
-                        for r in rows
-                        if isinstance(r, (IncomeStatement, CashFlow)) and r.period_kind == kind
-                    ),
+                    (r for r in selected.values() if isinstance(r, (IncomeStatement, CashFlow))),
                     key=lambda r: r.fiscal_date,
                     reverse=True,
                 )[:2]
-                if len(recent) < 2:
+                if kind != "ytd" and len(recent) < 2:
                     issues.append(f"{label}:insufficient_history")
-                if len(recent) == 2 and recent[0].fiscal_start != recent[1].fiscal_date + timedelta(
-                    days=1
+                if (
+                    kind != "ytd"
+                    and len(recent) == 2
+                    and recent[0].fiscal_start != recent[1].fiscal_date + timedelta(days=1)
                 ):
                     issues.append(f"{label}:nonconsecutive_periods")
                 for row in recent:
@@ -324,6 +432,13 @@ def build_evidence(
                             continue
                         observations.append(obs)
     refs = {o.evidence_id: o for o in observations}
+    gaps = {}
+    for o in observations:
+        if o.basis == "ytd":
+            quarter = o.evidence_id.replace(".ytd.", ".quarterly.")
+            if quarter not in quarter_ids and (reason := _missing_half(o)):
+                gaps[quarter] = reason
+                issues.append(f"{quarter}:{reason}")
     fetched = [o.fetched_at for o in observations]
     if identity.fetched_at:
         fetched.append(identity.fetched_at)
@@ -335,5 +450,5 @@ def build_evidence(
         observations=observations,
         issues=sorted(set(issues)),
         sources=sorted(set(identity.sources) | {o.source for o in observations}),
-        checks=[check_claim(c, listing, cutoff, refs) for c in submitted],
+        checks=[check_claim(c, listing, cutoff, refs, gaps) for c in submitted],
     )

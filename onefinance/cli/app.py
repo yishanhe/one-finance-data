@@ -4049,6 +4049,11 @@ def snapshot(
     as_of: str | None = typer.Option(
         None, "--as-of", help="Dated evidence only, through this US session (YYYY-MM-DD)."
     ),
+    prospectus: bool = typer.Option(
+        False,
+        "--prospectus",
+        help="Include IPO statement cells and distinct YTD flows with --as-of.",
+    ),
     claims_file: str | None = typer.Option(
         None, "--claims", help="JSON array of claims to check against --as-of evidence."
     ),
@@ -4069,6 +4074,7 @@ def snapshot(
       ofclient snapshot AAPL
       ofclient snapshot MSFT --no-options
       ofclient snapshot AAPL --as-of 2026-12-30
+      ofclient snapshot ANT --as-of 2026-12-30 --prospectus
     """
     try:
         from pathlib import Path
@@ -4086,7 +4092,12 @@ def snapshot(
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_snapshot(
-                symbol, include_options=options, as_of=as_of, claims=claims, no_cache=no_cache
+                symbol,
+                include_options=options,
+                as_of=as_of,
+                prospectus=prospectus,
+                claims=claims,
+                no_cache=no_cache,
             )
         meta = {**activity.metadata, **result.metadata(), "failed_parts": sorted(result.errors)}
         print_json(make_envelope("snapshot", result.wire(), meta))

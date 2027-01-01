@@ -1872,6 +1872,10 @@ contains the session close and up to two discrete quarters and two annual
 periods of EDGAR revenue, operating income, net income, operating cash flow
 and capital expenditure. Each observation carries its own currency, basis,
 source and dates. Current identity evidence is for cross-checking only.
+For recent IPOs, `ofclient snapshot ANT --as-of 2026-12-30 --prospectus`
+adds cited S-1, S-1/A or 424B4 cells. Cumulative interim flows have
+separate `ytd` evidence IDs. A quarterly claim needs an explicit quarter
+or a supported difference between compatible periods.
 Historical prices reflect the provider's current split basis. See
 [claim checks](docs/cli-usage.md#dated-research-evidence) for availability,
 comparisons and unknowns.

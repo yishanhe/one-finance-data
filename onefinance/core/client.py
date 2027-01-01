@@ -2395,13 +2395,15 @@ class OneFinanceClient:
         include_options: bool = True,
         as_of: str | None = None,
         claims: list[dict[str, Any]] | None = None,
+        prospectus: bool = False,
         no_cache: bool = False,
     ) -> TickerSnapshot:
         """One-call overview of *symbol*: quote, company, indicators, ratios, analyst
         consensus, short interest, next earnings, and an options summary (GEX and
         max pain). Parts run concurrently through the normal cached endpoints; a
         failed part is ``None`` with its error in ``errors``.
-        With as_of, return close and EDGAR evidence only. Claims are objects
+        With as_of, return close and EDGAR evidence only. Set prospectus to
+        include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.
         """
         from onefinance.core.snapshot import build_snapshot
@@ -2411,6 +2413,7 @@ class OneFinanceClient:
             normalize_symbol(symbol),
             include_options=include_options,
             as_of=as_of,
+            prospectus=prospectus,
             claims=claims,
             no_cache=no_cache,
         )

@@ -288,7 +288,11 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "research": ["ofclient research AAPL MSFT --benchmark QQQ"],
     "ev": ["ofclient ev AAPL"],
-    "snapshot": ["ofclient snapshot AAPL", "ofclient snapshot AAPL --as-of 2026-12-30"],
+    "snapshot": [
+        "ofclient snapshot AAPL",
+        "ofclient snapshot AAPL --as-of 2026-12-30",
+        "ofclient snapshot ANT --as-of 2026-12-30 --prospectus",
+    ],
     "warm": ["ofclient warm AAPL MSFT --endpoints price,indicators"],
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
 }
@@ -1032,6 +1036,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "snapshot":
             base["evidence_fields"] = describe(SnapshotEvidence)["fields"]
             base["observation_fields"] = describe(SnapshotObservation)["fields"]
+            base["prospectus_citation_fields"] = describe(m.StatementCitation)["fields"]
+            base["prospectus_cell_fields"] = describe(m.StatementCell)["fields"]
             base["claim_fields"] = describe(Claim)["fields"]
             base["check_fields"] = describe(ClaimCheck)["fields"]
         if name == "identity":

@@ -91,6 +91,13 @@ _FOREIGN = re.compile(r"\b(?:EUR|GBP|CAD|AUD|RMB|CNY|HKD|JPY|Canadian dollars)\b
 def load_prospectus(
     client: OneFinanceClient, symbol: str, statement: str, session: date | None, no_cache: bool
 ) -> list[Statement]:
+    filing, doc = prospectus_document(client, symbol, session, no_cache)
+    return parse_prospectus(filing, doc, statement, session)
+
+
+def prospectus_document(
+    client: OneFinanceClient, symbol: str, session: date | None, no_cache: bool
+) -> tuple[SecFiling, SecFilingDocument]:
     """Choose one eligible vintage. Never backfill deleted columns from an earlier draft."""
     filings = client.get_sec_filings(
         symbol, form="S-1,S-1/A,424B4", provider="edgar", no_cache=no_cache
@@ -117,7 +124,7 @@ def load_prospectus(
     if not filing.url or not filing.cik or not filing.accession:
         raise InsufficientDataError("Missing prospectus issuer, accession or primary document.")
     doc = document(client, filing, filing.url, no_cache)
-    return parse_prospectus(filing, doc, statement, session)
+    return filing, doc
 
 
 def _span(header: str) -> tuple[int, date] | None:

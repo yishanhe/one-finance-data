@@ -80,13 +80,17 @@ def build_snapshot(
     include_options: bool = True,
     as_of: str | None = None,
     claims: list[dict[str, Any]] | None = None,
+    prospectus: bool = False,
     no_cache: bool = False,
 ) -> TickerSnapshot:
     """Fetch every part concurrently; record a part's ``FinanceError`` in ``errors``."""
     if as_of is not None:
         return TickerSnapshot(
-            symbol=symbol, evidence=build_evidence(client, symbol, as_of, claims, no_cache)
+            symbol=symbol,
+            evidence=build_evidence(client, symbol, as_of, claims, no_cache, prospectus),
         )
+    if prospectus:
+        raise InvalidArgumentError("Prospectus evidence requires an as_of date.")
     if claims is not None:
         raise InvalidArgumentError("Claims require an as_of date.")
     refresh: dict[str, Any] = {"no_cache": True} if no_cache else {}

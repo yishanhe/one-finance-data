@@ -1447,6 +1447,23 @@ use filing vintages available at the cutoff. Unknown acceptance times
 prevent verification. For derived flows the latest component acceptance
 controls availability. Use `--no-cache` to refresh the underlying requests.
 
+For a recent IPO, use `ofclient snapshot ANT --as-of 2026-12-30 --prospectus`
+or set `prospectus=True` in Python, Async or MCP with `as_of`. The snapshot
+checks the issuer, accession and acceptance of a single S-1, S-1/A or 424B4
+at the same cutoff. Periodic statements take precedence for the same
+period end and basis. A `periodic.` issue refers to that source only.
+Inspect `prospectus_citation.cell` for the zero-based table, row, column,
+headers, displayed value and units. For a calculated quarter, inspect
+`prospectus_citation.components` for both inputs.
+
+Up to two cumulative interim periods per statement have their own `ytd`
+IDs. For example, `ANT.operating_cash_flow.ytd.2026-09-30` checks a
+cumulative amount. A claim for `ANT.operating_cash_flow.quarterly.2026-09-30`
+requires a separate quarter. If only nine months are available,
+`missing_comparable_first_half` gives the required start and end dates
+and the quarterly check returns null. Percent changes between cumulative
+periods are unsupported.
+
 ## Combined technical and fundamental screens
 
 ```bash

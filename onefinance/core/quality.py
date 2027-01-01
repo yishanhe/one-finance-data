@@ -300,6 +300,7 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
         "statement_units": {
             "currency_scale": 1,
             "capital_expenditure": "positive_outlay",
+            "productive_asset_purchases": "positive_outlay",
             "split_basis": "citations[FIELD].split_basis",
         },
         "data_quality": "partial" if issues or not rows else "complete",

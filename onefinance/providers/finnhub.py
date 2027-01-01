@@ -108,6 +108,7 @@ _BALANCE_FIELDS: FieldMap = {
 _CASHFLOW_FIELDS: FieldMap = {
     "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
     "capital_expenditure": "PaymentsToAcquirePropertyPlantAndEquipment",
+    "productive_asset_purchases": "PaymentsToAcquireProductiveAssets",
     "dividends_paid": "PaymentsOfDividends",
     "depreciation_and_amortization": (
         "DepreciationDepletionAndAmortization",

@@ -379,6 +379,8 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Check period_basis for issuer vs calendar labels and period_kind before
         summing flows. Quarterly requests can include cumulative ytd amounts.
         Filing and acceptance times can differ by field in comparative rows.
+        Productive asset purchases can include intangibles. Keep
+        cash_after_productive_asset_purchases separate from free_cash_flow.
         Capital expenditure is a positive outlay. Check currency_confirmed,
         split_basis in citations, metadata.quality_issues and metadata.derived_candidates.
         Select metrics and page periods with offset/limit. Follow metadata.next_offset.

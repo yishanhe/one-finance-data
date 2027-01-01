@@ -1435,6 +1435,18 @@ fact. Check each citation's `filed` and `accepted_at` for other fields.
 A later filing can restate an earlier period. Forced statement queries
 have their own cache.
 
+**Productive asset purchases.** EDGAR and Finnhub expose
+`PaymentsToAcquireProductiveAssets` as `productive_asset_purchases`.
+The line can include intangible assets. For example, [NVIDIA's FY2026
+10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm)
+reports $6.042 billion for equipment, property and intangibles combined.
+`cash_after_productive_asset_purchases` subtracts this positive outlay
+from operating cash flow. This measure is separate from `free_cash_flow`,
+which stays null on these sources when a compatible capital expenditure
+line is missing. Never add the two outlays together. Use
+`ofclient financials NVDA --statement cashflow --provider edgar --citations --limit 1`
+to inspect the inputs. Derived quarters and LTM preserve the same distinction.
+
 **Single-quarter flows.** For EDGAR income and cash flows, set `period="ytd"`
 for Q1 and cumulative Q2/Q3 observations, or `period="discrete"` for
 single-quarter amounts. The CLI uses `--period ytd` and `--period discrete`.

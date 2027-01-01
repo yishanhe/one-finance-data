@@ -119,7 +119,7 @@ within a priority. Check each item in its implementation commit.
   issuance, FX effects and cash reconciliation. Broaden existing D&A, SBC and
   working-capital coverage.
   - [x] Map FMP stable netDividendsPaid and keep dividendsPaid as a fallback.
-- [ ] R102 **Broader capital expenditure disclosures** (Adapter)
+- [x] R102 **Broader capital expenditure disclosures** (Adapter)
   Check NVDA's PaymentsToAcquireProductiveAssets against the filed cash-flow
   line and separate broader productive assets from PP&E before deriving FCF.
 - [ ] R020 **Dilution and share bridge** (Adapter)

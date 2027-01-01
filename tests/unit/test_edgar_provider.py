@@ -980,3 +980,33 @@ def test_ltm_balance_uses_ending_observation(provider: SecEdgarProvider) -> None
     assert row.total_assets == row.citations["total_assets"].raw_value
     assert row.ltm_coverage["total_assets"].method == "ending_balance"
     assert row.ltm_coverage["total_assets"].included_ends == [row.fiscal_date]
+
+
+def test_broader_asset_purchases_never_substitute_for_ppe(provider: SecEdgarProvider) -> None:
+    gaap = _cumulative_facts()
+    gaap["PaymentsToAcquireProductiveAssets"] = gaap.pop(
+        "PaymentsToAcquirePropertyPlantAndEquipment"
+    )
+
+    def fake(url: str) -> Any:
+        if "company_tickers" in url:
+            return _TICKERS
+        return {"facts": {"us-gaap": gaap}} if "companyfacts" in url else {}
+
+    with patch.object(provider, "_get_json", side_effect=fake):
+        for period, amount, cash in [("annual", 4, 96), ("discrete", 1, 39), ("ltm", 4, 96)]:
+            row = provider.get_financials("AAPL", "cashflow", period)[0]
+            assert isinstance(row, CashFlow)
+            assert row.productive_asset_purchases == amount
+            assert row.cash_after_productive_asset_purchases == cash
+            assert row.capital_expenditure is None and row.free_cash_flow is None
+            assert row.citations["cash_after_productive_asset_purchases"].inputs == (
+                "operating_cash_flow",
+                "productive_asset_purchases",
+            )
+            if period == "ltm":
+                assert "capital_expenditure" in row.ltm_coverage["free_cash_flow"].gaps
+                assert (
+                    len(row.ltm_coverage["cash_after_productive_asset_purchases"].included_ends)
+                    == 4
+                )

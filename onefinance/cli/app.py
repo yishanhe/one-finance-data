@@ -846,6 +846,8 @@ def financials(
       enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete
       quarterly flows. A quarterly request can include period_kind=ytd.
+      Productive asset purchases can include intangibles. Inspect
+      cash_after_productive_asset_purchases separately from free_cash_flow.
       Capital expenditure is a positive outlay. Use --citations for original
       values and split basis. Check currency_confirmed and metadata.quality_issues.
 

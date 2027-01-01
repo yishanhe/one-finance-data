@@ -8,6 +8,7 @@ from typing import Any
 from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import CashFlow, IncomeStatement, StatementCitation
 from onefinance.core.units import Statement, comparable_values
+from onefinance.providers._statements import derive_cash_flows
 
 _ADDITIVE = (
     "revenue",
@@ -27,6 +28,7 @@ _ADDITIVE = (
     "preferred_dividends",
     "operating_cash_flow",
     "capital_expenditure",
+    "productive_asset_purchases",
     "dividends_paid",
 )
 
@@ -103,15 +105,8 @@ def discrete_quarters(
             continue
         if direct:
             values.update({field: getattr(direct, field) for field in direct.citations})
-        if isinstance(current, CashFlow) and "capital_expenditure" in refs:
-            values["free_cash_flow"] = values["operating_cash_flow"] - values["capital_expenditure"]
-            refs["free_cash_flow"] = StatementCitation(
-                unit=current.currency,
-                start=start,
-                end=current.fiscal_date,
-                formula="operating_cash_flow - capital_expenditure",
-                inputs=("operating_cash_flow", "capital_expenditure"),
-            )
+        if isinstance(current, CashFlow):
+            derive_cash_flows(values, refs, current.currency, start, current.fiscal_date)
         # Build synthetic rows from metadata only. Cumulative EPS and shares
         # must never be copied into the new quarter.
         if not direct:

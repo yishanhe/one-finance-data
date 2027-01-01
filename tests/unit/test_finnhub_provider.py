@@ -910,6 +910,10 @@ class TestGetFinancialsBalanceAndCash:
                                 "value": 10_959_000_000,
                             },
                             {"concept": "us-gaap:PaymentsOfDividends", "value": 14_992_000_000},
+                            {
+                                "concept": "us-gaap_PaymentsToAcquireProductiveAssets",
+                                "value": 12_000_000_000,
+                            },
                         ],
                     },
                 }
@@ -920,6 +924,8 @@ class TestGetFinancialsBalanceAndCash:
         assert len(results) == 1
         assert isinstance(results[0], CashFlow)
         assert results[0].operating_cash_flow == 110_543_000_000
+        assert results[0].free_cash_flow == 99_584_000_000
+        assert results[0].cash_after_productive_asset_purchases == 98_543_000_000
 
     def test_invalid_end_date_skipped(self, provider: FinnhubProvider) -> None:
         bad_data = {

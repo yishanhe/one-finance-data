@@ -269,6 +269,9 @@ class CashFlow(_FinancialStatement):
     source: str
     fetched_at: datetime
     # Extended fields
+    # Productive assets can include both PP&E and intangible acquisitions.
+    productive_asset_purchases: float | None = None
+    cash_after_productive_asset_purchases: float | None = None
     depreciation_and_amortization: float | None = None
     change_in_working_capital: float | None = None
     stock_based_compensation: float | None = None

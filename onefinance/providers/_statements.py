@@ -74,22 +74,40 @@ def statement_fields(
             break
 
     if derive_fcf:
-        ocf, capex = values["operating_cash_flow"], values["capital_expenditure"]
-        values["free_cash_flow"] = None
-        if (
-            ocf is not None
-            and capex is not None
-            and all(
-                unit_matches(key, citations[key].unit, currency)
-                for key in ("operating_cash_flow", "capital_expenditure")
-            )
-        ):
-            values["free_cash_flow"] = ocf - capex
-            citations["free_cash_flow"] = StatementCitation(
-                unit=currency,
-                start=start,
-                end=end,
-                formula="operating_cash_flow - capital_expenditure",
-                inputs=("operating_cash_flow", "capital_expenditure"),
-            )
+        derive_cash_flows(values, citations, currency, start, end)
     return {**values, "citations": citations}
+
+
+CASH_OUTLAYS = {
+    "free_cash_flow": "capital_expenditure",
+    "cash_after_productive_asset_purchases": "productive_asset_purchases",
+}
+
+
+def derive_cash_flows(
+    values: dict[str, Any],
+    citations: dict[str, StatementCitation],
+    currency: str,
+    start: date | None,
+    end: date,
+) -> None:
+    """Each spending measure is independent. Never combine or substitute them."""
+    for result, outlay in CASH_OUTLAYS.items():
+        inputs = ("operating_cash_flow", outlay)
+        values[result] = None
+        citations.pop(result, None)
+        if any(
+            values.get(k) is None
+            or k not in citations
+            or not unit_matches(k, citations[k].unit, currency)
+            for k in inputs
+        ):
+            continue
+        values[result] = values["operating_cash_flow"] - values[outlay]
+        citations[result] = StatementCitation(
+            unit=currency,
+            start=start,
+            end=end,
+            formula=f"operating_cash_flow - {outlay}",
+            inputs=inputs,
+        )

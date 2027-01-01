@@ -53,7 +53,7 @@ from onefinance.providers._fiscal import acceptance, optional_date, statement_pe
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._ltm import latest_ltm
 from onefinance.providers._quarters import discrete_quarters
-from onefinance.providers._statements import sec_reference
+from onefinance.providers._statements import derive_cash_flows, sec_reference
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
@@ -119,6 +119,7 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
         "NetCashProvidedByUsedInOperatingActivities",
         "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
     ],
+    "productive_asset_purchases": ["PaymentsToAcquireProductiveAssets"],
     "capital_expenditure": [
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "PaymentsForCapitalImprovements",
@@ -652,27 +653,14 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     )
                 )
             else:
-                ocf = val("operating_cash_flow")
-                capex = val("capital_expenditure")
-                if ocf is not None and capex is not None:
-                    citations["free_cash_flow"] = StatementCitation(
-                        unit="USD",
-                        end=end,
-                        start=citations["operating_cash_flow"].start,
-                        formula="operating_cash_flow - capital_expenditure",
-                        inputs=("operating_cash_flow", "capital_expenditure"),
-                    )
+                amounts: dict[str, Any] = {name: val(name) for name in _CASHFLOW_TAGS}
+                derive_cash_flows(amounts, citations, "USD", calendar.get("fiscal_start"), end)
                 results.append(
                     CashFlow(
                         symbol=sym,
                         **calendar,
                         citations=citations,
-                        operating_cash_flow=ocf,
-                        capital_expenditure=capex,
-                        free_cash_flow=ocf - capex
-                        if ocf is not None and capex is not None
-                        else None,
-                        dividends_paid=val("dividends_paid"),
+                        **amounts,
                         currency="USD",
                         currency_confirmed=True,
                         source=_SOURCE,

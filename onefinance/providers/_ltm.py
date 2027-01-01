@@ -15,6 +15,7 @@ from onefinance.core.models import (
     StatementFact,
 )
 from onefinance.core.units import Statement, comparable_values
+from onefinance.providers._statements import CASH_OUTLAYS, derive_cash_flows
 
 _DAY = timedelta(days=1)
 
@@ -172,24 +173,17 @@ def latest_ltm(
         else:
             coverage[name] = StatementCoverage(gaps=gaps)
     if isinstance(latest, CashFlow):
-        inputs = ("operating_cash_flow", "capital_expenditure")
-        values["free_cash_flow"] = None
-        missing_inputs = [name for name in inputs if name not in refs]
-        if missing_inputs:
-            coverage["free_cash_flow"] = StatementCoverage(gaps=missing_inputs)
-        else:
-            values["free_cash_flow"] = values[inputs[0]] - values[inputs[1]]
-            refs["free_cash_flow"] = StatementCitation(
-                start=start,
-                end=end,
-                unit=latest.currency,
-                formula="operating_cash_flow - capital_expenditure",
-                inputs=inputs,
-            )
-            coverage["free_cash_flow"] = StatementCoverage(
-                method="operating_cash_flow_minus_capex",
-                included_ends=sorted({d for k in inputs for d in coverage[k].included_ends}),
-            )
+        derive_cash_flows(values, refs, latest.currency, start, end)
+        for name, outlay in CASH_OUTLAYS.items():
+            inputs = ("operating_cash_flow", outlay)
+            if name not in refs:
+                coverage[name] = StatementCoverage(gaps=[k for k in inputs if k not in refs])
+            else:
+                method = "capex" if outlay == "capital_expenditure" else outlay
+                coverage[name] = StatementCoverage(
+                    method=f"operating_cash_flow_minus_{method}",
+                    included_ends=sorted({d for k in inputs for d in coverage[k].included_ends}),
+                )
     values.update(
         period="LTM",
         period_kind="ltm",

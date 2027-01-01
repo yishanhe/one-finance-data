@@ -340,13 +340,14 @@ existing ofclient commands and sharing inputs across analyses.
   Merge earnings, macro, IPOs, splits and known dividends. Include event time,
   timezone, confirmation, revisions and coverage. Keep past actions separate
   from forecasts.
-- [ ] R068 **Morning brief** (Reuse)
+- [x] R068 **Morning brief with available sources** (Reuse)
   Combine changes since prior session close, timestamped extended quotes, sector
   ETFs, overnight news, ratings, filings, earnings and today’s macro calendar.
   Reuse R114 and R118. Deduplicate syndicated articles across publishers.
   Expose selectable views with session and coverage for indices, sectors,
-  breadth, gainers, losers and most active. Reuse R085, R087 and R088 for
-  rates and macro. Map supported volatility, credit, FX, commodity and crypto
+  breadth, gainers, losers and most active. Reuse R085 and R088 for rates.
+  The macro calendar uses R066. R087 tracks the pending series integration.
+  Map supported volatility, credit, FX, commodity and crypto
   views with source and coverage. Identify unavailable views explicitly.
   Compare seven-day issuer news counts with a prior window, separating zero
   verified events from incomplete coverage. Show dated sector and benchmark
@@ -620,6 +621,8 @@ existing ofclient commands and sharing inputs across analyses.
   release vintages, transformations, seasonality and licensing checks.
   Search by name, key or code, surface ambiguous matches and page observations
   by end date with unit, frequency, known-from time and missing-value states.
+  Connect these series to the R068 `macro_series` view, which currently
+  reports `NO_MACRO_SERIES_PROVIDER`. Keep release dates separate from periods.
 - [x] R088 **Real rates and breakevens** (Source)
   Join matching nominal and inflation-linked yields by date and maturity. Show
   missing maturities and separate observed from interpolated rates.

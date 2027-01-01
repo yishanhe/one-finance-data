@@ -172,6 +172,7 @@ app = typer.Typer(
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
+      Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
@@ -5011,6 +5012,48 @@ def industry(
         _emit(make_envelope("industry", data, meta), fmt)
     except FinanceError as exc:
         _error_exit("industry", exc)
+
+
+@app.command()
+def brief(
+    symbols: list[str] | None = typer.Argument(None, help="Up to 25 US watchlist symbols."),
+    watchlist: str | None = typer.Option(None, help="Include a saved watchlist."),
+    views: str | None = typer.Option(
+        None, help="Comma-separated sections. See the view list above."
+    ),
+    benchmark: str = typer.Option("SPY", help="Benchmark for relative returns."),
+    sector: str | None = typer.Option(None, help="Sector ETF for watchlist relative returns."),
+    limit: int = typer.Option(10, help="Maximum overnight headlines (1–100)."),
+    no_cache: bool = no_cache_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fields: str | None = fields_option(),
+    fmt: str = output_option(),
+) -> None:
+    """Combine US market context and overnight watchlist events.
+
+    Default market views are indices, sectors, volatility, rates and macro.
+    Tickers add quotes, breadth, gainers, losers, most_active, news,
+    ratings, filings, earnings and performance. Rank only the supplied names.
+    Optional views are credit, fx, commodities and crypto.
+
+    EXAMPLES
+      ofclient brief AAPL MSFT --sector XLK
+      ofclient brief --views indices,rates,credit
+      ofclient brief --watchlist growth --views quotes,news,filings
+    """
+    result = _make_client(config).get_morning_brief(
+        members(symbols, watchlist, optional=True),
+        views=views,
+        benchmark=benchmark,
+        sector=sector,
+        limit=limit,
+        no_cache=no_cache,
+    )
+    _emit(
+        make_envelope("brief", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
 
 
 @app.command()

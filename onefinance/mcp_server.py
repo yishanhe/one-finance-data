@@ -271,6 +271,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_news",
         "get_earnings_calendar",
         "get_catalyst_calendar",
+        "get_morning_brief",
         "get_economic_calendar",
         "get_treasury_curve",
         "check_providers",
@@ -1779,6 +1780,35 @@ def build_server(
     def get_short_interest(symbol: str) -> dict[str, Any]:
         """Short interest, short percent of float, and days to cover."""
         return _call("short-interest", lambda: c().get_short_interest(symbol))
+
+    @tool
+    def get_morning_brief(
+        symbols: list[str] | None = None,
+        views: str | None = None,
+        benchmark: str = "SPY",
+        sector: str | None = None,
+        limit: int = 10,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """US market brief with optional watchlist (1–25 symbols). Check coverage per view.
+
+        Comma-separated views: indices, sectors, volatility, rates, macro, quotes, breadth,
+        gainers, losers, most_active, news, ratings, filings, earnings, performance,
+        credit, fx, commodities, crypto. Rankings cover watchlist regular prints only.
+        For performance supply a sector ETF. Limit bounds overnight headlines.
+        """
+        return _call(
+            "brief",
+            lambda: c().get_morning_brief(
+                symbols,
+                views=views,
+                benchmark=benchmark,
+                sector=sector,
+                limit=limit,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
 
     @tool
     def get_catalyst_calendar(

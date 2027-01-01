@@ -51,6 +51,7 @@ from onefinance.providers.base import BaseProvider
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.curve import TreasuryCurve
@@ -1288,6 +1289,33 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_morning_brief(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        views: str | None = None,
+        benchmark: str = "SPY",
+        sector: str | None = None,
+        limit: int = 10,
+        no_cache: bool = False,
+    ) -> MorningBrief:
+        """US market brief with optional watchlist (1–25 symbols). Check coverage per view.
+
+        Comma-separated views: indices, sectors, volatility, rates, macro, quotes, breadth,
+        gainers, losers, most_active, news, ratings, filings, earnings, performance,
+        credit, fx, commodities, crypto. Rankings cover watchlist regular prints only.
+        For performance supply a sector ETF. Limit bounds overnight headlines.
+        """
+        return await asyncio.to_thread(
+            self._client.get_morning_brief,
+            symbols,
+            views=views,
+            benchmark=benchmark,
+            sector=sector,
+            limit=limit,
+            no_cache=no_cache,
         )
 
     async def get_catalyst_calendar(

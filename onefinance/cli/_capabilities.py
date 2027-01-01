@@ -53,6 +53,7 @@ _FRESHNESS: dict[str, str] = {
     "splits": "A",
     "industry": "A",
     "market-status": "B",
+    "brief": "B",
     "calendar": "A",
     "macro": "A",
     "treasury": "A",
@@ -243,6 +244,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient treasury --curve",
         "ofclient treasury --curve --real --fields inflation.rows.0",
         "ofclient treasury --curve --fields as_of,spreads_bp,changes.7d",
+    ],
+    "brief": [
+        "ofclient brief AAPL MSFT --sector XLK",
+        "ofclient brief --views indices,rates,credit",
+        "ofclient brief --watchlist growth --views quotes,news,filings",
     ],
     "calendar": [
         "ofclient calendar --symbol AAPL",
@@ -551,6 +557,19 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             *capability["examples"],
             f"ofclient {name} NVDA AMD --max-workers 2 --min-interval-ms 250",
         ]
+    if name == "brief":
+        from onefinance.core.brief import MARKET, VIEWS, WATCHLIST
+
+        capability.update(
+            python_method="get_morning_brief",
+            mcp_tool="get_morning_brief",
+            views=VIEWS,
+            default_market_views=MARKET,
+            watchlist_views=WATCHLIST,
+            max_symbols=25,
+            rank_scope="watchlist regular session",
+            coverage="coverage.VIEW.status",
+        )
     if name == "treasury":
         from onefinance.core.curve import (
             REAL_TENORS,
@@ -1021,6 +1040,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core import models as m
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod, RepeatedAdjustment
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.brief import MorningBrief
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
@@ -1081,6 +1101,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "splits": m.SplitCalendarEntry,
     }
     objects: dict[str, type[BaseModel]] = {
+        "brief": MorningBrief,
         "quote": m.Quote,
         "info": m.CompanyInfo,
         "indicators": TechnicalIndicators,

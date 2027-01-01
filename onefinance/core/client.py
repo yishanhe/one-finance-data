@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.curve import TreasuryCurve
@@ -3145,6 +3146,27 @@ class OneFinanceClient:
             fetch_fn=lambda p: p.get_industry_overview(key),
             symbol=key,
         )
+
+    def get_morning_brief(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        views: str | None = None,
+        benchmark: str = "SPY",
+        sector: str | None = None,
+        limit: int = 10,
+        no_cache: bool = False,
+    ) -> MorningBrief:
+        """US market brief with optional watchlist (1–25 symbols). Check coverage per view.
+
+        Comma-separated views: indices, sectors, volatility, rates, macro, quotes, breadth,
+        gainers, losers, most_active, news, ratings, filings, earnings, performance,
+        credit, fx, commodities, crypto. Rankings cover watchlist regular prints only.
+        For performance supply a sector ETF. Limit bounds overnight headlines.
+        """
+        from onefinance.core.brief import build_brief
+
+        return build_brief(self, symbols, views, benchmark, sector, limit, no_cache)
 
     def get_catalyst_calendar(
         self,

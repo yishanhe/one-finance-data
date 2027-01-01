@@ -2786,6 +2786,46 @@ close/benchmark `ratio`, its 21- and 63-session `ratio_roc_pct`, and
 `ratio_z20`, the 20-session ratio ROC z-scored against its prior 252 values
 (null when history or variance is insufficient).
 
+## Morning brief
+
+```bash
+ofclient brief AAPL MSFT --sector XLK
+ofclient brief --views indices,rates,credit
+ofclient brief --watchlist growth --views quotes,news,filings
+```
+
+Python, async and both MCP profiles expose
+`get_morning_brief(["AAPL", "MSFT"], sector="XLK")`. Use a comma-separated
+`views` string to request only selected sections. Inspect `coverage` for each
+view's status, sources and oldest fetch. Empty calendars do not prove there
+are no events. Failed sources and unavailable views leave other views usable.
+
+- Defaults are `indices`, `sectors` (11 US ETFs), `volatility` (VIX and VIX3M),
+  `rates` and today's US `macro` calendar. Optional `credit` shows HYG and LQD
+  prices as proxies. FX (`fx`), continuous futures (`commodities`) and USD
+  crypto pairs (`crypto`) use provider day changes. `macro_series` reports
+  unavailable until a dated macro history source is connected.
+- Up to 25 tickers add `quotes`, `breadth`, `gainers`, `losers` and
+  `most_active`. Rankings use only eligible watchlist regular-session
+  changes or volume. Quotes use Yahoo timestamps. `since_close_pct` compares
+  the regular print or a separately timed extended print to the latest
+  completed 16:00 Eastern close. Inspect the print time and session. A
+  prior post-market print can be the latest available before the open.
+- Tickers also add `earnings` today, `filings`, `ratings` and `news`.
+  Date-only records stay separate from filings accepted since the close.
+  Overnight headlines run from just after the close through the earlier of
+  now and the next regular open. Matching article IDs or matching normalized
+  titles within 24 hours share a row with publisher links. The headline
+  limit defaults to 10. Two seven-day windows ending at the close compare
+  observed stories per issuer. A bounded feed can miss stories, so verified
+  counts and the verified change remain null even for an observed zero.
+- With tickers, `performance` compares split-adjusted close returns against
+  `--benchmark` (SPY) and one optional `--sector` ETF for the whole list.
+  Excess returns are percentage points. Weekly endpoints roll back to US
+  sessions and include VIX history. `rates` uses the same dates for curve
+  slope changes in basis points and shows nominal and real yields. Missing
+  endpoint pairs leave changes null. Co-movement alone cannot establish cause.
+
 ## Treasury curve summary
 
 ```bash

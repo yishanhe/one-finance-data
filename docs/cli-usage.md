@@ -508,6 +508,50 @@ Supply up to 500 unique positions and 50 named shocks. Each scenario is
 independent. The linear model excludes convexity, interactions and
 execution costs. It does not estimate sensitivities from holdings.
 
+### Trade plan scenarios
+
+Use `ofclient risk --input trade.json` with a USD trade on its own or
+alongside the portfolio. Example prices and thresholds are illustrative.
+
+```json
+{
+  "currency": "USD",
+  "trade": {
+    "symbol": "AAPL", "side": "long", "as_of": "2026-08-31", "through": "2026-12-30",
+    "capital": 10000, "risk_budget": 500,
+    "entries": [{"price": 317, "fraction": 0.4}, {"price": 310, "fraction": 0.3}],
+    "partial_shares": [8, 3], "stop": 300, "gap_price": 290, "slippage_bps": 15,
+    "targets": [{"price": 330, "rationale": "Scenario level", "horizon_sessions": 20}]
+  }
+}
+```
+
+- Use `long` or `short`. Each entry buys or sells whole shares rounded
+  down from its fraction of total capital. Fractions may sum to less
+  than one. `trade.fills` compares no fill, each successive entry in input
+  order, full execution and optional `partial_shares` by entry. Short
+  positions consume gross allocation without adding short-sale proceeds.
+- Each nonempty fill gives weighted cost, unused capital, stop loss,
+  budget breach and reward per unit of loss at each alternative full exit.
+  Slippage applies adversely on both legs with fixed shares. Check
+  `cash_shortfall` for excess cost. The separate gap case exits at
+  `gap_price` after a planned entry. Fees, margin and borrow are excluded.
+  The example fills 21 shares for $6,594, with $294 loss at the stop
+  and $504 at the gap price. Only the latter exceeds the $500 budget.
+- `trade.market` uses split-adjusted US equity prices from Yahoo. Use
+  the same share basis for levels. Wilder ATR(14) uses up to 400 calendar
+  days through the completed `as_of` session. Optional `through` can extend
+  the daily bar review by up to 366 calendar days. Flags mark gaps through
+  the stop and ambiguous same-bar entry and exit or stop and target touches.
+  Indexes start at zero. Horizons record the caller's intent. Daily bars
+  cannot establish actual fills. A price error leaves ATR distances null
+  and keeps the caller's arithmetic available.
+- With shocks, `impact` combines each planned fill's signed equity move
+  and the existing portfolio's P&L. The new position tracks the equity
+  shock directly. Only existing sensitivities apply to rates, FX and
+  volatility. These are separate from the stop and target scenarios.
+  No orders are placed.
+
 ## Morning brief
 
 ```bash

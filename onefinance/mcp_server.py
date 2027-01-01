@@ -518,15 +518,22 @@ def build_server(
         )
 
     @tool
-    def get_risk_scenarios(inputs: dict[str, Any]) -> dict[str, Any]:
+    def get_risk_scenarios(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
         """Compute read-only linear portfolio stress from caller inputs.
 
         Supply currency, positions [{id, sensitivities}] and shocks [{name, changes}].
         Keys are equity_pct, rates_bp, fx_pct and volatility_pp. Sensitivities
         are signed P&L per +1 unit. Use explicit zero for no exposure.
-        Missing exposure to a nonzero shock makes total pnl null."""
+        Missing exposure to a nonzero shock makes total pnl null.
+        With USD you can supply trade alone or with a portfolio. Provide symbol,
+        side (long or short), as_of, capital, risk_budget, entries [{price, fraction}],
+        stop, targets [{price, rationale, horizon_sessions}], slippage_bps and gap_price.
+        Optional partial_shares gives one count per entry. Set through for daily
+        ambiguity checks. ATR uses only bars through as_of. No orders are placed."""
         return _call(
-            "risk", lambda: c().get_risk_scenarios(inputs=inputs), quality=lambda r: r.metadata()
+            "risk",
+            lambda: c().get_risk_scenarios(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
         )
 
     @tool

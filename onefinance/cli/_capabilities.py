@@ -282,6 +282,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "risk": [
         "ofclient risk --input risk.json",
+        "ofclient risk --input trade.json --fields trade.fills",
         "ofclient risk --input risk.json --fields scenarios.0.contributions",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
@@ -1208,7 +1209,14 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "estimates":
             base["consensus_fields"] = describe(m.ConsensusMetric)["fields"]
         if name == "risk":
+            from onefinance.core.trade_plan import Entry, ExitScenario, Fill, Target, TradePlan
+
             base.update(
+                trade_fields=describe(TradePlan)["fields"],
+                entry_fields=describe(Entry)["fields"],
+                target_fields=describe(Target)["fields"],
+                fill_fields=describe(Fill)["fields"],
+                exit_fields=describe(ExitScenario)["fields"],
                 python_method="get_risk_scenarios",
                 mcp_tool="get_risk_scenarios",
                 input_fields=describe(RiskInput)["fields"],

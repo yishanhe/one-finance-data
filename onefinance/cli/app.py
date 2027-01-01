@@ -172,7 +172,7 @@ app = typer.Typer(
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
-      Use risk --input risk.json to stress positions with supplied sensitivities.
+      Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
@@ -1007,7 +1007,10 @@ def dcf_model(
 
 @app.command()
 def risk(
-    path: str = typer.Option(..., "--input", help="JSON with currency, positions and shocks."),
+    path: str = typer.Option(
+        ..., "--input", help="JSON with currency, portfolio shocks and/or a trade."
+    ),
+    no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
     config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
@@ -1017,8 +1020,13 @@ def risk(
     Use equity_pct, rates_bp, fx_pct and volatility_pp for sensitivities
     and changes. A missing exposure under stress leaves total pnl null.
 
+    Include trade to compare partial fills, full fills, slippage and gap
+    losses. Set as_of for ATR and optional through for daily order ambiguity.
+    This is a read-only calculation.
+
     EXAMPLES
       ofclient risk --input risk.json
+      ofclient risk --input trade.json --fields trade.fills
       ofclient risk --input risk.json --fields scenarios.0.contributions
     """
     from pathlib import Path
@@ -1027,7 +1035,7 @@ def risk(
         inputs = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise InvalidArgumentError("Cannot read risk JSON.") from exc
-    result = _make_client(config).get_risk_scenarios(inputs=inputs)
+    result = _make_client(config).get_risk_scenarios(inputs=inputs, no_cache=no_cache)
     _emit(
         make_envelope("risk", result.model_dump(mode="json"), result.metadata()), fmt, fields=fields
     )

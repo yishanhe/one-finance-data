@@ -362,7 +362,7 @@ existing ofclient commands and sharing inputs across analyses.
   without incorporating later data into the original assessment.
   Use `snapshot --as-of --thesis` for the close and quarterly or annual
   flows. Flag historical replays where outcomes were public at capture.
-- [ ] R127 **Trade plan risk scenarios** (Reuse)
+- [x] R127 **Trade plan risk scenarios** (Reuse)
   Evaluate caller-supplied entry levels, capital fractions, stops, targets
   and risk budget. Show unallocated cash, shares, weighted cost, distance in
   ATR units, potential loss and reward-to-risk for partial and full fills.

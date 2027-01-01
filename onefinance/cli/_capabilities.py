@@ -66,6 +66,7 @@ _FRESHNESS: dict[str, str] = {
     "identity": "A",
     "adjustments": "A",
     "trends": "A",
+    "drivers": "A",
     "shares": "A",
     "statement-check": "A",
     "comps": "B",
@@ -207,6 +208,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "identity": ["ofclient identity GOOG GOOGL", "ofclient identity BABA TSM"],
     "adjustments": ["ofclient adjustments MSFT --limit 1"],
     "trends": ["ofclient trends MSFT --limit 1"],
+    "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
         "ofclient shares MSFT --limit 1",
         "ofclient shares NVDA --fields periods.0.dilution_pct",
@@ -804,6 +806,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core import models as m
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
+    from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.research import ResearchBatch, ResearchRow
     from onefinance.core.shares import ShareBridge, SharePeriod
@@ -857,6 +860,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "identity": IdentityCheck,
         "adjustments": AdjustmentBridge,
         "trends": TrendHistory,
+        "drivers": DriverHistory,
         "shares": ShareBridge,
         "statement-check": StatementCheck,
         "comps-replay": PeerComparison,
@@ -893,6 +897,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["period_fields"] = describe(AdjustmentPeriod)["fields"]
         if name == "trends":
             base["period_fields"] = describe(TrendPeriod)["fields"]
+        if name == "drivers":
+            base["period_fields"] = describe(DriverPeriod)["fields"]
         if name == "shares":
             base["period_fields"] = describe(SharePeriod)["fields"]
         if name == "statement-check":

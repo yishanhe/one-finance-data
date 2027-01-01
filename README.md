@@ -1397,6 +1397,17 @@ ROIC divides operating income after effective tax (0–100%) by average
 parent equity plus debt less cash. Both capital endpoints must be
 positive. See `comparisons`, `exclusions` and `errors` for coverage.
 
+**DCF drivers.** `ofclient drivers MSFT --limit 3` or
+`get_drivers("MSFT", limit=3)` returns up to five Yahoo fiscal years
+(default five). Missing years and inputs are flagged. Inspect citations
+for source names and signed raw values. The unlevered cash flow estimate
+uses EBIT × (1 − effective tax rate) + D&A − positive capex − change in
+trade working capital (receivables + inventory − payables). The opening
+balance must be 350–380 days earlier. Effective tax requires positive
+pretax income and a rate within 0–100%. The broader provider working
+capital cash effect and operating cash flow less capex are separate fields.
+No missing balance is treated as zero.
+
 **Share bridge.** `ofclient shares NVDA --limit 3` and
 `get_share_bridge("NVDA", limit=3)` compare annual EDGAR share counts.
 `shares_outstanding_end` and `shares_issued_end` are ending balances.

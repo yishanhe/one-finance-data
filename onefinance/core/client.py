@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
@@ -793,6 +794,12 @@ class OneFinanceClient:
         from onefinance.core.trends import build_trends
 
         return build_trends(self, symbol, limit, no_cache)
+
+    def get_drivers(self, symbol: str, *, limit: int = 5, no_cache: bool = False) -> DriverHistory:
+        """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
+        from onefinance.core.drivers import build_drivers
+
+        return build_drivers(self, symbol, limit, no_cache)
 
     def get_share_bridge(
         self, symbol: str, *, limit: int = 3, no_cache: bool = False

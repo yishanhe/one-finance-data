@@ -346,6 +346,15 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         )
 
     @tool
+    def get_drivers(symbol: str, limit: int = 5, no_cache: bool = False) -> dict[str, Any]:
+        """Inspect annual EBIT, tax, reinvestment and unlevered free cash flow."""
+        return _call(
+            "drivers",
+            lambda: c().get_drivers(symbol, limit=limit, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_share_bridge(symbol: str, limit: int = 3, no_cache: bool = False) -> dict[str, Any]:
         """Check ending and weighted shares, dilution and EPS numerator warnings.
         Annual EDGAR activity can overlap. Never sum component counts or reapply splits.

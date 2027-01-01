@@ -137,7 +137,7 @@ within a priority. Check each item in its implementation commit.
   Compute YoY and sequential growth, acceleration, CAGR, margin changes in basis
   points, incremental margins, ROIC, ROE and cash conversion with denominator
   policies.
-- [ ] R028 **DCF driver history** (Reuse)
+- [x] R028 **DCF driver history** (Reuse)
   Return three to five years of revenue, EBIT margins, tax, D&A, capex and
   operating working capital. Distinguish unlevered cash flow from operating cash
   less capex.

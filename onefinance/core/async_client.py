@@ -51,6 +51,7 @@ from onefinance.providers.base import BaseProvider
 if TYPE_CHECKING:
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.drivers import DriverHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
@@ -276,6 +277,13 @@ class AsyncOneFinanceClient:
     ) -> TrendHistory:
         return await asyncio.to_thread(
             self._client.get_trends, symbol, limit=limit, no_cache=no_cache
+        )
+
+    async def get_drivers(
+        self, symbol: str, *, limit: int = 5, no_cache: bool = False
+    ) -> DriverHistory:
+        return await asyncio.to_thread(
+            self._client.get_drivers, symbol, limit=limit, no_cache=no_cache
         )
 
     async def get_share_bridge(

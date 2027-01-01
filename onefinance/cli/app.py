@@ -174,7 +174,7 @@ app = typer.Typer(
       Use watchlist create NAME AAPL AMD, then scan --watchlist NAME.
       Try scan AAPL MSFT --min-roe-pct 15 --max-pe 40 for live ratios.
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
-      Use scan --membership history.json --replay 60 for dated constituents.
+      Use scan --membership history.json --replay 60 for dated constituents and settlements.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
@@ -3213,7 +3213,7 @@ def scan(
     sort: str = typer.Option("rs-percentile", help="Sort by rs-percentile, rvol or symbol."),
     replay: int | None = typer.Option(None, help="Replay the last 2–252 sessions."),
     membership: str | None = typer.Option(
-        None, help="Dated membership JSON file for --replay. Omit other ticker inputs."
+        None, help="Dated roster and optional settlement terms for --replay. Omit tickers."
     ),
     holding_days: int | None = typer.Option(
         None, help="Nonoverlapping holding interval in sessions (default 5)."

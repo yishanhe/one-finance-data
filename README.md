@@ -3556,8 +3556,39 @@ reports its own `membership.members` before ranking. In this mode, missing
 signals or holding prices make the affected return and compounded portfolio
 returns null. Inspect `unavailable`, `missing_prices` and individual
 `returns_pct`. Later turnover requires known prior weights. Removal changes
-future selections. The engine does not join renamed tickers or estimate
-delisting proceeds. Missing and incomplete inputs can still bias results.
+future selections. Missing and incomplete inputs can still bias results.
+
+A `ticker_change` or `delisted` interval can include a documented
+`settlement`. This synthetic example exchanges each old share for 0.5 NEW
+shares and USD 20. Use a filing or settlement notice as the source.
+
+```json
+{
+  "source": "Example final notice",
+  "known_from": "2026-12-18",
+  "settled_on": "2026-12-22",
+  "currency": "USD",
+  "cash_per_share": 20,
+  "successor": "NEW",
+  "successor_exchange": "NMS",
+  "conversion_ratio": 0.5
+}
+```
+
+Use per-share terms on the same split-adjusted basis as the price histories.
+For pure cash, omit the three successor fields. A final cash-only settlement
+of zero documents a total loss before dividends. Omit settlement for unknown
+proceeds. The caller supplies the evidence and terms. The engine checks
+dates, listing identity, USD prices and the successor's provider exchange
+code. A ticker change also requires a new interval for the same issuer
+starting on the change date. An acquirer can stay outside the ranking.
+
+Each cohort's `listing_changes` traces cash, shares, dividends and any
+unavailable outcome. The old ticker needs an entry close. Terms must be
+known and settled by exit. No unpaid receivable is valued. Dividend
+entitlement switches to the new shares on the effective date. Fractional
+shares carry forward. Cash proceeds stay in cash until rebalance. Only
+remaining stock counts toward liquidation or subsequent trading costs.
 
 ## Combined technical and fundamental screens
 

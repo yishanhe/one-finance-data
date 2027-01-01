@@ -414,7 +414,7 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P2 · Specialized analysis and broader coverage
 
-- [ ] R146 **Holding returns across listing changes** (History)
+- [x] R146 **Holding returns across listing changes** (History)
   Extend R070 with verified successor exchanges, conversion ratios, settlement
   dates and cash proceeds. Keep realized losses and unavailable exits distinct.
   Test a cash acquisition, a ticker change and an unpaid delisting.

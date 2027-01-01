@@ -22,6 +22,26 @@ def _calendar_day(value: Any) -> date:
 Day = Annotated[date, BeforeValidator(_calendar_day)]
 
 
+class Settlement(FinanceModel):
+    """Documented final proceeds per old share on the supplied price basis."""
+
+    source: Label
+    known_from: Day
+    settled_on: Day
+    currency: Literal["USD"]
+    cash_per_share: float = Field(strict=True, ge=0, allow_inf_nan=False)
+    successor: Symbol | None = None
+    successor_exchange: Label | None = None
+    conversion_ratio: float | None = Field(default=None, strict=True, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_exchange(self) -> Self:
+        stock = (self.successor, self.successor_exchange, self.conversion_ratio)
+        if any(stock) and not all(stock):
+            raise ValueError("Supply successor, successor_exchange and conversion_ratio together.")
+        return self
+
+
 class Interval(FinanceModel):
     issuer_id: Label
     symbol: Symbol
@@ -33,6 +53,7 @@ class Interval(FinanceModel):
     effective_to: Day | None = None
     known_to: Day | None = None
     exit_reason: Literal["removed", "ticker_change", "delisted"] | None = None
+    settlement: Settlement | None = None
 
     @field_validator("symbol", mode="before")
     @classmethod
@@ -46,6 +67,16 @@ class Interval(FinanceModel):
             raise ValueError("Supply effective_to, known_to and exit_reason together.")
         if self.effective_to and self.effective_to <= self.effective_from:
             raise ValueError("effective_to must follow effective_from.")
+        if terms := self.settlement:
+            if self.exit_reason not in ("ticker_change", "delisted"):
+                raise ValueError("Settlement requires a ticker change or delisting.")
+            assert self.effective_to and self.known_to
+            if terms.settled_on < self.effective_to or terms.known_from < self.known_to:
+                raise ValueError("Settlement cannot precede the exit or its disclosure.")
+            if terms.successor == self.symbol:
+                raise ValueError("The successor must be a different listing.")
+            if self.exit_reason == "ticker_change" and not terms.successor:
+                raise ValueError("A ticker change requires successor shares.")
         return self
 
     def active(self, effective: date, known_at: date) -> bool:
@@ -85,6 +116,11 @@ class Membership(FinanceModel):
             ):
                 raise ValueError("Overlapping issuer intervals or ambiguous announcement dates.")
             previous[row.issuer_id] = row
+        starts = {(r.symbol, r.issuer_id, r.effective_from) for r in self.intervals}
+        for row in self.intervals:
+            if row.exit_reason == "ticker_change" and row.settlement:
+                if (row.settlement.successor, row.issuer_id, row.effective_to) not in starts:
+                    raise ValueError("A rename must match the next listing of the same issuer.")
         return self
 
     @classmethod
@@ -107,8 +143,10 @@ class Membership(FinanceModel):
         result["known_at"] = known_at
         result["intervals"] = [
             row.model_dump(
-                exclude={"effective_to", "known_to", "exit_reason"}
+                exclude={"effective_to", "known_to", "exit_reason", "settlement"}
                 if row.known_to and row.known_to > known_at
+                else {"settlement"}
+                if row.settlement and row.settlement.known_from > known_at
                 else set(),
                 exclude_none=True,
             )

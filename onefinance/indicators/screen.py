@@ -9,10 +9,11 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.earnings_versions import ScheduleHistory
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
-from onefinance.core.membership import Membership
+from onefinance.core.membership import Interval, Membership
 from onefinance.core.series import build_price_series, daily_window
 from onefinance.indicators.patterns import trend_checks
 from onefinance.indicators.scanner import _NON_MATCHES, PATTERN_NAMES, analyze
+from onefinance.indicators.settlements import listing_return
 from onefinance.indicators.stage import weekly_stage
 from onefinance.indicators.stage_bases import stage_bases
 from onefinance.indicators.structure import change, trend, volume_ratio
@@ -236,6 +237,8 @@ def screen(
     days = 1900 + 2 * (diff or replay or 0)
     roster = None
     listing_ends = None
+    listing_exits: dict[str, Interval] = {}
+    successors: set[str] = set()
     constituents: dict[date, dict[str, str]] = {}
     replay_dates: list[date] = []
     if membership is not None:
@@ -251,19 +254,26 @@ def screen(
         for day in [*replay_dates[:-1:step], cutoff]:
             constituents[day] = {s: r.issuer_id for s, r in roster.members_on(day, day).items()}
         names = list(dict.fromkeys(s for group in constituents.values() for s in group))
-        listing_ends = {
-            r.symbol: r.effective_to - timedelta(days=1)
-            for r in roster.intervals
-            if r.exit_reason in ("delisted", "ticker_change")
-            and r.known_to
-            and r.known_to <= cutoff
-            and r.effective_to
-        }
+        listing_ends = {}
+        for row in roster.intervals:
+            if (
+                row.exit_reason not in ("delisted", "ticker_change")
+                or not row.known_to
+                or row.known_to > cutoff
+                or not row.effective_to
+            ):
+                continue
+            listing_ends[row.symbol] = row.effective_to - timedelta(days=1)
+            if replay_dates[0] < row.effective_to <= cutoff:
+                listing_exits[row.symbol] = row
+                terms = row.settlement
+                if terms and terms.successor and max(terms.known_from, terms.settled_on) <= cutoff:
+                    successors.add(terms.successor)
     else:
         names = read_symbols(symbols or [], None)
     series, errors = load_histories(
         client,
-        names,
+        [*names, *sorted(successors.difference(names))],
         benchmark,
         as_of,
         provider,
@@ -539,18 +549,40 @@ def screen(
                 entry_bar = ref.bars[-1 - lag + 1]
                 exit_bar = ref.bars[-1 - lag + 1 + step]
                 returns = {}
+                changes: dict[str, Row] = {}
                 missing_prices = []
                 for symbol in picks:
-                    gain_pct = _holding_return(
-                        closes.get(symbol, {}),
-                        cash_dividends(symbol),
-                        entry_bar.date,
-                        exit_bar.date,
-                    )
+                    change_row = listing_exits.get(symbol)
+                    if (
+                        change_row
+                        and change_row.known_to
+                        and change_row.known_to <= exit_bar.date
+                        and change_row.effective_to
+                        and change_row.effective_to <= exit_bar.date
+                    ):
+                        changes[symbol] = listing_return(
+                            symbol,
+                            entry_bar.date,
+                            exit_bar.date,
+                            listing_exits,
+                            series,
+                            cash_dividends,
+                            dividend_errors,
+                        )
+                        gain_pct = changes[symbol]["return_pct"]
+                    else:
+                        gain_pct = _holding_return(
+                            closes.get(symbol, {}),
+                            cash_dividends(symbol),
+                            entry_bar.date,
+                            exit_bar.date,
+                        )
                     if gain_pct is None:
                         missing_prices.append(symbol)
                     else:
                         returns[symbol] = gain_pct
+                if changes:
+                    cohort["listing_changes"] = changes
                 if missing_prices:
                     cohort["unavailable"] = list(
                         dict.fromkeys([*cohort["unavailable"], *missing_prices])
@@ -586,9 +618,18 @@ def screen(
                     )
                     if held and gain > -100:
                         scale = 1 + gain / 100
-                        weights = {s: target[s] * (1 + returns[s] / 100) / scale for s in held}
+                        weights = {}
+                        for s in held:
+                            listing = s
+                            factor = 1 + returns[s] / 100
+                            if s in changes:
+                                if not changes[s]["ending_symbol"]:
+                                    continue
+                                listing = changes[s]["ending_symbol"]
+                                factor = changes[s]["stock_value"] / changes[s]["entry_close"]
+                            weights[listing] = weights.get(listing, 0) + target[s] * factor / scale
                     else:
-                        weights = dict(target)
+                        weights = {}
                     if held and lag - step < step + 1:
                         traded += sum(weights.values())
                         weights = {}

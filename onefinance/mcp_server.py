@@ -1187,6 +1187,9 @@ def build_server(
         For replay, omit symbols to use membership with source, coverage_start, coverage_end
         and intervals (issuer_id, symbol, effective_from, known_from, optional effective_to,
         known_to and exit_reason). Dates refer to US closes.
+        Optional settlement on a delisting or rename supplies source, known_from,
+        settled_on, currency (USD), cash_per_share and, for stock, successor,
+        successor_exchange and conversion_ratio. Inspect cohort listing_changes.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
         Supply earnings_versions from a saved catalyst calendar with exclude_earnings_days

@@ -692,7 +692,12 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             excludes=["symbols", "--watchlist", "--symbols-file"],
             dates="US close, effective_from inclusive, effective_to exclusive. "
             "Supply all exit fields together.",
-            output=["membership", "replay.cohorts[].membership", "replay.cohorts[].unavailable"],
+            output=[
+                "membership",
+                "replay.cohorts[].membership",
+                "replay.cohorts[].unavailable",
+                "replay.cohorts[].listing_changes",
+            ],
         )
         live_filters = [
             "--min-roic-pct",

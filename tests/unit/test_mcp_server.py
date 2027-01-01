@@ -508,3 +508,18 @@ async def test_bridge_cli_and_mcp() -> None:
     )
     assert isinstance(response, CallToolResult) and response.structured_content
     assert response.structured_content["data"] == cli["data"]
+
+
+@pytest.mark.asyncio
+async def test_research_cli_and_mcp(tmp_path: Path) -> None:
+    from tests.unit.test_cli_cache_metadata import invoke
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        cli = invoke(client, ["research", "ABC,BAD", "--request-budget", "2"])
+        response = await build_server(client).call_tool(
+            "get_research", {"symbols": ["ABC", "BAD"], "request_budget": 2}
+        )
+        assert isinstance(response, CallToolResult) and response.structured_content
+        assert response.structured_content["data"] == cli["data"]
+        assert response.structured_content["metadata"]["data_quality"] == "partial"

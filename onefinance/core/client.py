@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.valuation import EnterpriseValue
@@ -1818,6 +1819,20 @@ class OneFinanceClient:
             wanted = form.strip().upper()
             result = [f for f in result if f.form_type.upper() == wanted]
         return result if limit is None else result[:limit]
+
+    def get_research(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> ResearchBatch:
+        """Bounded research calls with one shared benchmark and per-part coverage."""
+        from onefinance.core.research import Budget, run_research
+
+        return run_research(self, symbols, benchmark, max_workers, Budget(request_budget), no_cache)
 
     def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:
         """Reconcile current equity and the latest balance sheet with a vendor EV."""

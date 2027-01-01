@@ -784,6 +784,31 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         return _call("filings", lambda: c().get_sec_filings(symbol, form=form, limit=limit))
 
     @tool
+    def get_research(
+        symbols: list[str],
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Batch fundamentals, EV, quotes and 21-session relative returns.
+        Budget counts client endpoint calls, including cache hits, not HTTP requests.
+        Check rows[].errors for missing data and BUDGET_EXHAUSTED.
+        """
+        return _call(
+            "research",
+            lambda: c().get_research(
+                symbols,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+            serialize=lambda r: r.wire(),
+        )
+
+    @tool
     def get_enterprise_value(symbol: str, no_cache: bool = False) -> dict[str, Any]:
         """Compare dated market cap and balance inputs with vendor EV. Check exclusions."""
         return _call(

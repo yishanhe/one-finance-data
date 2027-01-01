@@ -49,6 +49,7 @@ from onefinance.core.models import (
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.research import ResearchBatch
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.valuation import EnterpriseValue
@@ -441,6 +442,24 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_research(
+        self,
+        symbols: list[str],
+        *,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> ResearchBatch:
+        return await asyncio.to_thread(
+            self._client.get_research,
+            symbols,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            request_budget=request_budget,
+            no_cache=no_cache,
         )
 
     async def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:

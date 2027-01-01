@@ -71,7 +71,7 @@ within a priority. Check each item in its implementation commit.
 - [x] R026 **Enterprise value bridge** (Reuse)
   Show dated equity value, debt, preferred, minority interests and available
   cash. Expose missing components and compare the result with vendor EV.
-- [ ] R059 **Batch research calls** (Reuse)
+- [x] R059 **Batch research calls** (Reuse)
   Reuse existing quote and profile batching. Add bounded concurrency, shared
   benchmark retrieval, explicit request budgets and per-symbol coverage for
   multi-part analyses.

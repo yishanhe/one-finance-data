@@ -2659,6 +2659,47 @@ def patterns(
 
 
 @app.command()
+def research(
+    symbols: list[str] = typer.Argument(..., help="Space- or comma-separated tickers."),
+    benchmark: str = typer.Option("SPY", help="Shared benchmark for 21-session comparisons."),
+    max_workers: int = typer.Option(4, min=1, max=16, help="Maximum concurrent symbols."),
+    request_budget: int = typer.Option(
+        64, min=1, help="Client calls, including batches, cache hits and explicit retries."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Batch company profiles, quotes, annual flows, ratios, EV and relative performance.
+    Inspect rows[].covered and errors. Budgets count client calls, not HTTP requests.
+
+    EXAMPLES
+      ofclient research AAPL MSFT --benchmark QQQ
+      ofclient research AAPL,MSFT --request-budget 5 --fields requests_used,rows.0.errors
+    """
+    try:
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_research(
+                [s for arg in symbols for s in arg.split(",")],
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope("research", result.wire(), {**activity.metadata, **result.metadata()}),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("research", exc)
+
+
+@app.command()
 def ev(
     symbol: str = typer.Argument(..., help="Ticker symbol"),
     no_cache: bool = no_cache_option(),

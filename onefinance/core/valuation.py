@@ -76,13 +76,17 @@ class EnterpriseValue(FinanceModel):
         )
 
 
-def load_balance(client: OneFinanceClient, symbol: str, no_cache: bool) -> BalanceSheet:
+def load_balance(
+    client: OneFinanceClient, symbol: str, no_cache: bool, charge: Callable[[], None] | None = None
+) -> BalanceSheet:
     """Prefer a single current quarterly sheet with explicit capital components."""
     candidates = client.providers.candidates("financials")
     last_error: FinanceError | None = None
     for provider in ("fmp", "edgar", None):
         if provider and provider not in candidates:
             continue
+        if charge:
+            charge()
         try:
             rows = client.get_financials(
                 symbol,
@@ -99,15 +103,21 @@ def load_balance(client: OneFinanceClient, symbol: str, no_cache: bool) -> Balan
     raise last_error or InsufficientDataError("No balance sheet available")
 
 
-def load_ratios(client: OneFinanceClient, symbol: str, no_cache: bool) -> FinancialRatios:
+def load_ratios(
+    client: OneFinanceClient, symbol: str, no_cache: bool, charge: Callable[[], None] | None = None
+) -> FinancialRatios:
     """Prefer a snapshot with EV and a stated currency."""
     if "yfinance" in client.providers.candidates("ratios"):
+        if charge:
+            charge()
         try:
             rows = client.get_ratios(symbol, provider="yfinance", no_cache=no_cache)
             if rows:
                 return rows[0]
         except FinanceError:
             pass
+    if charge:
+        charge()
     rows = client.get_ratios(symbol, no_cache=no_cache)
     if not rows:
         raise InsufficientDataError("No ratios available")

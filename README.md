@@ -384,6 +384,7 @@ ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases (CPI, jobs, GDP), no key needed
 ofclient treasury --format table            # US Treasury yield curve, no key needed
+ofclient research AAPL MSFT --benchmark QQQ  # shared performance and fundamentals
 ofclient ev AAPL                            # enterprise value and vendor comparison
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -1418,6 +1419,23 @@ indicate a restatement. Derived fields reference their inputs. History is
 limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
+
+**Batch research.** `ofclient research AAPL MSFT --benchmark QQQ` and
+`get_research(["AAPL", "MSFT"], benchmark="QQQ")` keep first-seen order and
+deduplicate symbols. Each row includes a quote, profile, ratios, EV bridge,
+up to two regular annual income statements, latest annual cash flow and a
+21-session adjusted-close return. Excess return is in percentage points
+against a single benchmark (default SPY) over the same 22 completed sessions.
+Inspect `covered`, `errors`, `ev.missing` and `ev.exclusions` before using a row.
+Coverage measures retrieved parts, not the availability of every field.
+
+`--max-workers` bounds concurrent symbols (default 4, range 1–16).
+`--request-budget` defaults to 64 client calls. Each quote or profile batch
+costs one call per chunk of up to that many workers. Cache hits and explicit
+provider retries count. Internal HTTP requests and router fallback can vary.
+When the budget runs out, completed parts remain available and the rest
+report `BUDGET_EXHAUSTED`. See `requests_used` and `benchmark_error`.
+CLI and MCP omit full statement citations here. Use `financials` for details.
 
 **Enterprise value.** `ofclient ev AAPL` and `get_enterprise_value("AAPL")`
 in Python, Async and MCP use the quote market cap or the profile market cap

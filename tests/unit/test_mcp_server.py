@@ -588,3 +588,57 @@ async def test_replay_comps_offline(tmp_path: Path) -> None:
         assert isinstance(replay, CallToolResult) and replay.structured_content
         assert replay.structured_content["data"] == data
         assert replay.structured_content["metadata"]["offline"]
+
+
+@pytest.mark.asyncio
+async def test_compact_statement_page_and_evidence(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.unit.test_comps import row_fixture
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(return_value=row_fixture().income)  # type: ignore[method-assign]
+        server = build_server(client)
+        args = {"symbol": "ABC", "metrics": ["revenue"], "limit": 1}
+        page = await server.call_tool("get_financials", args)
+        assert isinstance(page, CallToolResult) and page.structured_content
+        output = page.structured_content
+        assert output["metadata"]["total_rows"] == 2 and output["metadata"]["next_offset"] == 1
+        first = output["data"][0]
+        assert first["revenue"] == 500 and "net_income" not in first and "citations" not in first
+        second = await server.call_tool("get_financials", {**args, "offset": 1, "citations": True})
+        assert isinstance(second, CallToolResult) and second.structured_content
+        assert second.structured_content["metadata"]["next_offset"] is None
+        assert list(second.structured_content["data"][0]["citations"]) == ["revenue"]
+        drill = {"symbol": "ABC", "evidence_id": first["evidence_id"]}
+        full = await server.call_tool("get_financials", drill)
+        assert isinstance(full, CallToolResult) and full.structured_content
+        assert full.structured_content["data"][0]["citations"]["net_income"]["raw_value"] == 40
+        client.get_financials.return_value = row_fixture().income[1:]
+        for bad in (drill, {**args, "offset": -1}, {**args, "metrics": ["unknown"]}):
+            with pytest.raises(ToolError, match="INVALID_ARGUMENT"):
+                await server.call_tool("get_financials", bad)
+
+
+@pytest.mark.asyncio
+async def test_compact_comps_keep_exclusions_and_failures(tmp_path: Path) -> None:
+    from tests.unit.test_research import research_client
+
+    with research_client(tmp_path) as client:
+        server = build_server(client)
+        args = {"symbol": "ABC", "peers": ["BAD"]}
+        page = await server.call_tool(
+            "get_comps", {**args, "metrics": ["excess_return_pp"], "limit": 1}
+        )
+        assert isinstance(page, CallToolResult) and page.structured_content
+        out = page.structured_content
+        assert out["metadata"]["errors_by_symbol"]["BAD"]["quote"] == "DATA_NOT_FOUND"
+        assert out["metadata"]["next_offset"] == 1
+        assert list(out["data"]["statistics"]) == ["excess_return_pp"]
+        row = out["data"]["rows"][0]
+        assert "pe_ratio" in row["exclusions"]
+        assert list(row["metrics"]) == ["excess_return_pp"]
+        full = await server.call_tool("get_comps", {**args, "evidence_id": row["evidence_id"]})
+        assert isinstance(full, CallToolResult) and full.structured_content
+        assert full.structured_content["data"]["rows"][0]["symbol"] == "ABC"

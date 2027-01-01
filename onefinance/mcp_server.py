@@ -12,10 +12,11 @@ failed). Errors raise ``ToolError`` whose message is the JSON form of
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Never
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -26,7 +27,7 @@ from onefinance._version import __version__
 from onefinance.audit._capture import capture_cache_activity
 from onefinance.cli.format import make_envelope, records, statement_records
 from onefinance.core.client import OneFinanceClient
-from onefinance.core.errors import FinanceError
+from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import OptionChain
 from onefinance.core.quality import ratio_metadata, statement_quality
 from onefinance.core.series import PriceSeries
@@ -89,6 +90,108 @@ def _call[T](
     if quality is not None:
         metadata.update(quality(result))
     return make_envelope(command, data, metadata)
+
+
+_STATEMENT_CONTEXT = {
+    "symbol",
+    "period",
+    "period_basis",
+    "fiscal_date",
+    "fiscal_start",
+    "fiscal_year",
+    "fiscal_quarter",
+    "currency",
+    "currency_confirmed",
+    "period_days",
+    "period_kind",
+    "filing_date",
+    "accepted_at",
+    "acceptance_time_raw",
+    "fetched_at",
+    "source",
+    "as_of",
+    "citations",
+    "vintages",
+    "ltm_coverage",
+    "evidence_id",
+}
+
+
+def _compact(
+    envelope: dict[str, Any],
+    metrics: list[str] | None,
+    offset: int,
+    limit: int | None,
+    evidence_id: str | None,
+    show_citations: bool = True,
+) -> dict[str, Any]:
+    """Project serialized results without removing period, quality or failure evidence."""
+    if metrics is None and offset == 0 and limit is None and evidence_id is None:
+        return envelope
+
+    def invalid(message: str) -> Never:
+        raise ToolError(json.dumps(InvalidArgumentError(message).to_dict()))
+
+    if offset < 0 or (limit is not None and limit < 1):
+        invalid("offset must be nonnegative and limit must be positive.")
+    if evidence_id is not None and (metrics is not None or offset or limit is not None):
+        invalid("Use evidence_id without metrics, offset or limit.")
+    data = envelope["data"]
+    comps = isinstance(data, dict)
+    rows = data["rows"] if comps else data
+    selected = set(metrics or [])
+    if metrics is not None:
+        allowed = (
+            set(data["statistics"])
+            if comps
+            else {
+                key
+                for row in rows
+                for key, value in row.items()
+                if key not in _STATEMENT_CONTEXT
+                and (value is None or isinstance(value, (float, int)))
+            }
+        )
+        if not selected or selected - allowed:
+            invalid("Choose at least one valid metric. Available: " + ", ".join(sorted(allowed)))
+    indexed = []
+    for row in rows:
+        raw = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+        key = hashlib.sha256(raw).hexdigest()
+        indexed.append((key, row))
+    if evidence_id is not None:
+        page = [item for item in indexed if item[0] == evidence_id]
+        if not page:
+            invalid("Evidence unavailable. Repeat the original query to get fresh IDs.")
+        next_offset = None
+    else:
+        page = indexed[offset : offset + limit if limit is not None else None]
+        next_offset = offset + len(page) if offset + len(page) < len(rows) else None
+    output = []
+    for key, record in page:
+        current = dict(record, evidence_id=key)
+        if selected and comps:
+            current["metrics"] = {k: v for k, v in current["metrics"].items() if k in selected}
+        elif selected:
+            current = {k: v for k, v in current.items() if k in _STATEMENT_CONTEXT or k in selected}
+            for name in ("citations", "ltm_coverage", "vintages"):
+                if name in current:
+                    current[name] = {
+                        k: v for k, v in current[name].items() if k.split(".")[-1] in selected
+                    }
+        if not comps and not show_citations and evidence_id is None and "vintages" not in current:
+            current.pop("citations", None)
+        output.append(current)
+    meta = envelope["metadata"]
+    meta.update(total_rows=len(rows), rows=len(output), next_offset=next_offset)
+    if comps:
+        data["rows"] = output
+        if selected:
+            data["statistics"] = {k: v for k, v in data["statistics"].items() if k in selected}
+        meta["errors_by_symbol"] = {r["symbol"]: r["errors"] for r in rows if r["errors"]}
+    else:
+        envelope["data"] = output
+    return envelope
 
 
 def _technical(command: str, fetch: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -253,6 +356,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         citations: bool = False,
         as_of: date | None = None,
         vintages: bool = False,
+        metrics: list[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+        evidence_id: str | None = None,
     ) -> dict[str, Any]:
         """Income, balance-sheet, or cash-flow statements, newest first.
 
@@ -270,13 +377,18 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Filing and acceptance times can differ by field in comparative rows.
         Capital expenditure is a positive outlay. Check currency_confirmed,
         split_basis in citations, metadata.quality_issues and metadata.derived_candidates.
+        Select metrics and page periods with offset/limit. Follow metadata.next_offset.
+        For a full row, repeat the query with evidence_id instead of those options.
+        IDs expire when the underlying row changes.
         """
-        return _call(
+        compact = metrics is not None or offset != 0 or limit is not None or evidence_id is not None
+        envelope = _call(
             "financials",
             lambda: c().get_financials(symbol, statement, period, as_of=as_of, vintages=vintages),
             quality=statement_quality,
-            serialize=lambda rows: statement_records(rows, citations),
+            serialize=lambda rows: statement_records(rows, citations or compact),
         )
+        return _compact(envelope, metrics, offset, limit, evidence_id, citations)
 
     @tool
     def get_ratios(symbol: str, period: Period = "annual") -> dict[str, Any]:
@@ -845,6 +957,10 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         request_budget: int = 64,
         manifest: bool = False,
         no_cache: bool = False,
+        metrics: list[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+        evidence_id: str | None = None,
     ) -> dict[str, Any]:
         """Compare FY growth, margins, returns, leverage and valuations.
         Set manifest=True to support offline replay_comps.
@@ -852,8 +968,11 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
         Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
         Budget counts client endpoint calls, including cache hits, not HTTP requests.
         Check rows[].errors for missing data and BUDGET_EXHAUSTED.
+        Select metrics and page companies with offset/limit. Follow metadata.next_offset.
+        For a full row, repeat the query with evidence_id instead of those options.
+        IDs expire when the underlying row changes.
         """
-        return _call(
+        envelope = _call(
             "comps",
             lambda: c().get_comps(
                 symbol,
@@ -866,6 +985,7 @@ def build_server(client: OneFinanceClient | None = None) -> MCPServer:
             ),
             quality=lambda r: r.metadata(),
         )
+        return _compact(envelope, metrics, offset, limit, evidence_id)
 
     @tool
     def get_research(

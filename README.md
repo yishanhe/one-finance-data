@@ -68,6 +68,20 @@ onefinance ships a read-only [MCP](https://modelcontextprotocol.io) server (opti
 claude mcp add onefinance -- uvx --from 'onefinance[mcp]' ofclient mcp
 ```
 
+For smaller MCP responses, pass `metrics`, `offset` and `limit` to
+`get_financials` or `get_comps`. For example, call `get_financials` with
+`{"symbol":"AAPL","metrics":["revenue","net_income"],"limit":2}`.
+Use `metadata.next_offset` until it is null. Pages count fiscal periods
+for statements and companies for comparisons. Underlying fetches, quality
+checks and peer statistics still cover the full request. Exclusions stay
+on peer rows and `metadata.errors_by_symbol` includes failures on other pages.
+
+For full evidence, repeat the original query with the row's `evidence_id`
+in place of metrics, offset and limit. Statement drill-down includes citations.
+IDs refer to the full row including retrieval times. If the data has changed,
+the ID is rejected. Request a new page or save a comparison manifest for
+offline use.
+
 For other MCP clients (Claude Desktop, Cursor, ...), add this server entry. Put the provider keys you have in `env` and remove the others. With no keys, the keyless providers still work.
 
 ```json

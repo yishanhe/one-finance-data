@@ -96,7 +96,7 @@ within a priority. Check each item in its implementation commit.
   Return an immutable input manifest, calculation version, timestamps, source
   ages and warnings. Let another agent replay the same calculation offline.
   - [x] Capture normalized research inputs and replay comps rows and statistics.
-- [ ] R009 **Compact MCP results** (Reuse)
+- [x] R009 **Compact MCP results** (Reuse)
   Support selected metrics, period limits, pagination and evidence IDs for
   drill-down. Preserve exclusions and partial failures in compact responses.
 - [ ] R010 **Agent workflow templates** (Reuse)

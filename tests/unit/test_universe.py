@@ -460,7 +460,11 @@ def test_live_scan_combines_independent_periods_and_keeps_partial_evidence() -> 
     metrics = item["fundamentals"]["metadata"]["metrics"]
     assert metrics["short_float_pct"]["settlement_date"] == date(2025, 12, 15)
     assert metrics["revenue_yoy"]["prior_fiscal_date"] == date(2024, 12, 31)
-    assert metrics["roic"]["exclusion"]
+    assert metrics["roic"]["exclusion"] == fy.exclusions["roic"]
+    debt = metrics["roic"]["debt_evidence"]
+    assert debt["opening"]["missing"] == ["balance_sheet"]
+    assert debt["opening"]["fiscal_date"] == "2024-12-31"
+    assert debt["closing"]["fiscal_date"] == "2025-12-31"
     checks = {c["name"]: c for c in item["explanation"]["checks"]}
     assert checks["FY revenue growth"]["actual"] == "20%"
     assert checks["FY revenue growth"]["threshold"] == "x >= 20%"

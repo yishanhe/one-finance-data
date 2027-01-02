@@ -92,6 +92,8 @@ def test_annual_trends(tmp_path: Path) -> None:
     assert m["operating_margin_yoy_bps"] == pytest.approx(1000)
     assert m["incremental_operating_margin_yoy"] == 1
     assert m["roe"] == 0.4 and m["roic"] == pytest.approx(45 / 140)
+    debt = result.periods[0].roic_debt
+    assert debt and debt.complete and debt.closing.basis == "reported"
     assert m["cash_conversion"] == 1.25
     assert m["net_income_attributable_cagr_3y"] is None
 

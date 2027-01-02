@@ -455,6 +455,7 @@ def build_server(
     ) -> dict[str, Any]:
         """Measure annual and quarterly growth, margins, returns and cash conversion.
 
+        Inspect annual roic_debt for opening and closing debt evidence or exclusions.
         Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
         Set allocation=true for payouts, reinvestment and debt reduction versus positive FCF.
         Net share changes require counts on the same filing basis.

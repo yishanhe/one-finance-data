@@ -90,6 +90,25 @@ def _live_fundamentals(
                     prior_fiscal_date=fy.comparisons.get("yoy") if fy else None,
                     exclusion=fy.exclusions.get(key) if fy else "missing_annual_period",
                 )
+            if "roic" in trend_fields and fy and fy.roic_debt:
+                metrics["roic"]["debt_evidence"] = {
+                    side: evidence.model_dump(
+                        mode="json",
+                        include={
+                            "fiscal_date",
+                            "status",
+                            "value",
+                            "formula",
+                            "missing",
+                            "exclusion",
+                            "warnings",
+                        },
+                    )
+                    for side, evidence in (
+                        ("opening", fy.roic_debt.opening),
+                        ("closing", fy.roic_debt.closing),
+                    )
+                }
     if "short_float_pct" in fields:
         try:
             short = client.get_short_interest(name, provider=provider, no_cache=no_cache)

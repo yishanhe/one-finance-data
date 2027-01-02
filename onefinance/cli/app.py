@@ -882,6 +882,7 @@ def trends(
 
     EXAMPLES
       ofclient trends MSFT --limit 1
+      ofclient trends AAPL --limit 1 --fields periods.0.roic_debt
       ofclient trends AAPL --quality --limit 4 --fields quality.quarters
       ofclient trends AAPL --allocation --fields allocation.0.metrics
     """
@@ -3281,7 +3282,7 @@ def scan(
     ),
     max_pb: float | None = typer.Option(None, help="Maximum positive P/B."),
     min_roic_pct: float | None = typer.Option(
-        None, help="Minimum EDGAR fiscal-year ROIC in percent. Live only."
+        None, help="Minimum EDGAR FY ROIC in percent. Inspect debt_evidence for gaps. Live only."
     ),
     min_revenue_growth_pct: float | None = typer.Option(
         None, help="Minimum EDGAR fiscal-year revenue growth in percent vs prior year. Live only."

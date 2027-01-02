@@ -10,7 +10,7 @@ from onefinance.core.allocation import AllocationPeriod, allocation_period
 from onefinance.core.earnings_quality import EarningsQuality, build_quality
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
-from onefinance.core.quality import statement_quality
+from onefinance.core.roic_debt import RoicDebtEvidence, resolve_roic_debt
 from onefinance.core.units import Statement, unit_matches
 from onefinance.providers.edgar import reuse_statement_documents
 
@@ -26,6 +26,7 @@ class TrendPeriod(FinanceModel):
     comparisons: dict[str, date]
     metrics: dict[str, float | None]
     exclusions: dict[str, str]
+    roic_debt: RoicDebtEvidence | None = None
 
 
 class TrendHistory(FinanceModel):
@@ -68,7 +69,7 @@ def effective_tax(fy: IncomeStatement) -> float | None:
     return tax if tax is not None and 0 <= tax <= 1 else None
 
 
-def _capital(sheet: BalanceSheet | None) -> tuple[float | None, float | None]:
+def _capital(sheet: BalanceSheet | None, debt: float | None) -> tuple[float | None, float | None]:
     equity = amount(sheet, "total_equity")
     if (
         not sheet
@@ -76,14 +77,6 @@ def _capital(sheet: BalanceSheet | None) -> tuple[float | None, float | None]:
         or sheet.citations["total_equity"].source_field != "StockholdersEquity"
     ):
         return None, None
-    debt = amount(sheet, "total_debt")
-    if sheet.total_debt is None:
-        for c in statement_quality([sheet])["derived_candidates"]:
-            if c["field"] == "total_debt" and all(
-                amount(sheet, k) is not None for k in c["inputs"]
-            ):
-                debt = c["value"]
-                break
     cash = amount(sheet, "cash_and_equivalents")
     capital = (
         equity + debt - cash
@@ -191,14 +184,24 @@ def trend_period(
             if a is not None and b is not None and x is not None and y is not None and y > 0
             else None,
         )
+    debt = None
     if annual:
 
         def sheet_at(d: date) -> BalanceSheet | None:
             s = sheets.get(d)
             return s if s and s.currency == now.currency and s.symbol == now.symbol else None
 
-        opening, begin = _capital(sheet_at(now.fiscal_start - timedelta(days=1)))
-        ending, end = _capital(sheet_at(now.fiscal_date))
+        first = now.fiscal_start - timedelta(days=1)
+        debt = resolve_roic_debt(
+            sheets.get(first),
+            sheets.get(now.fiscal_date),
+            fiscal_start=now.fiscal_start,
+            fiscal_date=now.fiscal_date,
+            symbol=now.symbol,
+            currency=now.currency,
+        )
+        opening, begin = _capital(sheet_at(first), debt.opening.value)
+        ending, end = _capital(sheet_at(now.fiscal_date), debt.closing.value)
         profit = val("net_income_attributable")
         put("roe", divide(profit, _average(opening, ending)))
         tax = effective_tax(now)
@@ -209,6 +212,8 @@ def trend_period(
                 op * (1 - tax) if op is not None and tax is not None else None, _average(begin, end)
             ),
         )
+        if debt.exclusion:
+            exclusions["roic"] = debt.exclusion
         cf = flows.get(now.fiscal_date)
         if cf and (
             cf.fiscal_start != now.fiscal_start
@@ -225,6 +230,7 @@ def trend_period(
         comparisons=dates,
         metrics=metrics,
         exclusions=exclusions,
+        roic_debt=debt,
     )
 
 

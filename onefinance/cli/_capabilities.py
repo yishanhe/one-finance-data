@@ -298,6 +298,7 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "trends": [
         "ofclient trends MSFT --limit 1",
+        "ofclient trends AAPL --limit 1 --fields periods.0.roic_debt",
         "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
         "ofclient trends AAPL --allocation --fields allocation.0.metrics",
     ],
@@ -744,6 +745,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             live_only_filters=live_filters,
             live_fields=["pb_ratio", "roic", "revenue_yoy", "dividend_yield", "short_float_pct"],
             live_basis="Vendor ratios, EDGAR FY ROIC and growth, short float in percent.",
+            roic_debt="fundamentals.metadata.metrics.roic.debt_evidence",
             metadata=["fundamental_errors", "unknown_fundamentals", "fundamental_basis"],
         )
     if name in {
@@ -1362,7 +1364,10 @@ def _output_contract(name: str) -> dict[str, Any]:
                 QualityPeriod,
                 QuarterRun,
             )
+            from onefinance.core.roic_debt import DebtBalanceEvidence, RoicDebtEvidence
 
+            base["roic_debt_fields"] = describe(RoicDebtEvidence)["fields"]
+            base["debt_balance_fields"] = describe(DebtBalanceEvidence)["fields"]
             base["period_fields"] = describe(TrendPeriod)["fields"]
             base["quality_fields"] = describe(EarningsQuality)["fields"]
             base["allocation_fields"] = describe(AllocationPeriod)["fields"]

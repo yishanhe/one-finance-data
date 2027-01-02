@@ -1472,6 +1472,16 @@ ROIC divides operating income after effective tax (0–100%) by average
 parent equity plus debt less cash. Both capital endpoints must be
 positive. See `comparisons`, `exclusions` and `errors` for coverage.
 
+Check `ofclient trends AAPL --limit 1 --fields periods.0.roic_debt` for
+the opening and closing debt balances, input citations and missing fields.
+A reported total takes priority. A derived balance needs non-overlapping
+components from the same filing and issuer. Current debt and long-term
+debt can both include current maturities. Commercial paper alone cannot
+establish total short-term borrowings. Separate lease liabilities are
+not added to the reported debt scope. Comparable totals and component
+sums use the statement check tolerance of 0.5%. Conflicting or incomplete
+balances leave ROIC null. ROE can still be available.
+
 **Earnings quality.** Use `ofclient trends AAPL --quality --limit 4` or
 `get_trends("AAPL", quality=True, limit=4)` in Python, Async or MCP.
 This adds quarterly balance sheets and discrete cash flows to the EDGAR
@@ -3688,7 +3698,9 @@ annual request, which can contain TTM or snapshot fields. The vendor period
 and source apply to those ratios. Check `fundamentals.metadata.metrics`
 for field units, fiscal comparisons, exclusions and short settlement dates.
 EDGAR trends use their own filing inputs even with a forced price provider.
-Missing capital inputs leave ROIC unknown. A missing or nonpositive base
+Missing capital inputs leave ROIC unknown. Inspect
+`fundamentals.metadata.metrics.roic.debt_evidence` for each balance date,
+the calculation basis and missing components. A missing or nonpositive base
 year leaves growth unknown. No live-only filter accepts `--as-of`, `--diff`
 or `--replay`.
 

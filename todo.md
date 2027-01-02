@@ -429,7 +429,7 @@ existing ofclient commands and sharing inputs across analyses.
   MSFT's combined depreciation, amortization and other line and the combined
   investment and derivative gains line. Keep partial totals and residuals
   visible when scope or labels cannot be matched.
-- [ ] R143 **Debt evidence for fiscal-year ROIC** (Adapter)
+- [x] R143 **Debt evidence for fiscal-year ROIC** (Adapter)
   Identify which opening or closing debt component is missing in `trends`
   and `scan`. Check issuer-specific short borrowings and commercial paper
   against reported totals and overlapping maturities. Keep ROIC unknown
@@ -448,6 +448,11 @@ existing ofclient commands and sharing inputs across analyses.
   with `--no-cache`. Share the reference price, timestamp and source when
   classifying live levels. Preserve the settled close for target comparisons
   and the timestamp of any secondary source that provided market cap.
+- [ ] R148 **Borrowing scope in debt footnotes** (Adapter)
+  Match debt notes to each balance date and accession. Verify whether
+  commercial paper exhausts short borrowings or an issuer explicitly
+  discloses no other borrowings. Preserve separate finance lease amounts
+  and identify overlaps before offering lease-inclusive ROIC.
 - [ ] R140 **Analyst target vintages and split adjustments** (History)
   Extend R060 with individual target publication dates, quote units and
   source evidence for revisions over a split. Show the share of consensus

@@ -4363,7 +4363,8 @@ class OneFinanceClient:
         ttl: int | None = None,
     ) -> SectorInfo:
         """Fetch overview for a specific sector."""
-        cache_key = make_key("sector_overview", sector=sector.lower())
+        key = sector.strip().lower()
+        cache_key = make_key("sector_overview", sector=key)
 
         return self._cached_fetch(
             cache_key=cache_key,
@@ -4372,6 +4373,9 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider_name=provider,
             fetch_fn=lambda p: p.get_sector_overview(sector),
+            # Scope negative caching to this sector, as for macro series
+            # codes: one unsupported sector must not bench the rest.
+            symbol=key,
         )
 
     def get_ipo_calendar(
@@ -4932,6 +4936,10 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider_name=provider,
             fetch_fn=lambda p: p.get_macro_observations(code, start, end, vintage_date),
+            # Scope negative caching to this series code: an unknown or
+            # withdrawn code (FRED 404 -> NotSupportedError) must not bench
+            # every other series under a symbol=None key.
+            symbol=code,
         )
 
     def get_forward_estimates(

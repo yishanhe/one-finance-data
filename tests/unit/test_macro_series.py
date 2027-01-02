@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.errors import FinanceError, InvalidArgumentError, NotSupportedError
 from onefinance.core.macro_series import RawObservation, build_macro_series, search_catalog
 
 NOW = datetime(2027, 1, 2, tzinfo=UTC)
@@ -177,3 +177,58 @@ def test_copyrighted_series_flagged() -> None:
     series = build(rows, code="UMCSENT", end=date(2026, 1, 31))
     assert series.license == "copyrighted_source"
     assert "Michigan" in (series.attribution or "")
+
+
+def test_unknown_code_negative_cache_scoped_to_that_code(tmp_path: Any) -> None:
+    """A bad FRED code must not bench every other macro series.
+
+    Regression: _fetch_macro_raw passed no symbol, so the router
+    negative-cached (fred, macro_series, None) for 24 h and skipped
+    all series, including DFF/SOFR, after one unknown code.
+    """
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.providers.base import BaseProvider
+
+    class FakeFred(BaseProvider):
+        name = "fred"
+
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def is_rate_limited(self, response: Any) -> bool:
+            return False
+
+        def cooldown_for(self, response: Any) -> float:
+            return 60.0
+
+        def get_macro_observations(
+            self,
+            code: str,
+            start: date,
+            end: date,
+            vintage_date: date | None = None,
+        ) -> list[RawObservation]:
+            self.calls.append(code)
+            if code == "DEXALUS":
+                raise NotSupportedError(self.name, "macro_series")
+            return monthly(date(2026, 12, 1), [4.33])
+
+    fake = FakeFred()
+    client = OneFinanceClient(providers=[fake], cache_dir=tmp_path / "cache", audit=False)
+    try:
+        with pytest.raises(FinanceError):
+            client.get_macro_series("DEXALUS", end="2026-12-31", limit=1)
+        # The negative entry is scoped to the bad code only.
+        assert client.cache.get_negative("fred", "macro_series", "DEXALUS") is True
+        assert client.cache.get_negative("fred", "macro_series", None) is False
+        assert client.cache.get_negative("fred", "macro_series", "DFF") is False
+        # A good code still fetches afterwards.
+        series = client.get_macro_series("DFF", end="2026-12-31", limit=1)
+        assert series.observations[0].value == pytest.approx(4.33)
+        assert fake.calls == ["DEXALUS", "DFF"]
+        # And the bad code is skipped from cache, not retried.
+        with pytest.raises(FinanceError):
+            client.get_macro_series("DEXALUS", end="2026-12-31", limit=1)
+        assert fake.calls == ["DEXALUS", "DFF"]
+    finally:
+        client.close()

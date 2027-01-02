@@ -2955,6 +2955,31 @@ def build_server(
         return _call("macro", lambda: c().get_economic_calendar(start, end, country=country))
 
     @tool
+    def get_bond_relative_value(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Bond cash flows, prices, duration, spread and rate shocks.
+
+        inputs carries caller bond terms (identifier, coupon,
+        frequency, maturity, day count, call schedule, source) or
+        mode=treasury_par_reference with tenor_years for an
+        explicitly constructed par reference bond. Identifier
+        resolution is format/check-digit only. Clean/dirty prices
+        solve both ways; accrued follows the stated day count;
+        duration, convexity, DV01 and key-rate DV01 come from the
+        cash flows; the benchmark spread is a G-spread against the
+        interpolated Treasury par curve; shocks are full repricings;
+        callable bonds get yield-to-call/worst and OAS is disclosed
+        as not computed. No investment conclusion.
+        """
+        return _call(
+            "bond-relative-value",
+            lambda: c().get_bond_relative_value(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

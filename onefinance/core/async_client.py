@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.bond import BondRelativeValue
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.catalysts import CatalystCalendar
@@ -2161,6 +2162,17 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
+        )
+
+    async def get_bond_relative_value(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> BondRelativeValue:
+        """Bond cash flows, prices, duration, spread and rate shocks."""
+        return await asyncio.to_thread(
+            self._client.get_bond_relative_value, inputs, no_cache=no_cache
         )
 
     async def get_treasury_curve(

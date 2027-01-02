@@ -704,7 +704,7 @@ existing ofclient commands and sharing inputs across analyses.
   to that feed's versioned evidence. Keep it separate from R123 caller
   extracts and flag revisions unavailable from the publisher.
 
-- [ ] R090 **Bond relative value** (Source)
+- [x] R090 **Bond relative value** (Source)
   Support identifier resolution, cash flows, clean and dirty prices, accrued
   interest, duration, convexity, benchmark spread and rate shocks.
 - [ ] R091 **Fixed-income portfolios** (Source)

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.bond import BondRelativeValue
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.catalysts import CatalystCalendar
@@ -4615,6 +4616,33 @@ class OneFinanceClient:
             results = [e for e in results if (e.country or "").upper() == country_upper]
 
         return results
+
+    def get_bond_relative_value(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> BondRelativeValue:
+        """Bond cash flows, prices, duration, spread and rate shocks.
+
+        Caller terms (identifier, coupon, frequency, maturity,
+        day count, call schedule, source preserved) or an explicitly
+        constructed Treasury par reference bond at tenor_years.
+        Identifier resolution is format/check-digit only; no bond
+        reference data is looked up or invented. Clean/dirty prices
+        solve both ways, accrued follows the stated day count
+        (30/360, ACT/ACT, ACT/360, ACT/365), duration/convexity/DV01
+        and key-rate DV01 are computed from the cash flows, the
+        benchmark spread is a G-spread against the interpolated
+        Treasury par curve (source and date stated), and parallel
+        and key-rate shocks are full repricings. Callable bonds get
+        yield-to-call/worst; OAS is not computed without a volatility
+        model. Caller terms are not sent to providers or cached in
+        the shared layer. No investment conclusion.
+        """
+        from onefinance.core.bond import build_bond_relative_value
+
+        return build_bond_relative_value(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

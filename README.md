@@ -55,6 +55,7 @@ These are computed locally from free data, so they work with no API key:
 | `buyer-candidates` / `get_buyer_candidates` | Disclosed peers and adjacent companies ranked by sector fit, balance-sheet capacity and verified prior acquisitions, with reasons and missing factors; never a should-acquire conclusion. |
 | `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
 | `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
+| `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -570,6 +571,7 @@ ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as bu
 ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even synergies
 ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitivities
 ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # private vs public peers
+ofclient bond-relative-value --tenor-years 10 # constructed Treasury par reference bond
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2284,6 +2286,28 @@ Private data is not sent to any provider and not written to the
 shared cache — only peer symbols are fetched — and
 `illustrative: true` labels non-actual figures. No investment
 conclusion is made.
+
+**Bond relative value.** `ofclient bond-relative-value
+--inputs bond.json`, `ofclient bond-relative-value --tenor-years 10`
+or `get_bond_relative_value(inputs)` prices caller-supplied bond
+terms (identifier, coupon, frequency, maturity, day count, call
+schedule and source preserved) or an explicitly constructed
+semiannual Treasury par reference bond whose coupon is the
+interpolated Treasury par yield at the tenor. Identifier resolution
+is format and check-digit only — no bond reference feed is
+connected, so issuer and terms are never inferred. The result
+carries the cash-flow schedule, clean and dirty prices solving both
+yield-to-price and price-to-yield, accrued interest under 30/360,
+ACT/ACT, ACT/360 or ACT/365, Macaulay, modified and effective
+duration, convexity, DV01 and key-rate DV01, a G-spread against the
+interpolated Treasury par curve with source and date stated (par
+yields are not spot rates, so it is not a Z-spread or OAS),
+parallel and key-rate rate shocks by full repricing beside the
+duration-convexity approximation, and yield-to-call/worst for a
+complete call schedule; OAS is disclosed as not computed because no
+volatility model is supplied. Caller terms are not sent to
+providers or written to the shared cache, `illustrative: true`
+labels non-actual terms, and no investment conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

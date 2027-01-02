@@ -7678,6 +7678,91 @@ def treasury(
         _error_exit("treasury", exc)
 
 
+@app.command("bond-relative-value")
+def bond_relative_value(
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller bond terms or par-reference tenor. Use - for stdin.",
+    ),
+    tenor_years: float | None = typer.Option(
+        None,
+        "--tenor-years",
+        help="Construct a Treasury par reference bond at this tenor (no --inputs needed).",
+    ),
+    settlement: str | None = typer.Option(
+        None, "--settlement", help="Settlement date YYYY-MM-DD for the par reference."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Bond relative value: cash flows, clean/dirty prices, accrued,
+    duration, convexity, DV01, benchmark spread and rate shocks.
+    --inputs supplies caller bond terms (identifier, coupon,
+    frequency, maturity, day count 30/360, ACT/ACT, ACT/360 or
+    ACT/365, call schedule, source preserved) priced from a clean
+    price, a yield, or a spread over the Treasury curve;
+    --tenor-years instead constructs an explicit semiannual
+    Treasury par reference bond. Identifier resolution is
+    format/check-digit only, never invented reference data. The
+    benchmark spread is a G-spread against the interpolated
+    Treasury par curve with source and date stated; parallel and
+    key-rate shocks are full repricings; callable bonds get
+    yield-to-call/worst and OAS is disclosed as not computed.
+    Caller terms are not sent to providers or cached in the shared
+    layer. No investment conclusion.
+
+    EXAMPLES
+      ofclient bond-relative-value --tenor-years 10
+      ofclient bond-relative-value --inputs bond.json --fields clean_price,benchmark
+    """
+    from pathlib import Path
+
+    try:
+        inputs: dict[str, Any] | None = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        if tenor_years is not None:
+            inputs = {
+                **(inputs or {}),
+                "mode": "treasury_par_reference",
+                "tenor_years": tenor_years,
+            }
+            if settlement:
+                inputs["settlement_date"] = settlement
+        if inputs is None:
+            raise InvalidArgumentError("Supply --inputs or --tenor-years.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_bond_relative_value(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "bond-relative-value",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("bond-relative-value", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "bond-relative-value",
+            InvalidArgumentError("Cannot read bond-relative-value JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

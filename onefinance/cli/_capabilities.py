@@ -62,6 +62,7 @@ _FRESHNESS: dict[str, str] = {
     "macro-search": "A",
     "macro-series": "A",
     "treasury": "A",
+    "bond-relative-value": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -317,6 +318,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
     "search": ["ofclient search apple"],
+    "bond-relative-value": [
+        "ofclient bond-relative-value --tenor-years 10",
+        "ofclient bond-relative-value --inputs bond.json --fields clean_price,benchmark",
+    ],
     "treasury": [
         "ofclient treasury",
         "ofclient treasury --curve",
@@ -1376,6 +1381,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
+    from onefinance.core.bond import BondRelativeValue
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
@@ -1539,6 +1545,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "merger-analysis": MergerAnalysis,
         "lbo-scenarios": LboScenarios,
         "private-benchmark": PrivateBenchmark,
+        "bond-relative-value": BondRelativeValue,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2265,6 +2272,40 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "growth x exit sensitivities and reconciliation. "
                 "Negative cash/unpayable maturity is infeasible "
                 "partial; optional symbol supplies LTM EBITDA; no "
+                "investment conclusion.",
+            )
+        if name == "bond-relative-value":
+            from onefinance.core.bond import (
+                BenchmarkCurve,
+                BondInputs,
+                CallAnalysis,
+                CashFlow,
+                KeyRateExposure,
+                ShockResult,
+            )
+
+            base.update(
+                python_method="get_bond_relative_value",
+                mcp_tool="get_bond_relative_value",
+                input_schema=BondInputs.model_json_schema(),
+                cash_flow_fields=describe(CashFlow)["fields"],
+                benchmark_fields=describe(BenchmarkCurve)["fields"],
+                shock_fields=describe(ShockResult)["fields"],
+                key_rate_fields=describe(KeyRateExposure)["fields"],
+                call_fields=describe(CallAnalysis)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller bond terms (identifier format/check-digit "
+                "resolution only, coupon/frequency/maturity/day count/call "
+                "schedule with source preserved) or an explicitly constructed "
+                "semiannual Treasury par reference bond. Cash-flow schedule, "
+                "clean/dirty prices solving both ways, accrued under 30/360, "
+                "ACT/ACT, ACT/360 or ACT/365, Macaulay/modified/effective "
+                "duration, convexity, DV01 and key-rate DV01, G-spread "
+                "against the interpolated Treasury par curve (source/date "
+                "stated, not a Z-spread/OAS), parallel and key-rate shocks "
+                "by full repricing, yield-to-call/worst for a complete call "
+                "schedule; OAS disclosed as not computed. Caller terms are "
+                "not sent to providers or cached in the shared layer; no "
                 "investment conclusion.",
             )
         if name == "private-benchmark":

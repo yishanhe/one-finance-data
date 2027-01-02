@@ -127,6 +127,7 @@ from onefinance.core.models import (
 from onefinance.core.news import NewsPage
 from onefinance.core.quality import usable_ratios, usable_statement
 from onefinance.core.router import ProviderRouter
+from onefinance.core.units import foreign_filing
 from onefinance.options.core import IVRankResult
 from onefinance.providers.base import BaseProvider, QuoteBatch
 
@@ -1349,6 +1350,14 @@ class OneFinanceClient:
                     rows[0] = rows[0].model_copy(update={"prospectus_coverage": coverage})
             else:
                 rows = p.get_financials(sym, statement, period)
+                # SEC company facts can lag foreign issuers by years. Keep them
+                # out of default routing so they never hide a newer statement.
+                if params["provider"] is None and any(foreign_filing(row) for row in rows):
+                    raise ProviderError(
+                        "DATA_NOT_FOUND",
+                        f"Foreign SEC filings for {sym} require provider='edgar'.",
+                        provider=p.name,
+                    )
             # Keep the latest window's diagnostics when every LTM metric has gaps.
             if not any(usable_statement(row) or row.ltm_coverage for row in rows):
                 raise ProviderError(
@@ -3259,6 +3268,7 @@ class OneFinanceClient:
         (issuer_id, symbol, sector, effective_from, known_from, optional industry, cik
         and effective_to/known_to/exit_reason). Pin known_at to the same YYYY-MM-DD on
         every page. Revenue shares describe covered peers only. Inspect missing rows.
+        Foreign filers need dated FX or listing evidence in membership.conversions.
         """
         from onefinance.core.sector import compare_sector
 

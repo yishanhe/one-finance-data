@@ -2310,6 +2310,17 @@ limited to observations still present in SEC Company Facts. This reconstructs
 filing availability, not the historical state of the SEC API or historical
 ratio and screening data.
 
+**Foreign issuers.** `ofclient financials ASML --provider edgar` reads 20-F
+and 6-K company facts in US GAAP or IFRS. Add `--as-of` for a past cutoff.
+Each row keeps the reporting currency and ordinary-share basis. When a filing
+also shows a convenience translation, the currency that covers every reported
+period is used. If that is ambiguous, the filing is a gap. SEC data
+for these issuers can be years old and often lacks quarters, so compare
+`fiscal_date` with today. Default routing, `ev` and `earnings-preview` do not
+use these rows. `ltm` flows stay empty without supporting interim periods.
+Historical price ratios return `fx_conversion_required` or
+`listing_conversion_required`. 40-F statements are not supported.
+
 **Issuer and listing identity.** Run `ofclient identity GOOG GOOGL` or
 `get_identity(["GOOG", "GOOGL"])` before batching research. It keeps the
 listings separate and flags shared issuers by ten-digit CIK. The FMP
@@ -2410,6 +2421,26 @@ Each ranked row carries base-unit values, derivation and filing evidence.
 Revenue shares and the sum of squared percentage shares (HHI, 0–10,000)
 describe the covered peers only. Treat this as a proxy. A partial roster,
 missing filings and different fiscal end dates can distort comparisons.
+
+**Foreign issuer comparisons.** Values from 20-F filers need explicit
+conversions. Add `conversions` to the same roster. This rate is illustrative.
+
+```json
+"conversions": [
+  {"symbol":"ASML", "cik":"0000937966", "fiscal_date":"2024-12-31",
+   "known_from":"2025-01-02", "source":"Example FX table", "currency":"EUR",
+   "usd_per_unit":1.08, "fx_basis":"period_average", "shares_per_listed_unit":1.0}
+]
+```
+
+Use `period_average` for income and cash flow, and `period_end` for balance
+sheets. `shares_per_listed_unit` is the number of ordinary shares per listed
+unit and applies to EPS and share counts only. Supply one entry per symbol
+and fiscal date. An entry with `known_from` after the cutoff is ignored.
+Converted rows keep `reported_value`, `reported_unit`, `conversion` and
+`conversion_formula`. Rows without a usable conversion stay in `missing` as
+`fx_conversion_required`, `listing_conversion_required` or
+`conversion_identity_mismatch`. The client does not check the supplied rates.
 
 **Peer comparison.** `ofclient comps AAPL --peers MSFT,GOOGL` or
 `get_comps("AAPL", ["MSFT", "GOOGL"])` returns the target first, then

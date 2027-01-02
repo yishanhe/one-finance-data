@@ -1987,6 +1987,8 @@ def financials(
       For discrete Q3 see prospectus_coverage for draft checks and gaps.
       Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
       enter the next session. --vintages includes revisions and citations.
+      Use --provider edgar for 20-F and 6-K facts in the reporting currency
+      and ordinary-share basis. These can be old, so check fiscal_date.
       Check period_basis for issuer vs calendar labels. Only sum discrete
       quarterly flows. A quarterly request can include period_kind=ytd.
       Productive asset purchases can include intangibles. Inspect
@@ -4963,7 +4965,7 @@ def screen(
 def sector(
     name: str = typer.Argument(..., help="Sector name (e.g. 'technology')"),
     membership: str | None = typer.Option(
-        None, help="Dated sector membership JSON for annual comparisons."
+        None, help="Dated sector membership JSON, with optional FX and listing conversions."
     ),
     years: str | None = typer.Option(
         None, help="Comma-separated fiscal-end calendar years (1–10)."

@@ -207,6 +207,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient financials NVDA --statement cashflow --provider edgar --citations --limit 1",
         "ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1",
         "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
+        "ofclient financials ASML --provider edgar --citations --limit 1",
         "ofclient financials AAPL --as-of 2024-11-01 --vintages --limit 2",
         "ofclient financials AAPL --statement cashflow --period discrete --citations --limit 4",
         "ofclient financials AAPL --period ltm --statement cashflow --as-of 2026-08-02 --citations",
@@ -711,14 +712,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             event_fields=list(Catalyst.model_fields),
         )
     if name == "sector":
-        from onefinance.core.membership import Membership
-        from onefinance.core.sector import LINES
+        from onefinance.core.sector import LINES, SectorMembership
 
         capability["comparison"] = dict(
             python_method="get_sector_comparison",
             mcp_tool="get_sector_comparison",
             requires=["--membership", "--years", "--known-at"],
-            membership=Membership.model_json_schema(),
+            membership=SectorMembership.model_json_schema(),
             metrics=LINES,
             output=[
                 "known_at",
@@ -728,6 +728,10 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
                 "years[].statistics",
                 "years[].concentration",
                 "years[].rows",
+                "years[].rows[].reported_value",
+                "years[].rows[].reported_unit",
+                "years[].rows[].conversion",
+                "years[].rows[].conversion_formula",
                 "years[].missing",
                 "years[].unclassified",
                 "years[].page_limited",

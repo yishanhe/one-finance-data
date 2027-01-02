@@ -9,6 +9,13 @@ from onefinance.core.models import BalanceSheet, CashFlow, IncomeStatement, Stat
 
 type Statement = IncomeStatement | BalanceSheet | CashFlow
 
+FOREIGN_FORMS = {"20-F", "20-F/A", "6-K", "6-K/A"}
+
+
+def foreign_filing(row: Statement) -> bool:
+    """True when facts use an issuer's ordinary-share basis from a 20-F or 6-K."""
+    return any(ref.form in FOREIGN_FORMS for ref in row.citations.values())
+
 
 def statement_unit(field: str, currency: str) -> str:
     if field.startswith(("weighted_avg_shares_", "shares_")):

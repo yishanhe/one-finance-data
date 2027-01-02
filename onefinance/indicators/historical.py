@@ -16,7 +16,7 @@ from onefinance.core.models import (
     PriceBar,
 )
 from onefinance.core.quality import statement_quality
-from onefinance.core.units import Statement, unit_matches
+from onefinance.core.units import Statement, foreign_filing, unit_matches
 from onefinance.providers.edgar import reuse_statement_documents
 
 if TYPE_CHECKING:
@@ -92,7 +92,6 @@ def _snapshot(
             and r.as_of == end
             and r.fiscal_date <= end
             and r.currency_confirmed
-            and r.currency == "USD"
         ]
 
     income = (
@@ -139,7 +138,10 @@ def _snapshot(
                 return None
         elif not ref.filed or ref.filed >= end:
             return None
-        if key == "total_equity" and ref.source_field != "StockholdersEquity":
+        if key == "total_equity" and ref.source_field not in {
+            "StockholdersEquity",
+            "EquityAttributableToOwnersOfParent",
+        }:
             return None
         if key in {"eps_diluted", "shares_outstanding_end"} and not ref.split_basis:
             return None
@@ -171,7 +173,15 @@ def _snapshot(
             opening = sheets.get(income.fiscal_start - timedelta(days=1))
             a = fact(opening, "total_equity", "opening_equity")
             b = fact(sheet, "total_equity")
-            if profit is not None and a and b and min(a, b) > 0:
+            if (
+                profit is not None
+                and a
+                and b
+                and min(a, b) > 0
+                and opening
+                and sheet
+                and opening.currency == sheet.currency == income.currency
+            ):
                 values["return_on_equity"] = 2 * profit / (a + b)
     if "debt_to_equity" in fields and sheet:
         debt = fact(sheet, "total_debt")
@@ -193,6 +203,11 @@ def _snapshot(
         close, reason = cutoff_close(
             symbol, end, bar, actions, income.fiscal_date if income else None, evidence
         )
+        # The listed security can be an ADS even when the filing uses USD.
+        if any(r and r.currency != "USD" for r in (income, sheet)):
+            close, reason = None, "fx_conversion_required"
+        elif any(r and foreign_filing(r) for r in (income, sheet)):
+            close, reason = None, "listing_conversion_required"
         if close is None:
             exclusions.update({k: reason for k in fields & _PRICE_FIELDS})
         else:
@@ -220,6 +235,7 @@ def _snapshot(
                             if isinstance(r, CashFlow)
                             and r.period_kind == "annual"
                             and r.fiscal_date == fiscal
+                            and r.currency == income.currency
                             and r.fiscal_start == income.fiscal_start
                         ),
                         None,

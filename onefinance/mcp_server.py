@@ -953,6 +953,7 @@ def build_server(
         as_of restricts EDGAR facts to a completed US session. vintages=true
         returns each eligible observation and the selected citations. Either
         option restricts routing to EDGAR. Date-only filings need a later session.
+        With as_of, 20-F and 6-K rows keep the reporting currency and ordinary shares.
         Set citations=true for per-field provider sources, raw values and derived formulas.
         Check period_basis for issuer vs calendar labels and period_kind before
         summing flows. Quarterly requests can include cumulative ytd amounts.
@@ -2223,6 +2224,7 @@ def build_server(
         (issuer_id, symbol, sector, effective_from, known_from, optional industry, cik
         and effective_to/known_to/exit_reason). Pin known_at to the same YYYY-MM-DD on
         every page. Revenue shares describe covered peers only. Inspect missing rows.
+        Foreign filers need dated FX or listing evidence in membership.conversions.
         """
         return _technical(
             "sector",

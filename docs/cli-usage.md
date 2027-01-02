@@ -1547,6 +1547,26 @@ Revenue shares and the sum of squared percentage shares (HHI, 0–10,000)
 describe the covered peers only. Treat this as a proxy. A partial roster,
 missing filings and different fiscal end dates can distort comparisons.
 
+**Foreign issuer comparisons.** Values from 20-F filers need explicit
+conversions. Add `conversions` to the same roster. This rate is illustrative.
+
+```json
+"conversions": [
+  {"symbol":"ASML", "cik":"0000937966", "fiscal_date":"2024-12-31",
+   "known_from":"2025-01-02", "source":"Example FX table", "currency":"EUR",
+   "usd_per_unit":1.08, "fx_basis":"period_average", "shares_per_listed_unit":1.0}
+]
+```
+
+Use `period_average` for income and cash flow, and `period_end` for balance
+sheets. `shares_per_listed_unit` is the number of ordinary shares per listed
+unit and applies to EPS and share counts only. Supply one entry per symbol
+and fiscal date. An entry with `known_from` after the cutoff is ignored.
+Converted rows keep `reported_value`, `reported_unit`, `conversion` and
+`conversion_formula`. Rows without a usable conversion stay in `missing` as
+`fx_conversion_required`, `listing_conversion_required` or
+`conversion_identity_mismatch`. The client does not check the supplied rates.
+
 **Growth and profitability.** `ofclient trends MSFT --limit 3` and
 `get_trends("MSFT", limit=3)` return up to three regular fiscal years
 followed by three discrete quarters from EDGAR. Read `periods[].metrics`

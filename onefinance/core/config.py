@@ -43,8 +43,9 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
         "finnhub",
         "nasdaq",
     ],
-    # EDGAR is keyless + SEC-authoritative; it NotSupporteds cleanly for ETFs/foreign
-    # filers and falls through to fmp, so it is safe to lead with for free users.
+    # EDGAR is keyless + SEC-authoritative; it NotSupporteds cleanly for ETFs,
+    # the client skips foreign filers, and both fall through to fmp, so it is safe
+    # to lead with for free users.
     "financials": ["edgar", "fmp", "finnhub", "alpha_vantage", "yfinance"],
     "info": ["fmp", "finnhub", "massive", "alpha_vantage", "twelve_data", "yfinance"],
     "infos": ["fmp", "finnhub", "massive", "alpha_vantage", "twelve_data", "yfinance"],

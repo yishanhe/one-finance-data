@@ -20,6 +20,7 @@ from onefinance.core.models import (
     Quote,
 )
 from onefinance.core.trends import amount, divide
+from onefinance.core.units import foreign_filing
 from onefinance.options.atm import AtmPair, atm_pair
 
 if TYPE_CHECKING:
@@ -216,6 +217,10 @@ def build_preview(
                 or fy.fiscal_date > today
             ):
                 continue
+            # Ordinary-share EPS is not comparable with listed-unit consensus.
+            if foreign_filing(fy):
+                errors["quarters"] = "LISTING_CONVERSION_REQUIRED"
+                break
             revenue = amount(fy, "revenue")
             quarters.append(
                 QuarterPrint(

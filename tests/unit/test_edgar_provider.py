@@ -264,7 +264,7 @@ class TestSupports:
 
 
 class TestUnservable:
-    """EDGAR can only serve US 10-K/10-Q filers — everything else must signal
+    """Filers without supported, attributable facts must signal
     NotSupportedError (router falls through + negative-caches, no cooldown),
     never ProviderError (cooldown) or [] (caches an empty success)."""
 
@@ -274,8 +274,10 @@ class TestUnservable:
             with pytest.raises(NotSupportedError):
                 provider.get_financials("ZZZZ", "income", "annual")
 
-    def test_foreign_filer_not_supported(self, provider: SecEdgarProvider) -> None:
-        # Valid CIK + companyfacts, but only 20-F facts (no 10-K/10-Q) → the
+    def test_foreign_facts_without_accession_not_supported(
+        self, provider: SecEdgarProvider
+    ) -> None:
+        # A 20-F fact without an accession has no verifiable currency, so the
         # parse yields zero periods. Must raise NotSupportedError, not return [].
         adr_facts = {
             "facts": {

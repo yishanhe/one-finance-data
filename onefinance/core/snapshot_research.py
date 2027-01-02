@@ -28,6 +28,7 @@ from onefinance.core.models import (
 from onefinance.core.preview import prints
 from onefinance.core.research import ResearchRow, load_annual
 from onefinance.core.series import quotation
+from onefinance.core.units import foreign_filing
 from onefinance.core.valuation import EnterpriseValue, bridge, load_balance, load_ratios
 
 if TYPE_CHECKING:
@@ -224,6 +225,9 @@ def _valuation(
                 ),
                 None,
             )
+            # Ordinary shares can differ from the quoted depositary share.
+            if share_sheet and foreign_filing(share_sheet):
+                share_sheet, share_error = None, "listing_conversion_required"
     meta = _status(
         snapshot,
         [q, profile, ratios, sheet, share_sheet, *income[:2], *cash[:1]],

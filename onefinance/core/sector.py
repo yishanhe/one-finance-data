@@ -5,13 +5,16 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date
 from math import isfinite
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, Self
+
+from pydantic import Field, model_validator
 
 from onefinance.core.comps import _percentile
 from onefinance.core.errors import FinanceError, InvalidArgumentError
-from onefinance.core.membership import Interval, Membership
+from onefinance.core.membership import Day, Interval, Label, Membership
+from onefinance.core.models import Currency, FinanceModel, Symbol
 from onefinance.core.series import daily_window
-from onefinance.core.units import Statement, statement_unit, unit_matches
+from onefinance.core.units import FOREIGN_FORMS, Statement, statement_unit, unit_matches
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -48,8 +51,45 @@ LINES = {
 Row = dict[str, Any]
 
 
+class Conversion(FinanceModel):
+    """Dated caller evidence for one filing end and listed security."""
+
+    symbol: Symbol
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+    fiscal_date: Day
+    known_from: Day
+    source: Label
+    currency: Currency
+    usd_per_unit: float | None = Field(default=None, strict=True, gt=0, allow_inf_nan=False)
+    fx_basis: Literal["period_average", "period_end"] | None = None
+    shares_per_listed_unit: float | None = Field(
+        default=None, strict=True, gt=0, allow_inf_nan=False
+    )
+
+    @model_validator(mode="after")
+    def validate_rates(self) -> Self:
+        if (self.usd_per_unit is None) != (self.fx_basis is None):
+            raise ValueError("Supply usd_per_unit and fx_basis together.")
+        if self.currency == "USD" and self.usd_per_unit is not None:
+            raise ValueError("USD amounts need no FX conversion.")
+        if self.usd_per_unit is not None and self.known_from < self.fiscal_date:
+            raise ValueError("FX evidence cannot predate the end of its period.")
+        if self.usd_per_unit is None and self.shares_per_listed_unit is None:
+            raise ValueError("Supply an FX rate or a listing ratio.")
+        return self
+
+
+class SectorMembership(Membership):
+    conversions: list[Conversion] = Field(default_factory=list)
+
+
 def _observation(
-    member: Interval, rows: list[Statement], year: int, metric: str, statement: str
+    member: Interval,
+    rows: list[Statement],
+    year: int,
+    metric: str,
+    statement: str,
+    conversions: dict[tuple[str, date], Conversion],
 ) -> Row:
     base: Row = dict(symbol=member.symbol, issuer_id=member.issuer_id, cik=member.cik)
     kind = "instant" if statement == "balance" else "annual"
@@ -64,11 +104,7 @@ def _observation(
         return dict(base, missing_reason="missing_value")
     if not cite:
         return dict(base, missing_reason="missing_citation")
-    if (
-        not row.currency_confirmed
-        or row.currency != "USD"
-        or not unit_matches(metric, cite.unit, "USD")
-    ):
+    if not row.currency_confirmed or not unit_matches(metric, cite.unit, row.currency):
         return dict(base, missing_reason="incompatible_unit")
     evidence = {}
     for key in cite.inputs or (metric,):
@@ -79,10 +115,38 @@ def _observation(
             return dict(base, missing_reason="issuer_mismatch")
         if fact.end != row.fiscal_date or fact.start != row.fiscal_start:
             return dict(base, missing_reason="period_mismatch")
-        if not unit_matches(key, fact.unit, "USD"):
+        if not unit_matches(key, fact.unit, row.currency):
             return dict(base, missing_reason="incompatible_unit")
         base["cik"] = fact.cik
         evidence[key] = fact.model_dump(exclude_none=True, exclude_defaults=True)
+    conversion = conversions.get((member.symbol, row.fiscal_date))
+    unit = statement_unit(metric, row.currency)
+    fx = row.currency != "USD" and unit != "shares"
+    listing = cite.form in FOREIGN_FORMS and unit != row.currency
+    if fx or listing:
+        base.update(reported_value=value, reported_unit=unit)
+        if conversion and (conversion.cik != base["cik"] or conversion.currency != row.currency):
+            return dict(base, missing_reason="conversion_identity_mismatch")
+        formula = "reported_value"
+        if fx:
+            basis = "period_end" if statement == "balance" else "period_average"
+            if not conversion or not conversion.usd_per_unit or conversion.fx_basis != basis:
+                return dict(base, missing_reason="fx_conversion_required")
+            value *= conversion.usd_per_unit
+            formula += " * usd_per_unit"
+        if listing:
+            if not conversion or not conversion.shares_per_listed_unit:
+                return dict(base, missing_reason="listing_conversion_required")
+            if unit == "shares":
+                value /= conversion.shares_per_listed_unit
+                formula += " / shares_per_listed_unit"
+            else:
+                value *= conversion.shares_per_listed_unit
+                formula += " * shares_per_listed_unit"
+        if not isfinite(value):
+            return dict(base, missing_reason="invalid_converted_value")
+        assert conversion is not None
+        base.update(conversion=conversion.model_dump(exclude_none=True), conversion_formula=formula)
     return dict(base, value=value, derivation=cite.formula or "reported", evidence=evidence)
 
 
@@ -160,7 +224,15 @@ def compare_sector(
         or len(set(years)) != len(years)
     ):
         raise InvalidArgumentError("Supply 1–10 distinct calendar years through known_at.")
-    roster = Membership.parse(membership)
+    roster = SectorMembership.parse(membership)
+    conversions = {}
+    for item in roster.conversions:
+        if item.known_from > cutoff:
+            continue
+        key = item.symbol, item.fiscal_date
+        if key in conversions:
+            raise InvalidArgumentError("Supply one conversion per symbol and fiscal date.")
+        conversions[key] = item
     groups = []
     fetched = {}
     failures = {}
@@ -201,7 +273,7 @@ def compare_sector(
                 symbol=m.symbol, issuer_id=m.issuer_id, cik=m.cik, missing_reason=failures[m.symbol]
             )
             if m.symbol in failures
-            else _observation(m, fetched[m.symbol], day.year, metric, statement)
+            else _observation(m, fetched[m.symbol], day.year, metric, statement, conversions)
             for m in peers
         ]
         group = _rank(observations, metric, offset, limit)
@@ -218,11 +290,11 @@ def compare_sector(
             statement=statement,
             base_unit=unit,
             unit_group={"USD": "currency", "USD/shares": "per_share", "shares": "shares"}[unit],
-            membership=roster.model_dump(exclude={"intervals"}),
+            membership=roster.model_dump(exclude={"intervals", "conversions"}),
             years=results,
         ),
         metadata=dict(
-            sources=["edgar"] if fetched else [],
+            sources=(["edgar"] if fetched else []) + (["caller"] if conversions else []),
             requested=symbols,
             partial=partial,
             fetched_at=min(

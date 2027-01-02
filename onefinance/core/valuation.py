@@ -19,6 +19,7 @@ from onefinance.core.models import (
     StatementCitation,
 )
 from onefinance.core.quality import statement_quality
+from onefinance.core.units import foreign_filing
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -97,6 +98,9 @@ def load_balance(
             )
         except FinanceError as exc:
             last_error = exc
+            continue
+        # Foreign SEC facts can trail the routed quarterly sheet by years.
+        if provider == "edgar" and rows and foreign_filing(rows[0]):
             continue
         if rows and isinstance(rows[0], BalanceSheet):
             return rows[0]

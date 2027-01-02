@@ -573,7 +573,7 @@ existing ofclient commands and sharing inputs across analyses.
   source fields and compare the same ownership scope. Keep minority interest
   separate and preserve evidence for mismatched definitions.
 
-- [ ] R023 **Foreign issuer coverage** (Adapter)
+- [x] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.
   Require explicit FX and listing conversions for cross-border comparisons.
 - [ ] R108 **Additional consensus sources** (Source)

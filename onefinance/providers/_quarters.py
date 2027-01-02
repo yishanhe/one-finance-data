@@ -97,7 +97,11 @@ def discrete_quarters(
             continue
         start = previous.fiscal_date + timedelta(days=1)
         direct = output.get(current.fiscal_date)
-        if direct and (direct.fiscal_start != start or direct.fiscal_quarter != q):
+        if direct and (
+            direct.fiscal_start != start
+            or direct.fiscal_quarter != q
+            or direct.currency != current.currency
+        ):
             continue
         refs = dict(direct.citations) if direct else {}
         history = dict(direct.vintages) if direct else {}

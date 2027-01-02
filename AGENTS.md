@@ -112,7 +112,9 @@ These are observed API facts, not visible from the code alone.
   without it). Expirations and chains paginate through `next_url`.
 - **SEC EDGAR** needs no key but requires a descriptive User-Agent
   (`EDGAR_USER_AGENT`) and allows 10 requests per second. It covers 10-K/10-Q
-  filers only. Quarterly statements omit Q4, because Q4 is filed only inside the
+  filers, plus 20-F/6-K facts on explicit request. On 2027-01-01 the foreign facts
+  ended at FY2024 for TSM and at June 2025 for AZN and SHEL quarters, so default
+  routing skips them. Quarterly statements omit Q4, because Q4 is filed only inside the
   10-K full year.
 
 ## API keys

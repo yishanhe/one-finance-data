@@ -12,7 +12,7 @@ Statements are reconstructed from raw XBRL facts:
   * Periods are keyed by each fact's own ``end`` date plus a duration filter,
     because a filing's ``fy``/``fp`` context is unreliable (a 10-Q's fact list
     includes prior-year comparatives tagged with the *filing's* fy/fp).
-  * Annual = 10-K facts spanning ~a year; quarterly = 10-Q facts spanning
+  * Annual = 10-K or 20-F facts spanning ~a year. Quarterly = 10-Q or 6-K facts spanning
     ~a quarter (the discrete ~90-day fact, not the year-to-date cumulative one
     that shares the same fp).
   * Quarterly mode only returns reported quarters. Discrete mode can derive
@@ -21,11 +21,9 @@ Statements are reconstructed from raw XBRL facts:
     operating cash flow) is present, so we never report a real company's
     revenue as 0.0.
 
-Coverage is **US 10-K/10-Q filers only**. Symbols EDGAR structurally can't
-serve — ETFs/non-filers (no CIK) and 20-F/40-F foreign filers / ADRs (CIK but
-no 10-K/10-Q facts) — raise ``NotSupportedError``, so the router falls through
-to the next provider and negative-caches the symbol, rather than benching
-EDGAR in cooldown or caching an empty result over a provider that can serve it.
+Foreign filings require supported SEC companyfacts and an unambiguous monetary
+unit. Ordinary share data retains the issuer basis without an ADS conversion.
+The client uses these rows only for explicit EDGAR or historical requests.
 """
 
 from __future__ import annotations
@@ -54,6 +52,7 @@ from onefinance.core.models import (
 from onefinance.core.units import Statement
 from onefinance.providers._filing_text import filing_text
 from onefinance.providers._fiscal import acceptance, optional_date, statement_period
+from onefinance.providers._foreign_facts import IFRS_TAGS, statement_facts
 from onefinance.providers._http import HttpProviderMixin
 from onefinance.providers._ltm import latest_ltm
 from onefinance.providers._quarters import discrete_quarters
@@ -145,6 +144,8 @@ _INCOME_TAGS: dict[str, list[str]] = {
 }
 _BALANCE_TAGS: dict[str, list[str]] = {
     "total_assets": ["Assets"],
+    "total_current_assets": ["AssetsCurrent"],
+    "total_current_liabilities": ["LiabilitiesCurrent"],
     "inventory": ["InventoryNet"],
     "total_liabilities": ["Liabilities"],
     "total_equity": [
@@ -158,6 +159,8 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
         "NetCashProvidedByUsedInOperatingActivities",
         "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
     ],
+    "investing_cash_flow": ["NetCashProvidedByUsedInInvestingActivities"],
+    "financing_cash_flow": ["NetCashProvidedByUsedInFinancingActivities"],
     "productive_asset_purchases": ["PaymentsToAcquireProductiveAssets"],
     "capital_expenditure": [
         "PaymentsToAcquirePropertyPlantAndEquipment",
@@ -256,6 +259,19 @@ def _filing_order(fact: dict[str, Any], accepted: dict[str, str]) -> tuple[date,
     return filed, stamp or datetime.max.replace(tzinfo=UTC), accession
 
 
+_CONTEXT_TAGS = {
+    "Assets",
+    "NetIncomeLoss",
+    *_INCOME_TAGS["revenue"],
+    *_CASHFLOW_TAGS["operating_cash_flow"],
+    "ifrs-full:Assets",
+    "ifrs-full:ProfitLoss",
+    "ifrs-full:Revenue",
+    "ifrs-full:RevenueFromContractsWithCustomers",
+    "ifrs-full:CashFlowsFromUsedInOperatingActivities",
+}
+
+
 def _period_contexts(
     gaap: dict[str, Any], report_dates: dict[str, date]
 ) -> dict[date, dict[str, Any]]:
@@ -267,17 +283,11 @@ def _period_contexts(
     """
     facts = []
     last: dict[str, date] = {}
-    for tag in (
-        "Assets",
-        "NetIncomeLoss",
-        *_INCOME_TAGS["revenue"],
-        *_CASHFLOW_TAGS["operating_cash_flow"],
-    ):
-        units = (gaap.get(tag) or {}).get("units") or {}
-        for fact in units.get("USD") or []:
+    for tag in sorted(_CONTEXT_TAGS):
+        for fact in gaap.get(tag, []):
             end = optional_date(fact.get("end"))
             form = str(fact.get("form", ""))
-            if end is None or not form.startswith(("10-Q", "10-K")):
+            if end is None:
                 continue
             key = fact.get("accn") or f"{form}:{fact.get('filed', end)}"
             last[key] = max(end, last.get(key, end))
@@ -309,8 +319,8 @@ def _citation(
         cik=f"{cik:010d}",
         source_field=fact["tag"],
         raw_value=_safe_float(fact["val"]),
-        split_basis=accession if fact["unit"] in {"USD/shares", "shares"} else None,
-        tag="us-gaap:" + fact["tag"],
+        split_basis=accession if fact["unit"].endswith("shares") else None,
+        tag=f"{fact['taxonomy']}:{fact['tag']}",
         unit=fact["unit"],
         form=fact["form"],
         accession=accession,
@@ -536,13 +546,21 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             if not prospectus_rows:
                 raise NotSupportedError(self.name, "financials", http_status=404) from exc
             facts = {}
-        gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+        taxonomies = facts.get("facts") or {}
+        gaap = dict(taxonomies.get("us-gaap") or {})
+        ifrs = taxonomies.get("ifrs-full") or {}
+        gaap.update({f"ifrs-full:{tag}": data for tag, data in ifrs.items()})
 
         tag_map = {
             "income": _INCOME_TAGS,
             "balance": _BALANCE_TAGS,
             "cashflow": _CASHFLOW_TAGS,
         }[statement]
+        if ifrs:
+            tag_map = {
+                key: [*tags, *("ifrs-full:" + t for t in IFRS_TAGS.get(key, []))]
+                for key, tags in tag_map.items()
+            }
         anchor = next(iter(tag_map))
 
         report_dates: dict[str, date] = {}
@@ -562,16 +580,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 logger.debug("SEC submission times unavailable for %s", sym)
         if as_of is not None:
             tags = {tag for options in tag_map.values() for tag in options}
-            tags.update(
-                (
-                    "Assets",
-                    "NetIncomeLoss",
-                    *_INCOME_TAGS["revenue"],
-                    *_CASHFLOW_TAGS["operating_cash_flow"],
-                )
-            )
-            gaap = _available_facts(gaap, as_of, accepted, tags)
-        contexts = _period_contexts(gaap, report_dates)
+            gaap = _available_facts(gaap, as_of, accepted, tags | _CONTEXT_TAGS)
+        selected = statement_facts(gaap, tag_map, _CONTEXT_TAGS)
+        contexts = _period_contexts(selected, report_dates)
 
         def rows_for(mode: str) -> list[IncomeStatement | BalanceSheet | CashFlow]:
             periodic = self._statement_rows(
@@ -579,7 +590,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 cik,
                 statement,
                 mode,
-                gaap,
+                selected,
                 tag_map,
                 contexts,
                 report_dates,
@@ -610,7 +621,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         if not results and (
             contexts or prospectus_rows or as_of is not None or period in {"discrete", "ytd", "ltm"}
         ):
-            # A missing period or statement for a known 10-K/Q filer must not
+            # A missing period or statement for a known filer must not
             # negative-cache other statements under the same financials endpoint.
             raise ProviderError(
                 "DATA_NOT_FOUND",
@@ -620,12 +631,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 retry_safe=False,
             )
         if not results:
-            # A successful companyfacts fetch with no matching 10-K/10-Q facts
-            # means EDGAR structurally can't serve this symbol — e.g. a 20-F/40-F
-            # foreign filer (ADR) or non-filer. Signal NotSupportedError (not an
-            # empty success) so the router falls through to the next provider and
-            # negative-caches this symbol, rather than caching an empty result
-            # over a provider that *can* serve it.
+            # No eligible filing anchors in the supported taxonomies.
             raise NotSupportedError(self.name, "financials")
 
         results.sort(key=lambda s: s.fiscal_date, reverse=True)
@@ -653,7 +659,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         is_duration = statement != "balance"
         anchor = next(iter(tag_map))
         prior_ends = sorted(
-            end for end, ctx in contexts.items() if not annual or ctx["form"].startswith("10-K")
+            end
+            for end, ctx in contexts.items()
+            if not annual or ctx["form"].startswith(("10-K", "20-F"))
         )
         starts = {end: prev + timedelta(days=1) for prev, end in pairwise(prior_ends)}
 
@@ -681,9 +689,17 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 continue
             scope = contexts.get(end, {})
             if not annual and not is_duration:
+                # Interim 6-Ks may repeat a prior year end or omit the fiscal quarter.
+                if anchor_fact["form"].startswith("6-K") and scope.get("fp") not in {
+                    "Q1",
+                    "Q2",
+                    "Q3",
+                    "Q4",
+                }:
+                    continue
                 # A comparative year-end balance in a later 10-Q is not a new quarter.
                 report_end = report_dates.get(anchor_fact.get("accn", ""))
-                if scope.get("form", "").startswith("10-K") or (
+                if scope.get("form", "").startswith(("10-K", "20-F")) or (
                     not scope and report_end is not None and report_end != end
                 ):
                     continue
@@ -698,6 +714,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 transition=scope.get("form", "").startswith(("10-KT", "10-QT")),
             )
 
+            currency = anchor_fact["currency"]
             calendar["as_of"] = as_of
             if vintages:
                 calendar["vintages"] = {
@@ -733,7 +750,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         net_income=val("net_income"),
                         eps_basic=val("eps_basic"),
                         eps_diluted=val("eps_diluted"),
-                        currency="USD",
+                        currency=currency,
                         currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
@@ -765,11 +782,13 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         **calendar,
                         citations=citations,
                         total_assets=val("total_assets"),
+                        total_current_assets=val("total_current_assets"),
+                        total_current_liabilities=val("total_current_liabilities"),
                         inventory=val("inventory"),
                         total_liabilities=val("total_liabilities"),
                         total_equity=val("total_equity"),
                         **{field: val(field) for field in CAPITAL_TAGS},
-                        currency="USD",
+                        currency=currency,
                         currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
@@ -783,14 +802,14 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                         citations[field] = citations[field].model_copy(
                             update={"formula": "-raw_value"}
                         )
-                derive_cash_flows(amounts, citations, "USD", calendar.get("fiscal_start"), end)
+                derive_cash_flows(amounts, citations, currency, calendar.get("fiscal_start"), end)
                 results.append(
                     CashFlow(
                         symbol=sym,
                         **calendar,
                         citations=citations,
                         **amounts,
-                        currency="USD",
+                        currency=currency,
                         currency_confirmed=True,
                         source=_SOURCE,
                         fetched_at=now,
@@ -819,14 +838,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         """
         out: dict[date, dict[str, Any]] = {}
         for tag in tags:
-            tag_data = gaap.get(tag)
-            if not tag_data:
-                continue
-            units = tag_data.get("units") or {}
-            unit = next((key for key in ("USD", "USD/shares", "shares") if units.get(key)), None)
-            if unit is None:
-                continue
-            for fact in units[unit]:
+            for fact in gaap.get(tag, []):
                 end = optional_date(fact.get("end"))
                 if end is None:
                     continue
@@ -837,7 +849,7 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     if (
                         not start
                         or fp not in ("Q1", "Q2", "Q3")
-                        or not str(fact.get("form")).startswith("10-Q")
+                        or not str(fact.get("form")).startswith(("10-Q", "6-K"))
                     ):
                         continue
                     q = int(fp[1])
@@ -847,22 +859,22 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                     fact, annual=annual, is_duration=is_duration, previous_start=starts.get(end)
                 ):
                     continue
-                if (
-                    anchors is not None
-                    and is_duration
-                    and (end not in anchors or anchors[end].get("start") != fact.get("start"))
-                ):
-                    continue
+                if anchors is not None:
+                    anchor = anchors.get(end)
+                    if (
+                        not anchor
+                        or anchor["currency"] != fact["currency"]
+                        or anchor["taxonomy"] != fact["taxonomy"]
+                        or (is_duration and anchor.get("start") != fact.get("start"))
+                    ):
+                        continue
                 if _safe_float(fact.get("val")) is None:
                     continue
-                candidate = {**fact, "unit": unit, "tag": tag}
                 if history is not None:
-                    history.setdefault(end, []).append(candidate)
+                    history.setdefault(end, []).append(fact)
                 prev = out.get(end)
-                if prev is None or _filing_order(candidate, accepted) > _filing_order(
-                    prev, accepted
-                ):
-                    out[end] = candidate
+                if prev is None or _filing_order(fact, accepted) > _filing_order(prev, accepted):
+                    out[end] = fact
         return out
 
     @staticmethod
@@ -871,15 +883,15 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
     ) -> bool:
         """True if *fact* belongs to the requested annual/quarterly period.
 
-        Filters by filing form (10-K vs 10-Q) and, for duration facts, by the
+        Filters by annual or interim filing form and, for duration facts, by the
         start→end span so a year-to-date cumulative fact never masquerades as a
         single quarter.
         """
         form = str(fact.get("form") or "")
         if annual:
-            if "10-K" not in form:
+            if not form.startswith(("10-K", "20-F")):
                 return False
-        elif "10-Q" not in form:
+        elif not form.startswith(("10-Q", "6-K")):
             return False
 
         if is_duration:
@@ -896,8 +908,12 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             if not lo <= days <= hi:
                 # Admit a short transition only with affirmative evidence.
                 # A missing Q1 must never turn six or nine months into Q2/Q3.
-                return 0 < days < lo and (
-                    form.startswith(("10-KT", "10-QT"))
-                    or previous_start == date.fromisoformat(start)
+                return (
+                    0 < days < lo
+                    and form.startswith("10-")
+                    and (
+                        form.startswith(("10-KT", "10-QT"))
+                        or previous_start == date.fromisoformat(start)
+                    )
                 )
         return True

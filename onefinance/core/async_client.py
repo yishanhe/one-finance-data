@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.release_guidance import ReleaseGuidance
@@ -1177,6 +1178,25 @@ class AsyncOneFinanceClient:
         """CAC payback and LTV sensitivities from disclosed/caller inputs."""
         return await asyncio.to_thread(
             self._client.get_unit_economics, symbol, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_proxy_governance(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        accession: str | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+    ) -> ProxyGovernance:
+        """Governance evidence from the latest DEF 14A proxy statement."""
+        return await asyncio.to_thread(
+            self._client.get_proxy_governance,
+            symbol,
+            inputs=inputs,
+            accession=accession,
+            max_archives=max_archives,
+            no_cache=no_cache,
         )
 
     async def get_snapshot(

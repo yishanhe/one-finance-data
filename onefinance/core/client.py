@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.release_guidance import ReleaseGuidance
@@ -2925,6 +2926,37 @@ class OneFinanceClient:
         from onefinance.core.unit_economics import build_unit_economics
 
         return build_unit_economics(self, symbol, inputs=inputs, no_cache=no_cache)
+
+    def get_proxy_governance(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        accession: str | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+    ) -> ProxyGovernance:
+        """Governance evidence from the latest DEF 14A proxy statement.
+
+        Leadership (CEO/Chair separation, lead independent director,
+        named executives), director tenure and age, board independence
+        in the proxy's own wording, pay-versus-performance and incentive
+        mix with clawback/hedging policies, insider and 5% beneficial
+        ownership stakes, and related-party disclosures are extracted
+        with accession, filing date and span citations. Fields the
+        proxy does not state verifiably stay null with a reason.
+        Caller supplements in inputs stay separate from filed evidence.
+        """
+        from onefinance.core.proxy_governance import build_proxy_governance
+
+        return build_proxy_governance(
+            self,
+            symbol,
+            inputs=inputs,
+            accession=accession,
+            max_archives=max_archives,
+            no_cache=no_cache,
+        )
 
     def get_snapshot(
         self,

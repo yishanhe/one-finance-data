@@ -4944,6 +4944,77 @@ def unit_economics(
         _error_exit("unit-economics", InvalidArgumentError("Cannot read unit economics JSON."))
 
 
+@app.command("proxy-governance")
+def proxy_governance(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller supplements (kind, label, value, "
+        "source, definition). Use - for stdin.",
+    ),
+    accession: str | None = typer.Option(
+        None, "--accession", help="Pin one DEF 14A accession instead of the latest."
+    ),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Proxy governance from the latest DEF 14A on EDGAR.
+    Leadership and CEO/Chair separation, named executives, director
+    tenure and age, board independence in the proxy's own wording,
+    pay-versus-performance, incentive mix, clawback and hedging
+    policies, insider and 5% beneficial stakes, and related-party
+    disclosures, cited by accession, filing date and span. Fields the
+    proxy does not state verifiably stay null with a reason; caller
+    supplements stay separate from filed evidence.
+
+    EXAMPLES
+      ofclient proxy-governance AAPL
+      ofclient proxy-governance JPM --fields leadership,directors,board_independence
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_proxy_governance(
+                symbol,
+                inputs=inputs,
+                accession=accession,
+                max_archives=max_archives,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "proxy-governance",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("proxy-governance", exc)
+    except (OSError, ValueError):
+        _error_exit("proxy-governance", InvalidArgumentError("Cannot read proxy governance JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

@@ -98,6 +98,7 @@ _FRESHNESS: dict[str, str] = {
     "analyst-sentiment": "A",
     "peer-read-through": "A",
     "unit-economics": "A",
+    "proxy-governance": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -434,6 +435,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "unit-economics": [
         "ofclient unit-economics CRM",
         "ofclient unit-economics SNOW --inputs cohorts.json --fields blended,cohorts,sensitivity",
+    ],
+    "proxy-governance": [
+        "ofclient proxy-governance AAPL",
+        "ofclient proxy-governance JPM --fields leadership,directors,board_independence",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1267,6 +1272,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
+    from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.reconciliations import IssuerBridge
     from onefinance.core.release_guidance import Candidate, ReleaseGuidance
@@ -1369,6 +1375,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "analyst-sentiment": AnalystSentimentChanges,
         "peer-read-through": PeerReadThrough,
         "unit-economics": UnitEconomics,
+        "proxy-governance": ProxyGovernance,
         "snapshot": TickerSnapshot,
     }
 
@@ -1697,6 +1704,37 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "LTV/CAC on a monthly grid with churn/margin and "
                 "CAC/ARPU sensitivity. Blended is never labeled "
                 "cohort; concentration is flagged, not adjusted.",
+            )
+        if name == "proxy-governance":
+            from onefinance.core.proxy_governance import (
+                BoardIndependence,
+                CompensationIncentives,
+                Director,
+                Leadership,
+                ProxyInputs,
+                RelatedParty,
+                Stake,
+            )
+
+            base.update(
+                python_method="get_proxy_governance",
+                mcp_tool="get_proxy_governance",
+                input_schema=ProxyInputs.model_json_schema(),
+                leadership_fields=describe(Leadership)["fields"],
+                director_fields=describe(Director)["fields"],
+                independence_fields=describe(BoardIndependence)["fields"],
+                compensation_fields=describe(CompensationIncentives)["fields"],
+                stake_fields=describe(Stake)["fields"],
+                related_party_fields=describe(RelatedParty)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Latest DEF 14A (bounded submissions search, "
+                "accession and filing date cited): leadership and "
+                "CEO/Chair separation, named executives, director "
+                "tenure/age, board independence in the proxy's own "
+                "wording, pay-versus-performance, incentive mix, "
+                "clawback/hedging policies, insider and 5% stakes, "
+                "related-party disclosures with spans. Unstated fields "
+                "stay null with a reason; caller supplements separate.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

@@ -607,7 +607,7 @@ existing ofclient commands and sharing inputs across analyses.
   Use disclosed or supplied retention cohorts, churn, gross margin, acquisition
   spend, customer counts and concentration to compute payback and lifetime-value
   sensitivities.
-- [ ] R054 **Proxy and governance data** (Adapter)
+- [x] R054 **Proxy and governance data** (Adapter)
   Extract DEF 14A leadership, tenure, board independence, compensation
   incentives, insider stakes and related-party disclosures with filing dates.
 - [ ] R056 **Ownership changes** (Adapter)

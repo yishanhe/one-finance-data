@@ -2023,6 +2023,35 @@ def build_server(
         )
 
     @tool
+    def get_proxy_governance(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        accession: str | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Governance evidence from the latest DEF 14A proxy statement.
+
+        Leadership and CEO/Chair separation, named executives, director
+        tenure/age, board independence in the proxy's own wording,
+        pay-versus-performance, incentive mix, clawback/hedging
+        policies, insider and 5% stakes, and related-party disclosures,
+        cited by accession, filing date and span. Unstated fields stay
+        null with a reason; caller supplements stay separate.
+        """
+        return _call(
+            "proxy-governance",
+            lambda: c().get_proxy_governance(
+                symbol,
+                inputs=inputs,
+                accession=accession,
+                max_archives=max_archives,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

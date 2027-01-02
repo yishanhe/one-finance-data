@@ -2102,6 +2102,35 @@ caller's explicit instruction, and concentration is flagged
 (material/elevated/dominant at 10/25/50% of revenue) without
 adjusting LTV. Missing inputs are listed, never filled with zero.
 
+**Proxy governance.** `ofclient proxy-governance AAPL` or
+`get_proxy_governance("AAPL", inputs=...)` extracts governance evidence
+from the latest DEF 14A on EDGAR, located through the bounded
+submissions search and cited by accession, filing date and span
+(offsets into the whitespace-normalized filing text; `--accession`
+pins one proxy, `--max-archives` bounds the archive search).
+Leadership covers CEO, Chair, lead independent director, whether the
+Chair and CEO roles are separated (explicit statement first, then the
+titled names), and named executives from the summary compensation
+table with the latest year's total as displayed. Directors carry age,
+director-since year and tenure at filing (filing year minus since
+year) from the nominee table. Board independence is reported only in
+a verifiable form: an explicit count statement, a nominee table that
+marks every nominee, or an explicit all-but-one statement over the
+parsed nominees; otherwise the count stays null with a reason.
+Compensation incentives cover pay-versus-performance (section plus
+table rows as displayed), PSU/RSU/option/cash-incentive mentions with
+excerpts, displayed mix percentages, and clawback, hedging, pledging
+and stock-ownership policies. Beneficial-ownership tables split into
+insider stakes, the directors/officers group row and 5% holders; a
+displayed `*` percent stays non-numeric. Related-party disclosure
+reports the section heading and excerpt, with
+`has_disclosed_transactions` true only on a verifiable transaction
+amount, false only on an explicit none statement, and null otherwise.
+Caller `supplements` (kind, label, value, source, definition) are
+preserved beside the filed evidence and never merged into it;
+`include_provider: false` returns supplements only. Unstated fields
+are listed in `missing`, never filled with zero or inferred.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

@@ -337,6 +337,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "filing-tables": [
         "ofclient filing-tables AAPL --form 10-K,10-Q --filings 2 --query sales --limit 5",
         "ofclient filing-tables AAPL --scope segments --filings 2",
+        "ofclient filing-tables NVDA --scope segments --query operating_income",
         "ofclient filing-tables CRWD --scope metrics --query arr",
         "ofclient filing-tables MSFT --scope metrics --query rpo "
         "--fields metrics.0.narrative_values",

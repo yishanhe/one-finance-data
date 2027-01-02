@@ -1961,6 +1961,7 @@ applying numeric scaling.
 ofclient filing-tables AAPL --scope segments --filings 2
 ofclient filing-tables MSFT --scope segments --form 10-Q --query geography
 ofclient filing-tables DIS --scope segments --query revenue --limit 1
+ofclient filing-tables NVDA --scope segments --query operating_income
 ```
 
 Each `segments` group covers one accession, table, business or geographic
@@ -1978,12 +1979,23 @@ zero-based table, row and column with the default tables scope.
   for the same member, measure, consolidation basis and currency within
   that filing. Both period boundaries must be about a year apart and
   durations must agree within seven days. Compare accessions to inspect
-  recasts. Do not add repeated presentations across tables or filings.
+  recasts. When the same member values, consolidation bases, axis, tag,
+  currency and dates appear again within a filing, `duplicate_of_table`
+  points to the first table (including table 0). Count the breakdown once.
+  The link can point outside the current page.
 - `residual` is the consolidated amount less the member sum and signed
   adjustments. A combined elimination and reconciliation line takes
-  precedence over its components. A separate reconciliation table must
-  include the matching total. A nonzero residual is left unexplained.
-  Conflicting values or missing totals can leave `reconciled` null.
+  precedence over its components. A standalone same-tag reconciliation
+  requires its matching total. Conflicting values or missing totals can
+  leave `reconciled` null. Inspect any nonzero residual before use.
+- NVDA also reports operating costs in a separate pretax reconciliation.
+  `segment_subtotal` cites the opening subtotal when it equals the member
+  sum and exactly one complete schedule matches the period and currency.
+  The three `adjustments` cite stock compensation, unallocated operating
+  expenses and acquisition-related costs. Compare the signed `value` with
+  the displayed cell (`displayed`) and scaled XBRL amount (`tagged_value`).
+  The subtotal is a cross-check. Do not add it to the members. Interest
+  and other nonoperating lines stay outside operating income.
 - Coverage is partial. Extraction uses visible inline US GAAP facts with
   dated monetary contexts. Product breakdowns, cross-tab intersections,
   unsupported tags and untagged cells can be absent. An empty page does

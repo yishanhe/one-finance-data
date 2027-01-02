@@ -1989,7 +1989,9 @@ applying numeric scaling.
 or MCP. Inspect `segments` for revenue and profit by filed XBRL member,
 share of the consolidated amount, year-over-year growth and reconciliation.
 Check the accession, period dates, currency, adjustments and residual before
-comparing. The same breakdown can appear in more than one table.
+comparing. Use `duplicate_of_table` to skip repeated breakdowns in one filing.
+For NVDA, `ofclient filing-tables NVDA --scope segments --query operating_income`
+links a verified `segment_subtotal` to signed operating costs in a separate table.
 [Segment coverage and examples](docs/cli-usage.md#segment-results) explain
 how to interpret partial coverage and recast comparative figures.
 

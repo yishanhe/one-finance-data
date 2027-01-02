@@ -802,6 +802,9 @@ def build_server(
     ) -> dict[str, Any]:
         """Search SEC tables, text, segments, operating metrics or debt.
 
+        With scope=segments, skip repeated breakdowns when duplicate_of_table is set.
+        Check segment_subtotal against member_sum and add only signed adjustments.
+
         Use scope=debt for maturities, liquidity and credit terms per filing.
         Keep foreign_face_amounts in their stated currencies. Swap exposures
         can overlap across parent, consolidated and instrument rows.

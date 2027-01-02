@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from datetime import date
 
-from onefinance.core.filing_grid import Cell, grids, inline_amount
+from onefinance.core.filing_grid import Cell, cell_amount, grids, inline_amount
 from onefinance.core.models import FinanceModel
 from onefinance.providers.edgar import _INCOME_TAGS
 
@@ -19,6 +19,14 @@ _METRICS = {
 _METRICS["RevenuesNetOfInterestExpense"] = "revenue_net_of_interest"
 _OTHER = "RevenueNotFromContractWithCustomer"
 _CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
+_OPERATING_COSTS = (
+    ("stock-based compensation expense", "us-gaap:AllocatedShareBasedCompensationExpense"),
+    (
+        "unallocated operating expenses",
+        "nvda:UnallocatedCorporateOperatingExpendituresAndOtherExpenses",
+    ),
+    ("acquisition-related and other costs", "nvda:AcquisitionRelatedAndOtherCosts"),
+)
 
 
 class SegmentFact(FinanceModel):
@@ -31,6 +39,9 @@ class SegmentFact(FinanceModel):
     row: int
     column: int
     context: str
+    label: str | None = None
+    displayed: str | None = None
+    tagged_value: float | None = None
     mix_pct: float | None = None
     prior_start: date | None = None
     prior_end: date | None = None
@@ -54,6 +65,8 @@ class SegmentPeriod(FinanceModel):
     residual: float | None
     reconciled: bool | None
     issues: list[str]
+    segment_subtotal: SegmentFact | None = None
+    duplicate_of_table: int | None = None
 
 
 def _classify(fact: dict[str, str]) -> tuple[str, str | None, str | None, str] | None:
@@ -132,6 +145,59 @@ def _fact(
     )
 
 
+def _operating_costs(
+    rows: list[list[Cell]], anchor: SegmentFact, currency: str
+) -> list[SegmentFact]:
+    """Match a complete expense block under the segment subtotal, before nonoperating rows."""
+    costs = []
+    for i, (label, tag) in enumerate(_OPERATING_COSTS, 1):
+        if anchor.row + i >= len(rows):
+            return []
+        row = rows[anchor.row + i]
+        if not row or row[0].text.casefold() != label:
+            return []
+        matches = [
+            (cell, raw)
+            for cell in row
+            for raw in cell.facts
+            if raw.get("contextref") == anchor.context
+        ]
+        if len(matches) != 1:
+            return []
+        cell, raw = matches[0]
+        if (
+            raw.get("name") != tag
+            or raw.get("unit", "").removeprefix("iso4217:") != currency
+            or not cell.column <= anchor.column < cell.column + cell.colspan
+        ):
+            return []
+        tagged = inline_amount(raw)
+        displayed = cell_amount(row, cell.column)
+        # Expenses are normally positive XBRL facts. Require the filed deduction sign.
+        if tagged is None or displayed is None or displayed > 0:
+            return []
+        magnitude = float(raw["numeric_text"].replace(",", "").replace(" ", "")) if tagged else 0
+        if -displayed != magnitude:
+            return []
+        costs.append(
+            SegmentFact(
+                member=None,
+                consolidation=anchor.consolidation,
+                role="adjustment",
+                tag=tag,
+                value=-abs(tagged),
+                table=anchor.table,
+                row=cell.row,
+                column=cell.column,
+                context=anchor.context,
+                label=row[0].text,
+                displayed=cell.text,
+                tagged_value=tagged,
+            )
+        )
+    return costs
+
+
 def _growth(
     current: SegmentFact, start: date, end: date, history: list[tuple[date, date, SegmentFact]]
 ) -> SegmentFact:
@@ -160,6 +226,7 @@ def _growth(
 def segment_periods(markup: str, accession: str, cik: str | None) -> list[SegmentPeriod]:
     """Keep each presentation separate. Link a unique standalone reconciliation by period."""
     totals: dict[Period, list[SegmentFact]] = defaultdict(list)
+    schedules: dict[Period, list[tuple[SegmentFact, list[SegmentFact]]]] = defaultdict(list)
     groups: dict[tuple[int, Period, str], list[SegmentFact]] = defaultdict(list)
     history: dict[tuple[str, ...], list[tuple[date, date, SegmentFact]]] = defaultdict(list)
     for grid in grids(markup, resolve_facts=True):
@@ -173,6 +240,19 @@ def segment_periods(markup: str, accession: str, cik: str | None) -> list[Segmen
                     start, end, unit, name = period
                     if not axis:
                         totals[period].append(fact)
+                    elif (
+                        name == "OperatingIncomeLoss"
+                        and fact.consolidation == "us-gaap:CorporateNonSegmentMember"
+                        and fact.member is None
+                        and row[0].text.casefold() == "segment operating income"
+                    ):
+                        # This is a subtotal, never an additive corporate adjustment.
+                        costs = _operating_costs(grid.rows, fact, unit)
+                        if costs:
+                            reported = fact.model_copy(
+                                update={"role": "subtotal", "label": row[0].text}
+                            )
+                            schedules[period].append((reported, costs))
                     elif name in _METRICS:
                         groups[grid.number, period, axis].append(fact)
                         if fact.role == "member":
@@ -190,6 +270,7 @@ def segment_periods(markup: str, accession: str, cik: str | None) -> list[Segmen
         ):
             bridges[period].append(rows)
     output = []
+    presentations: dict[tuple[Period, str, frozenset[tuple[str, str, float]]], int] = {}
     for (table, period, axis), rows in groups.items():
         start, end, unit, name = period
         issues = []
@@ -238,6 +319,20 @@ def segment_periods(markup: str, accession: str, cik: str | None) -> list[Segmen
         else:
             issues.append("conflicting_totals" if candidates else "missing_total")
         subtotal = None if "conflicting_members" in issues else sum(m.value for m in members)
+        anchor = None
+        duplicate = None
+        if subtotal is not None:
+            breakdown = frozenset((m.member or "", m.consolidation or "", m.value) for m in members)
+            first = presentations.setdefault((period, axis, breakdown), table)
+            duplicate = first if first != table else None
+            if axis == "business" and not adjustments and total and total.value != subtotal:
+                matched = [
+                    (a, costs) for a, costs in schedules.get(period, []) if a.value == subtotal
+                ]
+                if len(matched) == 1:
+                    anchor, adjustments = matched[0]
+                elif matched:
+                    issues.append("ambiguous_expense_schedule")
         residual = None
         if total and subtotal is not None:
             residual = total.value - subtotal - sum(r.value for r in adjustments)
@@ -263,6 +358,8 @@ def segment_periods(markup: str, accession: str, cik: str | None) -> list[Segmen
                 adjustments=adjustments,
                 consolidated=total,
                 member_sum=subtotal,
+                segment_subtotal=anchor,
+                duplicate_of_table=duplicate,
                 residual=residual,
                 reconciled=residual == 0 if residual is not None else None,
                 issues=issues,

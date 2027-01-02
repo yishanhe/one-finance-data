@@ -5,6 +5,7 @@ import pytest
 
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.operating_metrics import operating_metrics
+from onefinance.core.segments import segment_periods
 from tests.unit.test_exhibits import FILING, HOME, doc
 from tests.unit.test_research import research_client
 
@@ -156,6 +157,92 @@ def test_segment_vintages_and_reconciliation(tmp_path: Path) -> None:
     assert income.metric == "operating_income" and income.member_sum == -2_000_000
     assert income.reconciled is None and income.members[0].mix_pct is None
     assert "missing_total" in income.issues and page.metadata()["data_quality"] == "partial"
+
+
+@pytest.mark.parametrize(
+    ("case", "residual"),
+    [
+        ("complete", 0),
+        ("unexplained", -1),
+        ("wrong_period", -10),
+        ("wrong_subtotal", -10),
+        ("unsigned", -10),
+        ("two_schedules", -10),
+        ("other_currency", -10),
+    ],
+)
+def test_segment_expense_schedule(case: str, residual: int) -> None:
+    def amount(ref: str, tag: str, value: int, unit: str = "usd") -> str:
+        number = (
+            f'<ix:nonFraction contextRef="{ref}" name="{tag}" unitRef="{unit}" '
+            f'scale="6">{abs(value)}</ix:nonFraction>'
+        )
+        return f"<td>({number})</td>" if value < 0 else f"<td>{number}</td>"
+
+    header = (
+        _segments(40)
+        .split("<table>")[0]
+        .replace("abc:CorporateNonSegmentMember", "us-gaap:CorporateNonSegmentMember")
+        .replace(
+            "</ix:header>",
+            '<xbrli:unit id="eur"><xbrli:measure>iso4217:EUR</xbrli:measure>'
+            "</xbrli:unit></ix:header>",
+        )
+    )
+    op = "us-gaap:OperatingIncomeLoss"
+    members = "<table><tr>" + amount("west", op, 60) + amount("east", op, 50) + "</tr></table>"
+    total = amount("total", op, 99 if case == "unexplained" else 100)
+    rows = [
+        ("Segment operating income", amount("corp", op, 111 if case == "wrong_subtotal" else 110)),
+        (
+            "Stock-based compensation expense",
+            amount(
+                "corp",
+                "us-gaap:AllocatedShareBasedCompensationExpense",
+                5 if case == "unsigned" else -5,
+            ),
+        ),
+        (
+            "Unallocated operating expenses",
+            amount(
+                "q4" if case == "wrong_period" else "corp",
+                "nvda:UnallocatedCorporateOperatingExpendituresAndOtherExpenses",
+                -3,
+            ),
+        ),
+        (
+            "Acquisition-related and other costs",
+            amount(
+                "corp",
+                "nvda:AcquisitionRelatedAndOtherCosts",
+                -2,
+                "eur" if case == "other_currency" else "usd",
+            ),
+        ),
+        ("Interest expense", amount("corp", "us-gaap:InterestExpenseNonoperating", -6)),
+    ]
+    schedule = (
+        "<table>" + "".join(f"<tr><td>{label}</td>{cell}</tr>" for label, cell in rows) + "</table>"
+    )
+    markup = (
+        header
+        + members * 2
+        + f"<table><tr>{total}</tr></table>"
+        + schedule * (2 if case == "two_schedules" else 1)
+    )
+    first, second = segment_periods(markup + "</html>", "test", None)
+    assert first.duplicate_of_table is None and second.duplicate_of_table == first.table == 0
+    assert first.residual == second.residual == residual * 1_000_000
+    assert first.reconciled is (residual == 0)
+    if residual == -10:
+        assert not first.adjustments and first.segment_subtotal is None
+        assert "unexplained_residual" in first.issues
+    else:
+        assert first.segment_subtotal and first.segment_subtotal.value == first.member_sum
+        assert [c.value for c in first.adjustments] == [-5_000_000, -3_000_000, -2_000_000]
+        cost = first.adjustments[1]
+        assert (cost.table, cost.row, cost.column, cost.context) == (3, 2, 1, "corp")
+        assert (cost.displayed, cost.tagged_value) == ("(3)", 3_000_000)
 
 
 def test_metric_evidence_preserves_issuer_basis_and_distinguishes_mentions(tmp_path: Path) -> None:

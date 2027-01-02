@@ -82,6 +82,9 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     "treasury_rates": ["treasury", "fmp"],
     "real_treasury_rates": ["treasury"],
     "short_interest": ["yfinance"],
+    # Nasdaq's public table holds ~25 settlement dates but only for
+    # Nasdaq-listed symbols; Yahoo's two-point snapshot is the fallback.
+    "short_interest_history": ["nasdaq", "yfinance"],
     "market_sentiment": ["cboe"],
     "peers": ["fmp", "finnhub"],
     # yfinance ranks by relevance; FMP's name search lists foreign listings first.

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
+    from onefinance.core.short_positioning import ShortPositioning
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
@@ -2998,6 +2999,41 @@ class OneFinanceClient:
             max_filings=max_filings,
             beneficial_limit=beneficial_limit,
             max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    def get_short_positioning(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        limit: int = 25,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ShortPositioning:
+        """Settlement-dated short-interest trend with availability lag.
+
+        Nasdaq's public table (Nasdaq-listed, ~25 settlements) leads,
+        Yahoo's current/prior snapshot is the fallback; caller rows,
+        float rows and borrow fees in inputs stay labeled caller.
+        Publication dates are the FINRA Rule 4560 scheduled estimate
+        (7th session after settlement) unless a caller row states one;
+        as_of excludes rows not yet published by that date. Borrow
+        fees have no provider source and stay null, listed separately
+        when caller-supplied.
+        """
+        from onefinance.core.short_positioning import build_short_positioning
+
+        try:
+            as_of_date = date.fromisoformat(as_of) if as_of else None
+        except ValueError as exc:
+            raise InvalidArgumentError("Use an ISO date for as_of.") from exc
+        return build_short_positioning(
+            self,
+            symbol,
+            as_of=as_of_date,
+            limit=limit,
             inputs=inputs,
             no_cache=no_cache,
         )

@@ -615,7 +615,7 @@ existing ofclient commands and sharing inputs across analyses.
   and 13G amendments separately. Keep holding dates distinct from filing dates.
   Page by quarter and manager with accession, amendments, value unit, share
   type, put/call and discretion. Report manager and quarter coverage.
-- [ ] R057 **Short positioning** (History)
+- [x] R057 **Short positioning** (History)
   Trend settlement-dated short float, days to cover and changes against float
   and price. Show availability lag. Keep borrow fees separate pending a source.
 - [ ] R058 **Accounting and governance events** (Adapter)

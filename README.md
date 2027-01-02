@@ -18,7 +18,7 @@
 
 Free financial APIs each give a small quota, cover different data, and fail in different ways. onefinance combines them:
 
-- **Free tiers, stacked.** Yahoo Finance, SEC EDGAR, Cboe, Nasdaq (news and daily prices), and the US Treasury yield curve work with no key. Add free keys for FMP, Finnhub, Twelve Data, Alpha Vantage, or Massive (formerly Polygon.io), and onefinance routes each request across all of them.
+- **Free tiers, stacked.** Yahoo Finance, SEC EDGAR, Cboe, Nasdaq (news, daily prices, short-interest table), and the US Treasury yield curve work with no key. Add free keys for FMP, Finnhub, Twelve Data, Alpha Vantage, or Massive (formerly Polygon.io), and onefinance routes each request across all of them.
 - **Fallback that remembers.** When a provider rate-limits, returns a plan error (402/403), or fails, the next provider answers. Plan-gated endpoints and cooldowns are cached, so later calls skip them with no wasted request.
 - **Provenance on every result.** Each response says which provider answered, when it was fetched (`fetched_at`, `age_seconds`), and whether it came from cache or a last-known-good copy. Agents can check freshness before they act on a number.
 - **Built for agents.** Stable JSON envelopes, stable error codes with `retry_safe`, documented exit codes, a machine-readable `capabilities` manifest, and an MCP server.
@@ -536,6 +536,7 @@ ofclient peer-read-through NVDA --peers AMD,AVGO --driver "AI demand"  # peer di
 ofclient unit-economics CRM                 # CAC payback and LTV sensitivities
 ofclient proxy-governance AAPL              # DEF 14A leadership, tenure, independence, stakes
 ofclient ownership-changes --manager-cik 1067983  # 13F positions, concentration, entries/exits
+ofclient short-positioning MSTR            # settlement-dated short interest trend + lag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2000,6 +2001,30 @@ the sample is never read as a holder census. Caller `positions` and
 caller and can drive the same quarter comparison with
 `include_provider: false`. 13F is quarter-end long holdings filed up
 to 45 days later; shorts and intra-quarter trades are not shown.
+
+**Short positioning.** `ofclient short-positioning MSTR`,
+`ofclient short-positioning GME --as-of 2026-12-20` or
+`get_short_positioning(symbol, as_of=..., limit=...)` trends
+settlement-dated short interest: shares short, short % of float,
+days to cover and average daily volume per FINRA settlement date,
+with share/percent/days-to-cover changes, the settlement-day close
+(price date shown when the prior session is used) and its change.
+Nasdaq's public table leads for Nasdaq-listed symbols (about 25
+settlement dates); Yahoo's current plus prior-month snapshot covers
+the rest, so a non-Nasdaq trend is two points unless caller `rows`
+(source and definition preserved, labeled caller) extend it.
+FINRA's own files sit behind its credentialed Query API and are not
+fetched. Each row carries a publication date and
+`availability_lag_days`: caller rows may state the observed date,
+otherwise it is the FINRA Rule 4560 scheduled estimate (7th XNYS
+session after settlement), labeled `scheduled_estimate`. `--as-of`
+is point-in-time and excludes rows not yet published by that date,
+counted in coverage. Float is point-in-time from caller
+`float_rows`, or implied from Yahoo's short % of float at its
+settlement date and labeled implied when applied to other
+settlements. Borrow fees have no keyless source: `borrow_fee_pct`
+stays null with `borrow_fee_status: pending_source`, and caller
+`borrow_fees` are listed separately, never merged into trend rows.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

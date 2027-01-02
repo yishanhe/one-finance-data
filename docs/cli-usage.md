@@ -2162,6 +2162,30 @@ caller and can drive the same quarter comparison with
 `include_provider: false`. 13F is quarter-end long holdings filed up
 to 45 days later; shorts and intra-quarter trades are not shown.
 
+**Short positioning.** `ofclient short-positioning MSTR`,
+`ofclient short-positioning GME --as-of 2026-12-20` or
+`get_short_positioning(symbol, as_of=..., limit=...)` trends
+settlement-dated short interest: shares short, short % of float,
+days to cover and average daily volume per FINRA settlement date,
+with share/percent/days-to-cover changes, the settlement-day close
+(price date shown when the prior session is used) and its change.
+Nasdaq's public table leads for Nasdaq-listed symbols (about 25
+settlement dates); Yahoo's current plus prior-month snapshot covers
+the rest, so a non-Nasdaq trend is two points unless caller `rows`
+(source and definition preserved, labeled caller) extend it.
+FINRA's own files sit behind its credentialed Query API and are not
+fetched. Each row carries a publication date and
+`availability_lag_days`: caller rows may state the observed date,
+otherwise it is the FINRA Rule 4560 scheduled estimate (7th XNYS
+session after settlement), labeled `scheduled_estimate`. `--as-of`
+is point-in-time and excludes rows not yet published by that date,
+counted in coverage. Float is point-in-time from caller
+`float_rows`, or implied from Yahoo's short % of float at its
+settlement date and labeled implied when applied to other
+settlements. Borrow fees have no keyless source: `borrow_fee_pct`
+stays null with `borrow_fee_status: pending_source`, and caller
+`borrow_fees` are listed separately, never merged into trend rows.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

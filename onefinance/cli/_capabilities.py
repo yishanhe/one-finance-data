@@ -100,6 +100,7 @@ _FRESHNESS: dict[str, str] = {
     "unit-economics": "A",
     "proxy-governance": "A",
     "ownership-changes": "A",
+    "short-positioning": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -444,6 +445,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "ownership-changes": [
         "ofclient ownership-changes --manager-cik 1067983",
         "ofclient ownership-changes AAPL --cusip 037833100 --fields quarters,coverage",
+    ],
+    "short-positioning": [
+        "ofclient short-positioning MSTR",
+        "ofclient short-positioning GME --as-of 2026-12-20 --fields rows,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1289,6 +1294,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.shares import ShareBridge, SharePeriod
+    from onefinance.core.short_positioning import ShortPositioning
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
@@ -1383,6 +1389,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "unit-economics": UnitEconomics,
         "proxy-governance": ProxyGovernance,
         "ownership-changes": OwnershipChanges,
+        "short-positioning": ShortPositioning,
         "snapshot": TickerSnapshot,
     }
 
@@ -1772,6 +1779,29 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "13D/13G timeline separately; optional CUSIP full-text "
                 "13F sample with total hits and sampled managers "
                 "disclosed. Caller rows stay labeled caller.",
+            )
+        if name == "short-positioning":
+            from onefinance.core.short_positioning import Coverage as ShortCoverage
+            from onefinance.core.short_positioning import (
+                ShortPositioningInputs,
+                TrendRow,
+            )
+
+            base.update(
+                python_method="get_short_positioning",
+                mcp_tool="get_short_positioning",
+                input_schema=ShortPositioningInputs.model_json_schema(),
+                row_fields=describe(TrendRow)["fields"],
+                coverage_fields=describe(ShortCoverage)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Settlement-dated short interest: Nasdaq public "
+                "table (Nasdaq-listed, ~25 settlements) or Yahoo "
+                "current/prior snapshot, caller rows labeled; FINRA "
+                "files need its credentialed API and are not fetched. "
+                "Publication is the Rule 4560 scheduled estimate (7th "
+                "session) unless caller-stated; as_of is point-in-time. "
+                "Float is caller point-in-time or implied from Yahoo "
+                "short % and labeled; borrow fees null pending source.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

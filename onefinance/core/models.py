@@ -1274,6 +1274,7 @@ class ShortInterest(FinanceModel):
     short_interest: int | None = None
     short_float_pct: float | None = None
     days_to_cover: float | None = None
+    avg_daily_volume: int | None = None
     settlement_date: date | None = None
     source: str
     fetched_at: datetime

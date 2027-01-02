@@ -1993,6 +1993,70 @@ class YFinanceProvider(BaseProvider):
             fetched_at=now,
         )
 
+    def get_short_interest_history(self, symbol: str) -> list[ShortInterest]:
+        """Current and prior-month short interest from ticker.info.
+
+        Yahoo carries two settlement points: ``sharesShort`` at
+        ``dateShortInterest`` and ``sharesShortPriorMonth`` at
+        ``sharesShortPreviousMonthDate``. Short % of float and days to
+        cover describe only the current point, so the prior row leaves
+        them null rather than borrowing the current values.
+        """
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            info: dict[str, Any] = yf.Ticker(sym).info or {}
+        except Exception as exc:
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance .info failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+
+        def _day(key: str) -> date | None:
+            raw = info.get(key)
+            if not raw:
+                return None
+            try:
+                return datetime.fromtimestamp(raw, tz=UTC).date()
+            except (TypeError, ValueError, OSError):
+                return None
+
+        raw_pct = _safe_float(info.get("shortPercentOfFloat"))
+        rows = []
+        prior_day, prior_shares = (
+            _day("sharesShortPreviousMonthDate"),
+            _safe_int(info.get("sharesShortPriorMonth")),
+        )
+        if prior_day is not None and prior_shares is not None:
+            rows.append(
+                ShortInterest(
+                    symbol=sym,
+                    short_interest=prior_shares,
+                    settlement_date=prior_day,
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
+            )
+        day, shares = _day("dateShortInterest"), _safe_int(info.get("sharesShort"))
+        if day is not None and shares is not None:
+            rows.append(
+                ShortInterest(
+                    symbol=sym,
+                    short_interest=shares,
+                    short_float_pct=round(raw_pct * 100, 4) if raw_pct is not None else None,
+                    days_to_cover=_safe_float(info.get("shortRatio")),
+                    settlement_date=day,
+                    source=_SOURCE,
+                    fetched_at=now,
+                )
+            )
+        if not rows:
+            raise NotSupportedError(self.name, "short_interest_history")
+        rows.sort(key=lambda r: r.settlement_date or date.min)
+        return rows
+
     def screen_stocks(self, query: str) -> list[ScreenerResult]:
         """Screen equities via ``yf.screen`` with an FMP-style query string.
 

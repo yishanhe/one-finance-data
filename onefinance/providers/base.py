@@ -75,6 +75,7 @@ _ENDPOINT_METHODS: dict[str, str] = {
     "treasury_rates": "get_treasury_rates",
     "real_treasury_rates": "get_real_treasury_rates",
     "short_interest": "get_short_interest",
+    "short_interest_history": "get_short_interest_history",
     "market_sentiment": "get_market_sentiment",
     "peers": "get_peers",
     "symbol_search": "search_symbols",
@@ -304,6 +305,9 @@ class BaseProvider(ABC):
     def get_short_interest(self, symbol: str) -> ShortInterest:
         """Fetch short interest data for *symbol*."""
         raise NotSupportedError(self.name, "short_interest")
+
+    def get_short_interest_history(self, symbol: str) -> list[ShortInterest]:
+        raise NotSupportedError(self.name, "short_interest_history")
 
     def get_market_sentiment(self) -> MarketSentiment:
         """Fetch market-wide put/call ratio data."""

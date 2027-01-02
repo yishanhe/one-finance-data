@@ -2094,6 +2094,30 @@ def build_server(
         )
 
     @tool
+    def get_short_positioning(
+        symbol: str,
+        as_of: str | None = None,
+        limit: int = 25,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Settlement-dated short-interest trend with availability lag.
+
+        Shares short, short % of float and days to cover per FINRA
+        settlement date, with changes, float basis, settlement-day
+        close and publication lag. as_of excludes rows not yet
+        published by that date. Borrow fees stay null pending a
+        source; caller fees are listed separately.
+        """
+        return _call(
+            "short-positioning",
+            lambda: c().get_short_positioning(
+                symbol, as_of=as_of, limit=limit, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

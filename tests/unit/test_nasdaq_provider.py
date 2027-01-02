@@ -94,7 +94,11 @@ class TestGetNews:
             _provider("down", status_code=503).get_news("AAPL")
 
     def test_supports_news_and_daily_history(self) -> None:
-        assert sorted(_provider(_FEED).supported_endpoints) == ["news", "price_history"]
+        assert sorted(_provider(_FEED).supported_endpoints) == [
+            "news",
+            "price_history",
+            "short_interest_history",
+        ]
 
 
 def _history(rows: list[dict[str, str]]) -> dict[str, Any]:

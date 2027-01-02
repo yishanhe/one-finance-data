@@ -86,6 +86,7 @@ if TYPE_CHECKING:
     from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
+    from onefinance.core.short_positioning import ShortPositioning
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
@@ -1227,6 +1228,25 @@ class AsyncOneFinanceClient:
             max_filings=max_filings,
             beneficial_limit=beneficial_limit,
             max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_short_positioning(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        limit: int = 25,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ShortPositioning:
+        """Settlement-dated short-interest trend with availability lag."""
+        return await asyncio.to_thread(
+            self._client.get_short_positioning,
+            symbol,
+            as_of=as_of,
+            limit=limit,
             inputs=inputs,
             no_cache=no_cache,
         )

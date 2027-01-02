@@ -1,4 +1,5 @@
-"""Nasdaq provider: keyless news (RSS) and daily price history (nasdaq.com API).
+"""Nasdaq provider: keyless news (RSS), daily price history and the
+settlement-dated short-interest table (nasdaq.com API, Nasdaq-listed only).
 
 Both hosts stall plain HTTP clients (httpx, curl) whatever the User-Agent, so
 every request goes through ``curl_cffi`` with a browser TLS profile (the same
@@ -31,7 +32,7 @@ from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from onefinance.core.errors import NotSupportedError, ProviderError, RateLimitError
-from onefinance.core.models import NewsArticle, PriceBar
+from onefinance.core.models import NewsArticle, PriceBar, ShortInterest
 from onefinance.providers._utils import normalize_symbol, utc_now
 from onefinance.providers.base import BaseProvider
 
@@ -41,6 +42,7 @@ _DC_CREATOR = "{http://purl.org/dc/elements/1.1/}creator"
 _TICKERS = "{http://nasdaq.com/reference/feeds/1.0}tickers"
 _SPACES = re.compile(r"\s+")
 _HISTORY_URL = "https://api.nasdaq.com/api/quote/{symbol}/historical"
+_SHORT_INTEREST_URL = "https://api.nasdaq.com/api/quote/{symbol}/short-interest"
 _ASSET_CLASSES = ("stocks", "etf")
 _SYMBOL_NOT_FOUND = 1001
 _CLASS_SHARE = re.compile(r"([A-Z]+)[-.]([A-Z])")
@@ -170,6 +172,35 @@ class NasdaqProvider(BaseProvider):
             )
         return payload
 
+    def get_short_interest_history(self, symbol: str) -> list[ShortInterest]:
+        """Settlement-dated short interest, oldest first (~25 dates).
+
+        Nasdaq publishes the table only for Nasdaq-listed symbols; any
+        other listing answers ``data: null`` with an explanatory
+        message, mapped to NotSupported so the router falls through.
+        """
+        sym = normalize_symbol(symbol)
+        nasdaq_symbol = _nasdaq_symbol(sym)
+        if nasdaq_symbol is None:
+            raise NotSupportedError(self.name, "short_interest_history")
+        response = self._get(
+            _SHORT_INTEREST_URL.format(symbol=nasdaq_symbol), {"assetClass": "stocks"}
+        )
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message="Nasdaq returned invalid JSON",
+                provider=self.name,
+                retry_safe=True,
+                http_status=response.status_code,
+            ) from exc
+        rows = _short_interest_rows(sym, payload, utc_now())
+        if rows is None:
+            raise NotSupportedError(self.name, "short_interest_history")
+        return rows
+
     def get_news(self, symbol: str, limit: int = 20) -> list[NewsArticle]:
         """Fetch recent news tagged with *symbol*, newest first."""
         return self.query_news(symbol, limit)
@@ -247,6 +278,39 @@ def _number(value: Any) -> float | None:
         return float(text)
     except ValueError:
         return None
+
+
+def _short_interest_rows(symbol: str, payload: Any, now: datetime) -> list[ShortInterest] | None:
+    """Parse the short-interest table; None when Nasdaq does not serve it."""
+    if not isinstance(payload, dict):
+        return None
+    table = (payload.get("data") or {}).get("shortInterestTable") or {}
+    raw_rows = table.get("rows")
+    if not isinstance(raw_rows, list):
+        return None
+    rows: list[ShortInterest] = []
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            settlement = datetime.strptime(str(raw.get("settlementDate")), "%m/%d/%Y").date()
+        except ValueError:
+            continue
+        interest = _number(raw.get("interest"))
+        volume = _number(raw.get("avgDailyShareVolume"))
+        rows.append(
+            ShortInterest(
+                symbol=symbol,
+                short_interest=int(interest) if interest is not None else None,
+                days_to_cover=_number(raw.get("daysToCover")),
+                avg_daily_volume=int(volume) if volume is not None else None,
+                settlement_date=settlement,
+                source=_SOURCE,
+                fetched_at=now,
+            )
+        )
+    rows.sort(key=lambda r: r.settlement_date or date.min)
+    return rows
 
 
 def _bars(

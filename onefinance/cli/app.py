@@ -5108,6 +5108,71 @@ def ownership_changes(
         _error_exit("ownership-changes", InvalidArgumentError("Cannot read ownership JSON."))
 
 
+@app.command("short-positioning")
+def short_positioning(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. MSTR"),
+    as_of: str | None = typer.Option(
+        None,
+        "--as-of",
+        help="Only rows published on or before this ISO date (point-in-time).",
+    ),
+    limit: int = typer.Option(25, "--limit", help="Settlement dates to return (1-100)."),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller rows/float_rows/borrow_fees. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Short positioning: settlement-dated short-interest trend.
+    Shares short, short % of float and days to cover per FINRA
+    settlement date (Nasdaq table for Nasdaq-listed symbols, Yahoo
+    current/prior snapshot otherwise, caller rows labeled), with
+    changes, float basis, settlement-day close, publication date
+    and availability lag. --as-of excludes unpublished rows.
+    Borrow fees stay null pending a source.
+
+    EXAMPLES
+      ofclient short-positioning MSTR
+      ofclient short-positioning GME --as-of 2026-12-20 --fields rows,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_short_positioning(
+                symbol, as_of=as_of, limit=limit, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "short-positioning",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("short-positioning", exc)
+    except (OSError, ValueError):
+        _error_exit("short-positioning", InvalidArgumentError("Cannot read short JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

@@ -442,6 +442,7 @@ _DEFAULT_TTLS: dict[str, int] = {
     "real_treasury_rates": 7 * 24 * 3600,
     "price_history": _TTL_PRICE_MARKET_CLOSED,
     "short_interest": 86400,
+    "short_interest_history": 86400,
     "market_sentiment": 14400,
     "peers": 7 * 24 * 3600,
     "symbol_search": 7 * 24 * 3600,  # listings change rarely

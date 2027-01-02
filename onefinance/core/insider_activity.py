@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -49,6 +50,13 @@ _TAX_SALE = re.compile(
     r"(?:\w+ ){0,4}tax(?:es)?\b|\bsell-to-cover (?:\w+ ){0,4}tax(?:es)?\b",
     re.I,
 )
+_PLAN = re.compile(
+    r"\b(?:transactions?|sales?|purchases?|shares?)\b[^.;]{0,75}?"
+    r"\b(?:pursuant to|under|in accordance with)\b[^.;]{0,75}?"
+    r"\b10b5[-‐‑–]1\b",
+    re.I,
+)
+_NOT_PLAN = re.compile(r"\b(?:not|never|except|excluding|only some|may be)\b", re.I)
 
 
 class ReportingOwner(FinanceModel):
@@ -58,20 +66,27 @@ class ReportingOwner(FinanceModel):
     roles: list[str]
 
 
-class OwnershipTransaction(FinanceModel):
+class FormRow(FinanceModel):
+    accession: str
+    derivative: bool
+    row: int
+    url: str
+
+
+class OwnershipTransaction(FormRow):
     issuer_cik: str
     issuer_symbol: str | None
     issuer_name: str | None
     filing_10b5_1: bool | None
-    accession: str
+    plan_footnotes: list[str]
+    replaces: FormRow | None = None
+    correction_note: str | None = None
+    duplicate_of: FormRow | None = None
     filing_date: date
     accepted_at: datetime | None
-    url: str
     fetched_at: datetime
     owners: list[ReportingOwner]
     security: str
-    derivative: bool
-    row: int
     trade_date: date
     code: str
     category: str
@@ -91,6 +106,11 @@ class OwnershipTransaction(FinanceModel):
     signed_usd: float | None
     exclusion: str | None
 
+    def reference(self) -> FormRow:
+        return FormRow(
+            accession=self.accession, derivative=self.derivative, row=self.row, url=self.url
+        )
+
 
 class InsiderCluster(FinanceModel):
     trade_date: date
@@ -107,6 +127,10 @@ class InsiderActivity(FinanceModel):
     codes: list[str]
     scanned: list[str]
     amendments: list[str]
+    unresolved_amendments: dict[str, str]
+    duplicate_reports: int
+    plan_transactions: int
+    plan_net_usd: float | None
     failures: dict[str, str]
     more_filings: bool
     code_counts: dict[str, int]
@@ -188,13 +212,20 @@ def _owner(node: Any) -> ReportingOwner:
     )
 
 
-def _parse(f: SecFiling, doc: SecFilingDocument) -> list[OwnershipTransaction]:
+@dataclass
+class _Report:
+    rows: list[OwnershipTransaction]
+    original_date: date | None
+    remarks: str
+
+
+def _parse(f: SecFiling, doc: SecFilingDocument) -> _Report:
     assert f.accession
     root = etree.fromstring(
         (doc.html or "").encode(),
         parser=etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False),
     )
-    if root.tag != "ownershipDocument" or root.findtext("documentType") != "4":
+    if root.tag != "ownershipDocument" or root.findtext("documentType") != f.form_type:
         raise ValueError("unexpected_form")
     issuer = root.findtext("issuer/issuerCik") or ""
     if not issuer.isdigit() or not f.cik or issuer.zfill(10) != f.cik.zfill(10):
@@ -269,6 +300,11 @@ def _parse(f: SecFiling, doc: SecFilingDocument) -> list[OwnershipTransaction]:
                     issuer_symbol=root.findtext("issuer/issuerTradingSymbol"),
                     issuer_name=root.findtext("issuer/issuerName"),
                     filing_10b5_1={"1": True, "true": True, "0": False, "false": False}.get(plan),
+                    plan_footnotes=[
+                        key
+                        for key, text in footnotes.items()
+                        if _PLAN.search(text) and not _NOT_PLAN.search(text)
+                    ],
                     accession=f.accession,
                     filing_date=f.filing_date,
                     accepted_at=f.accepted_at,
@@ -302,7 +338,150 @@ def _parse(f: SecFiling, doc: SecFilingDocument) -> list[OwnershipTransaction]:
                     exclusion=exclusion,
                 )
             )
-    return rows
+    submitted = root.findtext("dateOfOriginalSubmission")
+    return _Report(
+        rows,
+        date.fromisoformat(submitted) if submitted else None,
+        (root.findtext("remarks") or "").strip(),
+    )
+
+
+def _trade_key(r: OwnershipTransaction) -> tuple[Any, ...]:
+    return (
+        r.issuer_cik,
+        r.derivative,
+        r.security.casefold(),
+        r.trade_date,
+        r.code,
+        r.direction,
+        r.strike,
+        r.expiry,
+        r.underlying,
+    )
+
+
+def _owners(r: OwnershipTransaction) -> frozenset[str]:
+    return frozenset(o.cik for o in r.owners)
+
+
+def _correct(
+    originals: dict[str, _Report],
+    amendment: _Report,
+    replacements: dict[FormRow, OwnershipTransaction],
+) -> str | None:
+    """Instruction 9 permits a subset of lines. Apply an amendment atomically."""
+    if not amendment.rows or not amendment.original_date:
+        return "missing_original_date_or_rows"
+    new = amendment.rows[0]
+    candidates = [
+        report.rows
+        for report in originals.values()
+        if report.rows
+        and report.rows[0].filing_date == amendment.original_date
+        and report.rows[0].issuer_cik == new.issuer_cik
+        and _owners(report.rows[0]) == _owners(new)
+    ]
+    if len(candidates) != 1:
+        return "original_not_found" if not candidates else "ambiguous_original"
+    rows = candidates[0]
+    prior = rows[0]
+    if (
+        prior.filing_date > new.filing_date
+        or not prior.accepted_at
+        or not new.accepted_at
+        or not prior.accepted_at.tzinfo
+        or not new.accepted_at.tzinfo
+        or prior.accepted_at >= new.accepted_at
+    ):
+        return "unverified_filing_order"
+    updates: dict[FormRow, OwnershipTransaction] = {}
+    for row in amendment.rows:
+        matches = [
+            old
+            for old in rows
+            if _trade_key(row) == _trade_key(old)
+            and row.ownership == old.ownership
+            and row.ownership_detail == old.ownership_detail
+        ]
+        if len(matches) > 1:
+            # Repeated trades on a day can have distinct fills. Only retain exact
+            # economic matches in this case (e.g. a correction to a footnote).
+            matches = [
+                old
+                for old in matches
+                if (old.shares, old.price_per_share, old.shares_after)
+                == (row.shares, row.price_per_share, row.shares_after)
+            ]
+        if len(matches) != 1 or matches[0].reference() in updates:
+            return "unmatched_or_ambiguous_line"
+        ref = matches[0].reference()
+        if ref in replacements:
+            return "multiple_revisions"
+        notes = [amendment.remarks, *row.footnotes.values()]
+        if any(
+            re.search(r"\b(?:omitted|additional|unreported|inadvertently excluded)\b", t, re.I)
+            for t in notes
+        ):
+            return "possible_added_line"
+        correction = next(
+            (
+                t
+                for t in notes
+                if re.search(
+                    r"\b(?:correct(?:s|ed|ing|ion)?|incorrect(?:ly)?|misstated|restates?)\b",
+                    t,
+                    re.I,
+                )
+            ),
+            None,
+        )
+        if not correction:
+            return "unverified_correction"
+        updates[ref] = row.model_copy(
+            update={
+                "replaces": ref,
+                "correction_note": correction,
+            }
+        )
+    replacements.update(updates)
+    return None
+
+
+def _same_position(a: OwnershipTransaction, b: OwnershipTransaction) -> bool:
+    if a.ownership == b.ownership:
+        if a.ownership == "I" and not a.ownership_detail:
+            return False
+        if a.ownership_detail != b.ownership_detail:
+            return False
+        return bool(_owners(a) & _owners(b))
+    indirect, direct = (a, b) if a.ownership == "I" else (b, a)
+    detail = re.sub(r"^by\s+", "", (indirect.ownership_detail or "").casefold())
+    return len(direct.owners) == 1 and direct.owners[0].name.casefold() == detail
+
+
+def _mark_duplicates(rows: list[OwnershipTransaction]) -> set[FormRow]:
+    """Only collapse cross-filing trades with an identifiable shared position."""
+    seen: dict[tuple[Any, ...], list[OwnershipTransaction]] = defaultdict(list)
+    overlaps: set[FormRow] = set()
+    for index, row in enumerate(rows):
+        if row.signed_usd is None or row.shares_after is None or row.ownership not in ("D", "I"):
+            continue
+        key = (*_trade_key(row), row.shares, row.price_per_share, row.shares_after)
+        for other in seen[key]:
+            if other.accession == row.accession or not _same_position(row, other):
+                continue
+            rows[index] = row.model_copy(
+                update={
+                    "duplicate_of": other.reference(),
+                    "signed_usd": None,
+                    "exclusion": "duplicate_report",
+                }
+            )
+            overlaps.add(other.reference())
+            break
+        else:
+            seen[key].append(row)
+    return overlaps
 
 
 def _raw_url(f: SecFiling) -> str:
@@ -356,13 +535,14 @@ def build_activity(
         eligible.setdefault(f.accession, f)
     scanned = []
     amendments = []
-    rows: list[OwnershipTransaction] = []
+    originals: dict[str, _Report] = {}
+    revisions: dict[str, _Report] = {}
+    unresolved: dict[str, str] = {}
     first_error: FinanceError | None = None
     last_request = 0.0
     for accession, f in list(eligible.items())[:filings]:
         if f.form_type == "4/A":
             amendments.append(accession)
-            continue
         try:
             url = _raw_url(f)
 
@@ -388,37 +568,55 @@ def build_activity(
         except FinanceError as exc:
             first_error = first_error or exc
             failures[accession] = exc.effective_code
+            if f.form_type == "4/A":
+                unresolved[accession] = exc.effective_code
             continue
         except (ValueError, etree.XMLSyntaxError):
-            failures[accession] = "unverified_form"
+            if f.form_type == "4/A":
+                unresolved[accession] = "unverified_form"
+            else:
+                failures[accession] = "unverified_form"
             continue
-        scanned.append(accession)
-        rows.extend(
-            r
-            for r in parsed
-            if (not start or r.trade_date >= start)
-            and (not end or r.trade_date <= end)
-            and (not cutoff or r.trade_date <= cutoff)
-            and (not selected or r.code in selected)
-        )
+        if f.form_type == "4/A":
+            revisions[accession] = parsed
+        else:
+            scanned.append(accession)
+            originals[accession] = parsed
     if not scanned and first_error:
         raise first_error
     if not scanned and failures:
         raise InsufficientDataError("No verifiable Form 4 XML in the selected window.")
+    replacements: dict[FormRow, OwnershipTransaction] = {}
+    for accession, amendment in reversed(revisions.items()):
+        if reason := _correct(originals, amendment, replacements):
+            unresolved[accession] = reason
+    rows = [
+        replacements.get(r.reference(), r)
+        for report in originals.values()
+        for r in report.rows
+        if (not start or r.trade_date >= start)
+        and (not end or r.trade_date <= end)
+        and (not cutoff or r.trade_date <= cutoff)
+        and (not selected or r.code in selected)
+    ]
     rows.sort(key=lambda r: (r.trade_date, r.filing_date, r.accession), reverse=True)
+    overlaps = _mark_duplicates(rows)
     priced = [r for r in rows if r.signed_usd is not None]
     unpriced = sum(r.exclusion == "missing_price_or_shares" for r in rows)
-    net = (
-        sum(Decimal(str(r.signed_usd)) for r in priced)
-        if priced and not unpriced and not amendments and not failures
-        else None
-    )
+    plan_refs = {r.duplicate_of for r in rows if r.duplicate_of and r.plan_footnotes}
+    planned = [r for r in priced if r.plan_footnotes or r.reference() in plan_refs]
+
+    def net(trades: list[OwnershipTransaction]) -> float | None:
+        if not trades or unpriced or unresolved or failures:
+            return None
+        return float(sum(Decimal(str(r.signed_usd)) for r in trades))
+
     groups: dict[tuple[date, str], list[OwnershipTransaction]] = defaultdict(list)
     sides: dict[str, set[str]] = defaultdict(set)
     for r in rows:
-        if r.exclusion in (None, "missing_price_or_shares"):
+        if r.exclusion in (None, "missing_price_or_shares", "duplicate_report"):
             sides[r.code].update(o.cik for o in r.owners)
-            if len(r.owners) == 1:
+            if len(r.owners) == 1 and not r.duplicate_of and r.reference() not in overlaps:
                 groups[r.trade_date, r.code].append(r)
     clusters = []
     for (day, code), group in groups.items():
@@ -440,13 +638,17 @@ def build_activity(
         codes=selected,
         scanned=scanned,
         amendments=amendments,
+        unresolved_amendments=unresolved,
+        duplicate_reports=sum(r.duplicate_of is not None for r in rows),
+        plan_transactions=len(planned),
+        plan_net_usd=net(planned),
         failures=failures,
         more_filings=len(eligible) > filings,
         code_counts=dict(Counter(r.code for r in rows)),
         distinct_owners=len({o.cik for r in rows for o in r.owners}),
         buyers=len(sides["P"]),
         sellers=len(sides["S"]),
-        net_usd=float(net) if net is not None else None,
+        net_usd=net(priced),
         priced_transactions=len(priced),
         unpriced_transactions=unpriced,
         clusters=clusters,

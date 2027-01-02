@@ -2174,7 +2174,9 @@ def insiders(
     Fetch insider trades or inspect SEC Form 4 XML with --activity.
 
     Activity filters apply before paging. P/S can include private trades.
-    Check more_filings, amendments and failures before interpreting the net.
+    Matched 4/A rows replace original transactions. Check more_filings,
+    unresolved_amendments and failures before interpreting the net.
+    plan_net_usd includes only trades with linked 10b5-1 evidence.
 
     EXAMPLES
       ofclient insiders AAPL

@@ -1573,8 +1573,9 @@ def build_server(
         """Inspect 1 to 50 recent SEC Form 4 filings with transaction codes and owners.
 
         Filter transaction dates inclusively. as_of limits filing acceptance through
-        the New York date. P,S may include private trades. Inspect amendments, failures
-        and more_filings. Aggregates cover all matches in the scanned filings.
+        the New York date. P,S may include private trades. Inspect unresolved_amendments,
+        failures and more_filings. Matched 4/A lines replace originals. Duplicate reports
+        count once in net_usd. plan_net_usd requires linked 10b5-1 footnotes.
         """
         return _call(
             "insiders",

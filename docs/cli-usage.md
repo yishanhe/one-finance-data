@@ -2083,6 +2083,7 @@ contexts, table coordinates and dimensions before comparing figures.
 ```bash
 ofclient insiders AAPL --activity --since 2026-10-01 --until 2026-12-30 --as-of 2026-12-31 --filings 20
 ofclient insiders AAPL --activity --codes P,S --offset 0 --limit 10
+ofclient insiders AAPL --activity --as-of 2022-08-22 --filings 2
 ```
 
 Use `get_insider_activity` from Python, Async or MCP. The default CLI and
@@ -2097,20 +2098,36 @@ by accession, `derivative` and zero-based `row`.
   (default 10). `--since` and `--until` bound trade dates inclusively.
   A late filing can disclose an earlier trade. Inspect `more_filings` and
   `scanned` even for an empty result. History is always partial.
+- A [Form 4/A correction](https://www.sec.gov/files/form4.pdf) can cover
+  individual lines. The client requires the original filing date, issuer,
+  owners, acceptance order, explicit correction text and a unique match for
+  every revised line. `replaces` links to the original XML row and
+  `correction_note` gives the explanation. Other original lines remain.
+  Missing originals, ambiguous matches and unsupported changes appear in
+  `unresolved_amendments`. Increase `--filings` if the original falls
+  outside the sample. Both originals and amendments use the filing budget.
 - Code and date filters precede aggregation and paging. Follow `next_offset`
   with unchanged filters (default 30 rows, maximum 200). The feed can change
   between requests. Counts and net cover the full filtered sample.
 - Per [SEC Form 4 instruction 8](https://www.sec.gov/files/form4.pdf),
   P and S include private trades. `venue_mentions` records phrases in linked
   footnotes. The 10b5-1 checkbox applies to the filing and may cover only
-  some rows. Check the footnotes before inferring intent.
+  some rows. `plan_footnotes` lists linked IDs with affirmative transaction
+  language. `plan_transactions` and `plan_net_usd` cover the qualifying
+  priced subset with that evidence. Missing evidence leaves intent unknown.
 - `net_usd` adds purchases and subtracts sales of non-derivative common or
   ordinary shares, using reported prices and shares. It excludes swaps,
   inconsistent directions, grants, exercises, F payments (tax or exercise)
   and S rows with explicit tax-cover wording in linked footnotes. Unmarked
   tax sales may remain. See `category`, `exclusion` and `signed_usd`.
-  Missing eligible quantities or prices, failures, 4/A amendments or no
-  eligible trades leave the net unknown.
+  Missing eligible quantities or prices, failures, unresolved amendments
+  or no qualifying trades leave the corresponding net unknown.
+- `duplicate_of` links matching cross-filing trades with the same terms
+  and post-trade shares, plus overlapping owner CIKs on the same position
+  or a named indirect holding matching the direct owner. These rows remain
+  visible in `code_counts` and `total_matches`. They count once in the net
+  and cannot establish a cluster. `duplicate_reports` counts the excluded
+  copies. Other affiliations can remain undetected.
 - `distinct_owners` counts all matching owner CIKs. Buyers and sellers
   include unpriced qualifying trades. A joint row contributes its value
   once. A cluster requires at least two distinct single-owner filers on

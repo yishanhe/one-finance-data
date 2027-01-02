@@ -2029,6 +2029,12 @@ When a second provider supplies market cap, `quote.market_cap_source`,
 `market_cap_timestamp` and `market_cap_fetched_at` identify that input.
 The EV calculation uses those timestamps for equity value.
 
+**Insider transactions.** Use `ofclient insiders AAPL --activity --codes P,S`
+to inspect matched Form 4/A corrections, duplicate reports and linked
+10b5-1 footnotes. Check `unresolved_amendments` and `more_filings` before
+using `net_usd`. The [Form 4 activity guide](docs/cli-usage.md#form-4-activity)
+explains the difference between the full sample and `plan_net_usd`.
+
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`
 to share one completed US session across a report. Reference

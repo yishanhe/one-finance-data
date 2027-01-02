@@ -464,10 +464,11 @@ existing ofclient commands and sharing inputs across analyses.
   covered by verified, current forecasts. Keep a matched reference quote
   separate from per-analyst confirmation.
 - [ ] R139 **Form 4 revisions and ownership overlap** (History)
-  Link 4/A changes to original transactions before computing corrected
-  totals. Detect duplicate reports across affiliated owners and separate
-  plan-covered trades using row evidence. Use R132 to page older filings
-  with a stable cutoff and disclose unsearched ranges.
+  - [x] Link 4/A changes to original transactions before computing corrected
+    totals. Detect duplicate reports across affiliated owners and separate
+    plan-covered trades using row evidence.
+  - [ ] Use R132 to page older filings with a stable cutoff and disclose
+    unsearched ranges. Check the ownership snapshot against revision status.
 - [ ] R138 **Debt exposure after hedging and foreign issuance** (Adapter)
   Extend R053 to non-USD face amounts, explicit FX conversions, swap direction,
   reset schedules, floors and caps. Reconcile contractual borrowing exposure

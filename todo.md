@@ -603,7 +603,7 @@ existing ofclient commands and sharing inputs across analyses.
   Compare what reporting peers have disclosed about the same product, demand or
   margin driver. Include release order and exposure evidence, leaving inference
   to the agent.
-- [ ] R052 **Unit economics** (Source)
+- [x] R052 **Unit economics** (Source)
   Use disclosed or supplied retention cohorts, churn, gross margin, acquisition
   spend, customer counts and concentration to compute payback and lifetime-value
   sensitivities.

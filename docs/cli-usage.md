@@ -2073,6 +2073,35 @@ is about the caller's driver definition. No read-through conclusion
 is computed: `inference.status` is `left_to_agent` with a null
 conclusion.
 
+**Unit economics.** `ofclient unit-economics CRM` or
+`get_unit_economics("CRM", inputs=...)` computes CAC payback and
+lifetime-value sensitivities. Disclosed inputs come from the existing
+surfaces: gross margin computed from the latest annual income
+statement (gross profit over revenue on the same row, with statement
+citations when carried), sales-and-marketing spend as reported (SG&A
+shown separately, never substituted), a provider gross-margin ratio
+kept apart as a cross-check, and filed retention/ARR operating-metric
+evidence as displayed. Customer counts, churn, cohorts and
+concentration are not in the structured statements, so they are
+caller-supplied (`cohorts` with a retention curve or survivors,
+`churn`/`retention` with basis and period, `arpu`, `cac` or
+acquisition spend over new customers, `customer_count`,
+`concentration`), each with source, definition and unit preserved;
+filed retention passages are evidence and are never silently turned
+into a churn rate. Payback (simple and churn/discount-adjusted), LTV
+over the horizon and at infinite horizon when it converges, LTV/CAC
+and expected lifetime use monthly gross profit per customer (ARPU x
+gross margin) with geometric churn or the cohort curve, revenue at
+the start of each month, and an explicit `discount_rate_annual`
+(default 0, disclosed). Sensitivity grids cover churn x margin and
+CAC x ARPU, caller-supplied or generated around the base and labeled
+as such. A blended result is never labeled cohort, a cohort curve
+that ends truncates LTV and stays partial unless a caller tail churn
+is supplied, disclosed S&M becomes acquisition spend only on the
+caller's explicit instruction, and concentration is flagged
+(material/elevated/dominant at 10/25/50% of revenue) without
+adjusting LTV. Missing inputs are listed, never filled with zero.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

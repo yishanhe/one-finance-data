@@ -97,6 +97,7 @@ _FRESHNESS: dict[str, str] = {
     "transcript": "A",
     "analyst-sentiment": "A",
     "peer-read-through": "A",
+    "unit-economics": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -429,6 +430,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "peer-read-through": [
         'ofclient peer-read-through NVDA --peers AMD,AVGO --driver "AI accelerator demand"',
         "ofclient peer-read-through MSFT --inputs driver.json --fields release_order,comparison",
+    ],
+    "unit-economics": [
+        "ofclient unit-economics CRM",
+        "ofclient unit-economics SNOW --inputs cohorts.json --fields blended,cohorts,sensitivity",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1278,6 +1283,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory, TrendPeriod
+    from onefinance.core.unit_economics import UnitEconomics
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import WINDOWS, RealizedWindow, Volatility
     from onefinance.core.wacc import CostOfCapital
@@ -1362,6 +1368,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "transcript": TranscriptEvidence,
         "analyst-sentiment": AnalystSentimentChanges,
         "peer-read-through": PeerReadThrough,
+        "unit-economics": UnitEconomics,
         "snapshot": TickerSnapshot,
     }
 
@@ -1659,6 +1666,37 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "mapped. Comparison groups share one metric, unit and "
                 "definition; unlike definitions never merge. No "
                 "read-through conclusion is computed.",
+            )
+        if name == "unit-economics":
+            from onefinance.core.unit_economics import (
+                Assumption,
+                CohortResult,
+                ConcentrationRisk,
+                Disclosed,
+                Economics,
+                SensitivityTable,
+                UnitEconomicsInputs,
+            )
+
+            base.update(
+                python_method="get_unit_economics",
+                mcp_tool="get_unit_economics",
+                input_schema=UnitEconomicsInputs.model_json_schema(),
+                disclosed_fields=describe(Disclosed)["fields"],
+                assumption_fields=describe(Assumption)["fields"],
+                economics_fields=describe(Economics)["fields"],
+                cohort_fields=describe(CohortResult)["fields"],
+                sensitivity_fields=describe(SensitivityTable)["fields"],
+                concentration_fields=describe(ConcentrationRisk)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Disclosed gross margin and S&M from the "
+                "latest annual income statement plus filed "
+                "retention/ARR evidence; caller cohorts, churn, ARPU, "
+                "CAC, customer counts and concentration with source "
+                "and definition preserved. CAC payback, LTV and "
+                "LTV/CAC on a monthly grid with churn/margin and "
+                "CAC/ARPU sensitivity. Blended is never labeled "
+                "cohort; concentration is flagged, not adjusted.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

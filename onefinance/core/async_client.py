@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
+    from onefinance.core.unit_economics import UnitEconomics
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import Volatility
     from onefinance.core.wacc import CostOfCapital
@@ -1164,6 +1165,18 @@ class AsyncOneFinanceClient:
             driver=driver,
             inputs=inputs,
             no_cache=no_cache,
+        )
+
+    async def get_unit_economics(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> UnitEconomics:
+        """CAC payback and LTV sensitivities from disclosed/caller inputs."""
+        return await asyncio.to_thread(
+            self._client.get_unit_economics, symbol, inputs=inputs, no_cache=no_cache
         )
 
     async def get_snapshot(

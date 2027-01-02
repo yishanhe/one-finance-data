@@ -4884,6 +4884,66 @@ def peer_read_through(
         )
 
 
+@app.command("unit-economics")
+def unit_economics(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with cohorts, churn/retention, arpu, cac, "
+        "customer counts, concentration, discount rate and sensitivity "
+        "grids. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Unit economics: CAC payback and lifetime-value sensitivities.
+    Disclosed gross margin and sales-and-marketing spend come from
+    the latest annual income statement, with filed retention/ARR
+    evidence as displayed. Cohorts, churn, ARPU, CAC, customer
+    counts and concentration are caller-supplied with source and
+    definition preserved. Blended results are never labeled cohort,
+    a truncated retention curve stays partial, and concentration is
+    flagged without adjusting LTV.
+
+    EXAMPLES
+      ofclient unit-economics CRM
+      ofclient unit-economics SNOW --inputs cohorts.json --fields blended,cohorts,sensitivity
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_unit_economics(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "unit-economics",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("unit-economics", exc)
+    except (OSError, ValueError):
+        _error_exit("unit-economics", InvalidArgumentError("Cannot read unit economics JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

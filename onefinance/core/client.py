@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
+    from onefinance.core.unit_economics import UnitEconomics
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import Volatility
     from onefinance.core.wacc import CostOfCapital
@@ -2899,6 +2900,31 @@ class OneFinanceClient:
         return build_peer_read_through(
             self, symbol, peers, driver=driver, inputs=inputs, no_cache=no_cache
         )
+
+    def get_unit_economics(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> UnitEconomics:
+        """CAC payback and LTV sensitivities from disclosed/caller inputs.
+
+        Disclosed gross margin and sales-and-marketing spend come from
+        the latest annual income statement; filed retention/ARR
+        evidence is shown as displayed. Cohorts, churn/retention,
+        ARPU, CAC, customer counts and concentration are
+        caller-supplied with source, definition and unit preserved.
+        Payback and LTV use monthly gross profit per customer with
+        geometric churn or a cohort retention curve, an explicit
+        discount rate and churn/margin plus CAC/ARPU sensitivity
+        grids. Blended results are never labeled cohort, a truncated
+        curve stays partial, and concentration is flagged without
+        adjusting LTV.
+        """
+        from onefinance.core.unit_economics import build_unit_economics
+
+        return build_unit_economics(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_snapshot(
         self,

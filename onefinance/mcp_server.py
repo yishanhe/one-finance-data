@@ -2000,6 +2000,29 @@ def build_server(
         )
 
     @tool
+    def get_unit_economics(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """CAC payback and LTV sensitivities from disclosed/caller inputs.
+
+        Disclosed gross margin and S&M come from the latest annual
+        income statement; filed retention/ARR evidence is shown as
+        displayed. Inputs carry cohorts (retention curve or
+        survivors), churn/retention, ARPU, CAC or acquisition
+        spend/new customers, customer count, concentration, discount
+        rate and sensitivity grids, each with source and definition.
+        Blended results are never labeled cohort, truncated curves
+        stay partial, and concentration is flagged, not adjusted.
+        """
+        return _call(
+            "unit-economics",
+            lambda: c().get_unit_economics(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

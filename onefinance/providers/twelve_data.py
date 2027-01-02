@@ -159,7 +159,8 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 "symbol": sym,
                 "interval": res,
                 "start_date": start.isoformat(),
-                "end_date": end.isoformat(),
+                # A date alone can cut off the requested session at midnight.
+                "end_date": f"{end} 23:59:59" if interval == "1d" else end.isoformat(),
                 "outputsize": 5000,
                 "order": "ASC",
             },
@@ -169,6 +170,25 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
         if not values:
             return []
 
+        # The time series identifies the returned listing. Keep the requested
+        # ticker separate so strict comparisons can detect redirects.
+        meta = data.get("meta") if interval == "1d" else None
+
+        def label(key: str) -> str | None:
+            value = meta.get(key) if isinstance(meta, dict) else None
+            return value.strip() if isinstance(value, str) and value.strip() else None
+
+        if label("interval") not in (None, "1day"):
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message="Twelve Data returned a different interval for daily prices",
+                provider=self.name,
+                retry_safe=False,
+            )
+        listing = label("symbol")
+        exchange = label("exchange")
+        timezone = label("exchange_timezone")
+        unit = label("currency")
         bars: list[PriceBar] = []
         for item in values:
             try:
@@ -179,6 +199,8 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 else:
                     bar_date = parse_iso_date(dt_str)
                     bar_ts = None
+                if interval == "1d" and not start <= bar_date <= end:
+                    continue
 
                 bars.append(
                     PriceBar(
@@ -190,6 +212,15 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                         low=float(item["low"]),
                         close=float(item["close"]),
                         adj_close=float(item.get("adjusted_close", item["close"])),
+                        adj_close_basis=(
+                            "close_fallback"
+                            if interval == "1d" and "adjusted_close" not in item
+                            else None
+                        ),
+                        provider_symbol=listing,
+                        exchange=exchange,
+                        exchange_timezone=timezone,
+                        quote_unit=unit,
                         volume=int(float(item.get("volume", 0))),
                         # Daily bars are split-adjusted (AAPL 2020-08-28: 124.81,
                         # not ~499); intraday bars are not verified.

@@ -491,6 +491,7 @@ def price(
       ofclient price AAPL --range 1y --adjusted   # close = dividend-adjusted close
       ofclient price AAPL,MSFT --range 5y --adjusted --format csv
       ofclient price AAPL,MSFT --range 1m --adjusted-ohlc --strict
+      ofclient price NVDA --range 1m --provider twelve_data --strict
       ofclient price AAPL --range 1y --cross-check   # yfinance closes vs Nasdaq
 
     QUALITY COLUMNS (every row, also in CSV)

@@ -356,6 +356,8 @@ def build_server(
         compares each settled close with a second provider (metadata.cross_check).
         adjusted_ohlc scales all prices but keeps provider volume. strict requires
         complete verified USD daily histories from one source (default yfinance).
+        For twelve_data, use strict with both adjustment flags off. Chart labels
+        describe the series and can span historical ticker changes.
         """
         if interval != "1d":
             if strict or adjusted_ohlc:

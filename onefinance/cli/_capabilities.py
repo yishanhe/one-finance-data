@@ -107,6 +107,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "price": [
         "ofclient price AAPL --range 1y",
         "ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc",
+        "ofclient price NVDA --range 1m --provider twelve_data --strict",
         "ofclient price NVDA,AMD --max-workers 2",
     ],
     "indicators": [

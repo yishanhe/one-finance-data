@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
 
-from onefinance.core.errors import ConfigError, NotSupportedError, ProviderError, RateLimitError
+from onefinance.core.errors import (
+    ConfigError,
+    InsufficientDataError,
+    NotSupportedError,
+    ProviderError,
+    RateLimitError,
+)
 from onefinance.core.models import CompanyInfo, EarningsRecord, PriceBar, Quote
+from onefinance.core.series import build_price_series, require_comparable
 from onefinance.providers.base import QuoteBatch
 from onefinance.providers.twelve_data import TwelveDataProvider
 
@@ -89,7 +96,7 @@ class TestRateLimitDetection:
 
 
 class TestGetPriceHistory:
-    _ts_data = {
+    _ts_data: dict[str, Any] = {
         "meta": {"symbol": "AAPL", "interval": "1day"},
         "values": [
             {
@@ -112,14 +119,73 @@ class TestGetPriceHistory:
         "status": "ok",
     }
 
-    def test_returns_bars(self, provider: TwelveDataProvider) -> None:
-        with patch.object(provider._client, "get", return_value=_mock_response(self._ts_data)):
+    def test_returns_bars_through_end_session(self) -> None:
+        def daily(request: httpx.Request) -> httpx.Response:
+            # A date-only cutoff means midnight, before the daily close.
+            end = datetime.fromisoformat(request.url.params["end_date"])
+            values = [
+                v
+                for v in self._ts_data["values"]
+                if datetime.fromisoformat(v["datetime"] + " 16:00:00") <= end
+            ]
+            return httpx.Response(200, json=dict(self._ts_data, values=values))
+
+        with httpx.Client(transport=httpx.MockTransport(daily)) as http:
+            provider = TwelveDataProvider(api_key="test", http_client=http)
             bars = provider.get_price_history("AAPL", date(2024, 1, 2), date(2024, 1, 3))
-        assert len(bars) == 2
+        assert [bar.date.day for bar in bars] == [2, 3]
         assert all(isinstance(b, PriceBar) for b in bars)
         assert bars[0].close == 184.25
         assert bars[0].source == "twelve_data"
         assert {b.split_adjusted for b in bars} == {True}
+        assert bars[0].quote_unit is None and bars[0].exchange is None
+
+    @pytest.mark.parametrize(
+        ("symbol", "exchange", "zone", "unit", "reason"),
+        [
+            ("AAPL", "NASDAQ", "America/New_York", "USD", None),
+            ("AAPL", "TSX", "America/Toronto", "CAD", "unverified_us_listing"),
+            ("AAPL", "LSE", "Europe/London", "GBp", "unverified_usd_units"),
+            ("NEW", "NASDAQ", "America/New_York", "USD", "listing_mismatch"),
+        ],
+    )
+    def test_daily_chart_evidence(
+        self,
+        provider: TwelveDataProvider,
+        symbol: str,
+        exchange: str,
+        zone: str,
+        unit: str,
+        reason: str | None,
+    ) -> None:
+        data = dict(
+            self._ts_data,
+            meta=dict(
+                symbol=symbol,
+                exchange=exchange,
+                exchange_timezone=zone,
+                currency=unit,
+                interval="1day",
+            ),
+        )
+        start, end = date(2024, 1, 2), date(2024, 1, 3)
+        with patch.object(provider._client, "get", return_value=_mock_response(data)):
+            bars = provider.get_price_history("AAPL", start, end)
+        series = build_price_series("AAPL", bars, start, end)
+        assert series.metadata["quote_unit"] == unit
+        if unit == "GBp":
+            assert series.metadata["quote_scale"] == 0.01
+        if reason:
+            with pytest.raises(InsufficientDataError, match=reason):
+                require_comparable(series, "twelve_data")
+            return
+        require_comparable(series, "twelve_data")
+        assert series.metadata["adj_close_basis"] == "close_fallback"
+        assert series.records()[0]["volume"] == 58414500
+        with pytest.raises(InsufficientDataError, match="unverified_adjusted_close"):
+            require_comparable(
+                build_price_series("AAPL", bars, start, end, adjusted=True), "twelve_data"
+            )
 
     def test_empty_values_returns_empty(self, provider: TwelveDataProvider) -> None:
         with patch.object(

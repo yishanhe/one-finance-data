@@ -1177,6 +1177,7 @@ No combined trading score is assigned.
 
 ```bash
 ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc
+ofclient price NVDA --provider twelve_data --start 2024-06-07 --end 2024-06-12 --strict
 ofclient price VOD.L --range 1m
 ```
 
@@ -1199,11 +1200,19 @@ verified adjusted close. Other providers can lack the listing or adjustment
 evidence for strict mode. Explicit providers use isolated exact, range and
 last-known-good caches. Automatic routing may fill gaps across feeds.
 
+With `--provider twelve_data`, strict mode accepts complete split-adjusted
+daily prices when the chart identifies a matching USD listing. When the feed
+omits adjusted close, `adj_close_basis=close_fallback`. Neither adjustment
+flag can pass strict checks on this feed. Volume stays as reported.
+Chart metadata describes the returned series. A single ticker or exchange
+label does not establish the historical listing on each date. Refresh
+older cached histories with `--no-cache` to obtain the new fields.
+
 Inspect `comparison_issues`, `missing_leading_sessions`, `missing_sessions`,
 `missing_trailing_sessions` and `last_bar_final`. A bar fetched after the
 16:00 Eastern cutoff can be final even when later sessions are absent.
 The flag stays null outside the supported session calendar. A leading
-gap can predate the listing. Yahoo's chart metadata preserves the original
+gap can predate the listing. Yahoo and Twelve Data preserve the original
 `quote_unit`. Multiply a price by `quote_scale` for units of `currency`.
 For example, `GBp` is 0.01 GBP. Prices remain in the original quotation
 unit. No FX conversion is performed.

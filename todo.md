@@ -498,7 +498,7 @@ existing ofclient commands and sharing inputs across analyses.
   table cells when units, dates and scope agree. Handle paired figures
   with shared month and day only when the issuer gives explicit ordering.
   Check SNOW's rounded RPO and ORCL's two-year comparison.
-- [ ] R131 **Additional comparable price feeds** (Adapter)
+- [x] R131 **Additional comparable price feeds** (Adapter)
   Extend R116 beyond Yahoo where chart responses identify the listing,
   exchange, time zone and quotation unit. Verify adjusted close and volume
   treatment around known splits and dividends per source. Preserve unknown
@@ -514,6 +514,11 @@ existing ofclient commands and sharing inputs across analyses.
   Extend `actions` with effective ex-session, currency per share after later
   splits, split ratio direction, revision evidence, coverage through date and
   staleness. Distinguish empty coverage from a verified absence of actions.
+- [ ] R151 **Historical listing identity for price series** (History)
+  Match dated exchange and ticker intervals from verified listing records
+  or R070 and R146 inputs. Mark uncovered sessions and conflicts with
+  provider aliases. Twelve Data returns one META label for the entire
+  June 8–10, 2022 window. Test venue transfers and ticker reuse.
 - [ ] R134 **News archive coverage** (Adapter)
   Follow provider continuations or partition time windows beyond R118's
   single response. Track holes, caps, revisions, boundary duplicates and

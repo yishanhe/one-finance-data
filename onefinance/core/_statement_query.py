@@ -30,6 +30,7 @@ def statement_query(
         if statement not in {"income", "cashflow", "balance"}:
             raise InvalidArgumentError("Use income, balance or cashflow for prospectus queries.")
         params["prospectus"] = True
+        params["prospectus_version"] = 2
     if as_of is None and not vintages and not prospectus and not flows and period != "ltm":
         return params
     if provider not in (None, "edgar"):

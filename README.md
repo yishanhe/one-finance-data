@@ -1958,11 +1958,17 @@ comparable first half. A missing quarter can leave an older result first.
 For untagged flows, subtraction and LTM calculations require the same line
 label and accession, confirmed currency and compatible periods.
 
-Extraction covers selected lines in English, dollar-denominated statement
-tables with identifiable headings, scales, month-end dates and fiscal
-year-end. It excludes pro forma columns. Check `currency_confirmed` before
-using dollar amounts. Unmapped fields stay null. Missing or conflicting
-evidence can prevent extraction. Use `filing-tables` for manual review.
+Extraction covers selected lines in English statement tables with dated
+headings, scales and a fiscal year-end. A disclosed 52/53-week year
+anchors 13/14-week quarters, 26/27-week halves and 39/40-week cumulative
+flows. Check the supplied dates and `period_days`. Calendar-month flows
+still require month ends. Pro forma columns stay excluded.
+
+Amounts retain the reporting currency without FX conversion. Explicit
+codes include USD, CAD, AUD, HKD, CNY, EUR, GBP, JPY, CHF, INR, KRW, TWD,
+MXN, BRL, SGD, NZD and SEK. A bare dollar sign leaves `currency_confirmed`
+false. Conflicting units can prevent extraction. Unmapped fields stay
+null. Use `filing-tables` for manual review.
 
 **Filing history.** `ofclient filings ANT --form 10-K,10-Q,424B4,S-1/A,S-1`
 filters recent submissions before applying the limit. Use a ticker or a

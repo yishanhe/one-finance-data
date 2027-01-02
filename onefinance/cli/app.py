@@ -1972,7 +1972,8 @@ def financials(
       Use ltm for the latest twelve months or ending balances. Inspect
       ltm_coverage for included dates, methods and gaps per metric.
       --prospectus adds actual statement cells for recent IPOs. Use ytd
-      for six or nine months and quarterly for directly reported quarters.
+      for cumulative flows and quarterly for directly reported quarters.
+      Check period_days for 52/53-week calendars and currency_confirmed for units.
       Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
       enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete

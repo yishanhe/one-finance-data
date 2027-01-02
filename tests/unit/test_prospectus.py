@@ -160,3 +160,55 @@ def test_missing_scale_and_post_cutoff_are_not_actuals() -> None:
         )
     with pytest.raises(InsufficientDataError):
         parse_prospectus(FILING, doc(HOME + "a.htm", _HTML, "USD"), "income", date(2022, 12, 31))
+
+
+@pytest.mark.parametrize(
+    ("weeks", "end", "quarter_days"), [(39, "September 28, 2024", 91), (40, "October 5, 2024", 98)]
+)
+def test_weekly_prospectus_uses_disclosed_spans_and_currency(
+    weeks: int, end: str, quarter_days: int
+) -> None:
+    from onefinance.providers._quarters import discrete_quarters
+
+    html = (
+        _HTML.replace("Year Ended December 31, 2023", "52 Weeks Ended December 30, 2023")
+        .replace("Three Months Ended September 30, 2024", f"{quarter_days // 7} Weeks Ended {end}")
+        .replace("Six Months Ended June 30, 2024", "26 Weeks Ended June 29, 2024")
+        .replace("Nine Months Ended September 30, 2024", f"{weeks} Weeks Ended {end}")
+        .replace("As of September 30, 2024", f"As of {end}")
+        .replace("$", "€")
+    )
+    filing = FILING.model_copy(update={"cik": "0000000123", "form_type": "424B4"})
+    report = doc(HOME + "a.htm", html, "Reporting currency is EUR.")
+    income = parse_prospectus(filing, report, "income", None)
+    year, quarter = income[:2]
+    assert year.period_days == 364
+    assert quarter.period_days == quarter_days and quarter.fiscal_quarter == 3
+    assert quarter.citations["eps_diluted"].unit == "EUR/shares"
+    assert (
+        quarter.citations["revenue"].cell and quarter.citations["revenue"].cell.displayed == "€21"
+    )
+    (balance,) = parse_prospectus(filing, report, "balance", None)
+    assert balance.fiscal_quarter == 3 and balance.fiscal_date == quarter.fiscal_date
+    flows = parse_prospectus(filing, report, "cashflow", None)
+    (q3,) = discrete_quarters([], flows, [], vintages=False)
+    assert isinstance(q3, CashFlow) and q3.free_cash_flow == 560000
+    assert q3.currency == "EUR" and q3.citations["free_cash_flow"].unit == "EUR"
+    assert q3.fiscal_start == date(2024, 6, 30) and q3.period_days == quarter_days
+
+
+def test_53_week_year_and_ambiguous_currency() -> None:
+    html = (
+        _HTML.replace("Year Ended December 31, 2023", "53 Weeks Ended January 4, 2025")
+        .replace("Three Months Ended September 30, 2024", "14 Weeks Ended January 4, 2025")
+        .replace("Nine Months Ended September 30, 2024", "39 Weeks Ended September 27, 2024")
+        .replace("in millions", "in millions of Canadian dollars")
+    )
+    year, quarter = parse_prospectus(FILING, doc(HOME + "a.htm", html), "income", None)
+    assert year.period_days == 371 and year.fiscal_start == date(2023, 12, 31)
+    assert quarter.fiscal_quarter == 4 and quarter.fiscal_start == date(2024, 9, 29)
+    assert quarter.currency == "CAD" and quarter.currency_confirmed
+    with pytest.raises(InsufficientDataError):
+        parse_prospectus(
+            FILING, doc(HOME + "a.htm", html, "Reporting currency is USD."), "income", None
+        )

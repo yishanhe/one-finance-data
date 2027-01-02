@@ -1595,6 +1595,10 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "path": "data[].citations[FIELD]",
                 "fields": describe(m.StatementCitation)["fields"],
                 "prospectus_cell": describe(m.StatementCell)["fields"],
+                "prospectus_basis": (
+                    "Month ends or explicit 52/53-week years. "
+                    "Check period_days, currency and currency_confirmed."
+                ),
                 "description": "Source fields, raw values, units, filings and formulas.",
             }
             base["by_statement"] = {

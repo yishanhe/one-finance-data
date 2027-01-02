@@ -935,7 +935,8 @@ def build_server(
         Balance separates net_receivables from accounts_receivable and
         current_deferred_revenue from noncurrent_deferred_revenue.
         prospectus=true adds cited actuals from the latest eligible S-1, S-1/A or
-        424B4 to EDGAR reports. Use ytd for cumulative interim amounts.
+        424B4 to EDGAR reports. Use ytd for cumulative interim amounts. Check
+        period_days for weekly calendars and currency_confirmed before comparison.
         Use ltm for the latest twelve months of EDGAR flows or ending balances.
         Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,

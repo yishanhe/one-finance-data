@@ -1212,3 +1212,29 @@ def test_shared_options_and_help() -> None:
         )
         assert result.stdout == "ranked\n1\n"
         assert scan.call_args.kwargs["no_cache"] is True
+
+
+def test_capabilities_single_command_and_compact() -> None:
+    result = runner.invoke(app, ["capabilities", "quote"])
+    assert result.exit_code == 0
+    commands = json.loads(result.output)["commands"]
+    assert [c["name"] for c in commands] == ["quote"]
+    assert "fields" in commands[0]  # full entry, not compacted
+
+    result = runner.invoke(app, ["capabilities", "providers check"])
+    assert [c["name"] for c in json.loads(result.output)["commands"]] == ["providers check"]
+
+    full = runner.invoke(app, ["capabilities"])
+    compact = runner.invoke(app, ["capabilities", "--compact"])
+    assert compact.exit_code == 0
+    manifest = json.loads(compact.output)
+    assert manifest["compact"] is True
+    assert len(manifest["commands"]) == len(json.loads(full.output)["commands"])
+    assert all(set(c) == {"name", "description", "arguments"} for c in manifest["commands"])
+    assert len(compact.output) < len(full.output) // 3
+
+
+def test_capabilities_unknown_command_errors() -> None:
+    result = runner.invoke(app, ["capabilities", "no-such-command"])
+    assert result.exit_code != 0
+    assert "Unknown command" in result.output

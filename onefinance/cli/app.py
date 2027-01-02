@@ -8507,6 +8507,12 @@ def warm(
 
 @app.command()
 def capabilities(
+    command: str | None = typer.Argument(
+        None, help='Only this command, e.g. quote or "providers check".'
+    ),
+    compact: bool = typer.Option(
+        False, "--compact", help="Only name, description and arguments per command."
+    ),
     availability: bool = typer.Option(
         False, "--availability", help="Include local endpoint availability; no live probes."
     ),
@@ -8514,8 +8520,16 @@ def capabilities(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Return command manifest, optionally including observed endpoint restrictions."""
-    manifest = build_capabilities(app)
+    """Return command manifest, optionally including observed endpoint restrictions.
+
+    With no arguments this is the full manifest; pass a command name for
+    one entry, or --compact for a discovery-sized list.
+    """
+    try:
+        manifest = build_capabilities(app, command=command, compact=compact)
+    except ValueError as exc:
+        _error_exit("capabilities", InvalidArgumentError(str(exc)))
+        return
     if availability:
         try:
             with _make_client(config) as client:

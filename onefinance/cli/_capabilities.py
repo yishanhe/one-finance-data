@@ -663,19 +663,49 @@ _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
 }
 
 
-def build_capabilities(app: typer.Typer) -> dict[str, Any]:
-    """Build capabilities from registered commands and supplemental semantics."""
+def build_capabilities(
+    app: typer.Typer, *, command: str | None = None, compact: bool = False
+) -> dict[str, Any]:
+    """Build capabilities from registered commands and supplemental semantics.
+
+    ``command`` filters to one leaf command (``"quote"``, ``"providers
+    check"``); unknown names raise ``ValueError``. ``compact`` keeps only
+    name/description/arguments per command — the full manifest is ~900 KB
+    pretty-printed, which agents should not pay to discover one command.
+    The default (no filter, not compact) is unchanged.
+    """
     root = typer.main.get_command(app)
-    commands = [
-        _command_capability(name, command)
-        for name, command in _leaf_commands(root)
-        if name != "capabilities"
-    ]
-    return {
+    leaves = [(name, cmd) for name, cmd in _leaf_commands(root) if name != "capabilities"]
+    if command is not None:
+        wanted = " ".join(command.replace("_", "-").split())
+        leaves = [(name, cmd) for name, cmd in leaves if name == wanted]
+        if not leaves:
+            raise ValueError(
+                f"Unknown command: {command!r}. Run `ofclient capabilities --compact`."
+            )
+    commands = [_command_capability(name, cmd) for name, cmd in leaves]
+    if compact:
+        # Discovery-sized: first sentence of the description (full help runs
+        # to thousands of chars) and argument name/type/required/default
+        # without per-argument prose. `capabilities <command>` has the rest.
+        commands = [
+            {
+                "name": cmd["name"],
+                "description": cmd["description"].split(". ")[0][:160],
+                "arguments": [
+                    {k: v for k, v in arg.items() if k != "description"} for arg in cmd["arguments"]
+                ],
+            }
+            for cmd in commands
+        ]
+    manifest: dict[str, Any] = {
         "schema_version": "1.0",
         "quality_version": 2,
-        "commands": sorted(commands, key=lambda command: str(command["name"])),
+        "commands": sorted(commands, key=lambda cmd: str(cmd["name"])),
     }
+    if compact:
+        manifest["compact"] = True
+    return manifest
 
 
 def registered_command_names(app: typer.Typer) -> set[str]:

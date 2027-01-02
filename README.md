@@ -452,6 +452,8 @@ the [technical chart CLI guide](docs/cli-usage.md) or run `ofclient chart --help
 ofclient search apple                       # find tickers by name or fragment
 ofclient capabilities --availability  # local routes, plan gates, cooldowns
 ofclient capabilities         # machine-readable command manifest (JSON)
+ofclient capabilities quote   # one command's entry only
+ofclient capabilities --compact  # name/description/arguments for every command
 ofclient version              # package + schema version
 ofclient mcp                  # run the MCP server over stdio (needs onefinance[mcp])
 ofclient mcp --profile research  # peer, earnings and morning-note tools

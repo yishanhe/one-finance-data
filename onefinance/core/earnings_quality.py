@@ -16,6 +16,8 @@ from onefinance.core.models import (
 from onefinance.core.units import Statement
 
 if TYPE_CHECKING:
+    from onefinance.core.client import OneFinanceClient
+    from onefinance.core.filing_cash_adjustments import FilingCashAdjustmentResolver
     from onefinance.core.trends import TrendPeriod
 
 # Coefficients apply to the original reported signs, including reversals.
@@ -134,6 +136,8 @@ def _period(
     prior: IncomeStatement | None,
     flow: CashFlow | None,
     sheets: dict[date, BalanceSheet],
+    *,
+    resolver: FilingCashAdjustmentResolver | None = None,
 ) -> QualityPeriod:
     from onefinance.core.trends import amount, divide
 
@@ -188,7 +192,7 @@ def _period(
         profit_effects["income_tax_expense"] = -tax
     profit_bridge = _bridge(op, profit_effects, earnings)
 
-    effects = {}
+    groups: dict[str, dict[str, float]] = {}
     for group, coefficients in (("noncash", _NONCASH), ("working_capital", _WORKING)):
         signed = {
             key: value * sign
@@ -200,9 +204,34 @@ def _period(
                 for part in parts:
                     if signed.pop(part, None) is not None:
                         exclusions[part] = "overlap_with_" + total
-        metrics[group + "_observed_cash_effect"] = fsum(signed.values()) if signed else None
-        effects.update(signed)
+        groups[group] = signed
+    effects = {**groups["noncash"], **groups["working_capital"]}
     cash_bridge = _bridge(earnings, effects, cfo)
+    if (
+        cash_bridge.status == "unexplained"
+        and flow is not None
+        and earnings is not None
+        and cfo is not None
+        and resolver is not None
+    ):
+        resolution = resolver.resolve(flow, earnings=earnings, cfo=cfo, existing_effects=effects)
+        if resolution.unavailability is not None:
+            exclusions["filing_cash_adjustments"] = resolution.unavailability
+        for adj in resolution.adjustments:
+            if adj.key in groups["noncash"] or adj.key in groups["working_capital"]:
+                continue
+            inputs[adj.key] = Observation(value=adj.effect, citation=adj.citation)
+            groups[adj.group][adj.key] = adj.effect
+            for part in adj.replaces:
+                if groups[adj.group].pop(part, None) is not None:
+                    exclusions[part] = "overlap_with_" + adj.key
+        if resolution.adjustments:
+            effects = {**groups["noncash"], **groups["working_capital"]}
+            cash_bridge = _bridge(earnings, effects, cfo)
+    for group in ("noncash", "working_capital"):
+        metrics[group + "_observed_cash_effect"] = (
+            fsum(groups[group].values()) if groups[group] else None
+        )
     for key, bridge in (("operating_to_net", profit_bridge), ("net_to_cash", cash_bridge)):
         if bridge.status != "balanced":
             exclusions[key] = (
@@ -308,18 +337,27 @@ def build_quality(
     incomes: list[IncomeStatement],
     sheets: dict[date, BalanceSheet],
     flows: list[CashFlow],
+    *,
+    client: OneFinanceClient | None = None,
+    no_cache: bool = False,
 ) -> EarningsQuality:
     by_end: dict[tuple[str, date], IncomeStatement] = {
         (r.period_kind, r.fiscal_date): r for r in incomes
     }
     cash: dict[tuple[str, date], CashFlow] = {(r.period_kind, r.fiscal_date): r for r in flows}
+    resolver: FilingCashAdjustmentResolver | None = None
+    if client is not None and trends:
+        from onefinance.core.filing_cash_adjustments import FilingCashAdjustmentResolver
+
+        symbol = by_end[(trends[0].period_kind, trends[0].fiscal_date)].symbol
+        resolver = FilingCashAdjustmentResolver(client, symbol, no_cache=no_cache)
     periods = []
     for t in trends:
         key = (t.period_kind, t.fiscal_date)
         prior = (
             by_end.get((t.period_kind, t.comparisons["yoy"])) if "yoy" in t.comparisons else None
         )
-        periods.append(_period(by_end[key], prior, cash.get(key), sheets))
+        periods.append(_period(by_end[key], prior, cash.get(key), sheets, resolver=resolver))
 
     quarters = [p for p in periods if p.period_kind == "quarterly"]
     gaps = [
@@ -341,15 +379,17 @@ def build_quality(
             recent.append(p)
     if len(recent) < 4:
         coverage.append("fewer_than_four_contiguous_quarters")
+    headline = ("operating_income", "net_income", "operating_cash_flow", "free_cash_flow")
+    extra_effects = list(
+        dict.fromkeys(
+            k
+            for p in recent
+            for k in p.net_to_cash.effects
+            if k not in _NONCASH and k not in _WORKING
+        )
+    )
     series = {}
-    for field in (
-        "operating_income",
-        "net_income",
-        "operating_cash_flow",
-        "free_cash_flow",
-        *_NONCASH,
-        *_WORKING,
-    ):
+    for field in (*headline, *_NONCASH, *_WORKING, *extra_effects):
         values: dict[str, float | None] = {}
         for p in recent:
             if field == "operating_income":
@@ -364,7 +404,7 @@ def build_quality(
                 value = p.net_to_cash.effects.get(field)
             values[p.fiscal_date.isoformat()] = value
         series[field] = _run(values)
-        if field not in _NONCASH and field not in _WORKING:
+        if field in headline:
             changes = {}
             for newer, older in zip(recent, recent[1:]):
                 day = newer.fiscal_date.isoformat()

@@ -300,6 +300,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient trends MSFT --limit 1",
         "ofclient trends AAPL --limit 1 --fields periods.0.roic_debt",
         "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
+        "ofclient trends MSFT --quality --limit 4 --fields quality.periods.0.net_to_cash",
         "ofclient trends AAPL --allocation --fields allocation.0.metrics",
         "ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis",
     ],
@@ -1366,12 +1367,14 @@ def _output_contract(name: str) -> dict[str, Any]:
                 QualityPeriod,
                 QuarterRun,
             )
+            from onefinance.core.filing_cash_adjustments import FILING_CASH_EFFECTS
             from onefinance.core.roic_debt import DebtBalanceEvidence, RoicDebtEvidence
 
             base["roic_debt_fields"] = describe(RoicDebtEvidence)["fields"]
             base["debt_balance_fields"] = describe(DebtBalanceEvidence)["fields"]
             base["period_fields"] = describe(TrendPeriod)["fields"]
             base["quality_fields"] = describe(EarningsQuality)["fields"]
+            base["filing_cash_adjustments"] = list(FILING_CASH_EFFECTS)
             base["allocation_fields"] = describe(AllocationPeriod)["fields"]
             base["share_basis_fields"] = describe(ShareBasis)["fields"]
             base["share_reconciliation_fields"] = describe(ShareReconciliation)["fields"]

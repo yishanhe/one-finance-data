@@ -1476,8 +1476,17 @@ derived quarters. Check `exclusions` for absent or incompatible evidence.
   cash. The bridge reverses investment gains and other noncash income.
   Combined balances take precedence over overlapping components. A cash
   flow deferred tax adjustment takes precedence over deferred tax expense.
-  These are calculated contributions from company facts. Custom issuer
-  lines and broader totals can differ from the filing's cash flow layout.
+  If company facts leave a difference, the client can fetch the cited
+  EDGAR filings to verify two combined lines, `depreciation_amortization_and_other`
+  and `investment_and_derivative_gain_loss`. The displayed cash flow signs
+  determine their effects. Each statement must reconcile from net income
+  to operating cash. Derived quarters require matching year-to-date lines
+  in both filings. See `inputs` for the original cells and `exclusions`
+  for overlapping contributions removed from the sum.
+  Unverified lines leave the partial sum and residual visible.
+  `exclusions.filing_cash_adjustments` reports `missing_document`,
+  `provider_failure` or `parse_failure` when evidence cannot be retrieved
+  or parsed.
   Both bridges show the residual as end less start less included effects.
   `balanced` means the observed arithmetic ties. A nonzero difference is
   `unexplained`. Missing endpoints give `unavailable`.

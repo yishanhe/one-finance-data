@@ -352,7 +352,14 @@ def build_trends(
         errors=errors,
         sources=sources,
         fetched_at=min(stamps),
-        quality=build_quality(periods, incomes, sheets, [*flows.values(), *quarter_flows])
+        quality=build_quality(
+            periods,
+            incomes,
+            sheets,
+            [*flows.values(), *quarter_flows],
+            client=client,
+            no_cache=no_cache,
+        )
         if quality
         else None,
         allocation=uses if allocation else None,

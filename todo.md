@@ -423,7 +423,7 @@ existing ofclient commands and sharing inputs across analyses.
   filings. Require verified split coverage from R122 and account for later
   restatements, share classes and treasury shares. Compare any converted
   counts with a same-filing pair before using them in dilution analysis.
-- [ ] R144 **Filing-specific operating cash adjustments** (Adapter)
+- [x] R144 **Filing-specific operating cash adjustments** (Adapter)
   Match issuer extension tags and displayed signs to the actual cash flow
   statement before replacing standard fact contributions in R062. Verify
   MSFT's combined depreciation, amortization and other line and the combined
@@ -453,6 +453,11 @@ existing ofclient commands and sharing inputs across analyses.
   commercial paper exhausts short borrowings or an issuer explicitly
   discloses no other borrowings. Preserve separate finance lease amounts
   and identify overlaps before offering lease-inclusive ROIC.
+- [ ] R149 **Unexplained operating cash movements** (Adapter)
+  Compare NVDA's residual with its filed operating cash flow rows. Check
+  other issuers for unmapped working capital and noncash adjustments.
+  Extend R144 only where the displayed label, sign and scope reconcile.
+  Preserve residuals for unsupported lines.
 - [ ] R140 **Analyst target vintages and split adjustments** (History)
   Extend R060 with individual target publication dates, quote units and
   source evidence for revisions over a split. Show the share of consensus

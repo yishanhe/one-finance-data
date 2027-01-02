@@ -864,7 +864,8 @@ def trends(
     quality: bool = typer.Option(
         False,
         "--quality",
-        help="Cited earnings and cash bridges, accruals, cash cycle and consecutive quarters.",
+        help="Cited earnings and cash bridges, accruals, cash cycle and consecutive quarters. "
+        "May fetch SEC filings to check cash adjustments.",
     ),
     allocation: bool = typer.Option(
         False,
@@ -884,6 +885,7 @@ def trends(
       ofclient trends MSFT --limit 1
       ofclient trends AAPL --limit 1 --fields periods.0.roic_debt
       ofclient trends AAPL --quality --limit 4 --fields quality.quarters
+      ofclient trends MSFT --quality --limit 4 --fields quality.periods.0.net_to_cash
       ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis
     """
     try:

@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
     from onefinance.core.fund_lookthrough import LookthroughReport
+    from onefinance.core.funding_history import FundingHistoryReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory
@@ -2230,6 +2231,15 @@ class AsyncOneFinanceClient:
         return await asyncio.to_thread(
             self._client.get_event_expectations, inputs, no_cache=no_cache
         )
+
+    async def get_funding_history(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FundingHistoryReport:
+        """Funding/investor history from caller-authorized round rows (R100)."""
+        return await asyncio.to_thread(self._client.get_funding_history, inputs, no_cache=no_cache)
 
     async def get_treasury_curve(
         self,

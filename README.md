@@ -59,6 +59,7 @@ These are computed locally from free data, so they work with no API key:
 | `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
 | `swap-curve` / `get_swap_curve` | Caller par swap curve (source/date/licensing, supplements labelled) or discontinued FRED ICE DSWP history: single-curve bootstrap, forward par swaps, Treasury swap spreads on matched dates, carry/roll under stated assumptions, annuity DV01, explicit conventions; no extrapolation. |
 | `event-expectations` / `get_event_expectations` | Caller-authorized event-contract rows (source/license required, resolution terms verbatim) enriching the R066 catalyst calendar: market-implied odds, vig for declared mutually exclusive groups, as-of cutoff exclusion, stale flags, unmatched listed. |
+| `funding-history` / `get_funding_history` | Caller-authorized round rows (source/license required): verbatim investor/recipient roles, terms and parent links, deduplication with conflicts side by side, cumulative raised per currency, coverage gaps explicit; optional EDGAR Form D notices listed separately, not as rounds. |
 | `fx-carry` / `get_fx_carry` | FX carry for a pair/tenor: official H.10 noon fixing (FRED DEX) kept separate from Yahoo market close, caller forward points/rate or CIP-implied forward (labelled, with CIP deviation), tenor-bucketed FRED short-rate differential, hedged vs unhedged carry with spot scenarios, carry-to-vol. |
 | `bond-futures-basis` / `get_bond_futures_basis` | Caller delivery basket (conversion factors sourced, never invented) vs caller or fetched ZN=F/ZB=F price: gross/net basis, carry, implied repo, cheapest-to-deliver, invoice and hedge ratios, caller basis history; net/implied null without sourced repo. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
@@ -583,6 +584,7 @@ ofclient bond-futures-basis --inputs basket.json --symbol ZN=F # basis/CTD/impli
 ofclient fx-carry USDJPY               # FX carry: H.10 fixing vs market close, CIP forward
 ofclient fx-carry EUR/USD --tenor-days 30
 ofclient event-expectations --inputs contracts.json --symbols AAPL --country US
+ofclient funding-history --inputs rounds.json # caller rounds, dedup, coverage gaps
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2391,6 +2393,31 @@ containment); ambiguous and unmatched contracts are listed
 separately with reasons, never force-matched. `illustrative: true`
 labels non-market sample contracts, and no investment conclusion
 is made.
+
+**Funding and investor history.** `ofclient funding-history
+--inputs rounds.json [--as-of YYYY-MM-DD]` or
+`get_funding_history(inputs)` builds a round timeline from
+caller-authorized round-level rows only: no funding database is
+connected or scraped, and every row needs a `source` and `license`
+(rows missing either are rejected). Recipient role and parent links,
+investor roles, round type and funding terms are preserved verbatim
+(a normalized role category rides alongside); amount/currency and
+valuation with a stated pre/post-money basis stay null when
+unsupplied, never zero-filled. Duplicate rows merge by caller
+`dedup_key` or recipient+date+round_type — investors union, sources
+accumulate, and conflicting amounts, valuations, roles or terms are
+listed side by side with the merged value null, never averaged.
+Cumulative raised sums complete non-conflicting amounts per currency
+with missing/conflicting counts stated, investor history spans
+recipients, parent chains disclose conflicts and cycles, and coverage
+gaps (declared universe vs supplied rounds, missing
+amount/valuation/investors/terms) are reported explicitly; a coverage
+ratio computes only against a caller-declared universe. Optional
+`form_d_ciks` lists EDGAR Form D/D/A filings as a filing-sourced
+supplement: a Form D is a Regulation D exemption notice for an
+offering, not a funding round, so it stays separate from the timeline
+and amounts are not parsed from it. `illustrative: true` labels
+sample rows, and no investment conclusion is made.
 
 **FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
 [--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a

@@ -3098,6 +3098,30 @@ def build_server(
         )
 
     @tool
+    def get_funding_history(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Funding and investor history from authorized round rows.
+
+        inputs.rounds are caller-authorized rows only (required
+        source/license per row; no funding database connected or
+        scraped) with recipient role/parent links, verbatim investor
+        roles, round type and funding terms, amount/currency and
+        valuation with pre/post-money basis; unknowns null.
+        Duplicates merge by dedup_key or recipient+date+round_type,
+        conflicts listed side by side, never averaged. Cumulative
+        raised per currency over complete rounds; coverage gaps
+        explicit. Optional form_d_ciks lists EDGAR Form D exemption
+        notices separately, not as rounds.
+        """
+        return _call(
+            "funding-history",
+            lambda: c().get_funding_history(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

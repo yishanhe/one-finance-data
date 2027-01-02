@@ -725,7 +725,7 @@ existing ofclient commands and sharing inputs across analyses.
   Optionally enrich R066 with event contracts on economic releases and policy
   decisions. Preserve resolution terms, observation time, liquidity, bid/ask
   and source. Label implied odds and exclude current quotes from past cutoffs.
-- [ ] R100 **Funding and investor history** (Source)
+- [x] R100 **Funding and investor history** (Source)
   Use authorized round-level data, investor and recipient roles, funding terms,
   parent links and deduplication. Report coverage gaps explicitly.
 

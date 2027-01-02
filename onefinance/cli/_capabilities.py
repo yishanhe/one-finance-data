@@ -68,6 +68,7 @@ _FRESHNESS: dict[str, str] = {
     "bond-futures-basis": "A",
     "fx-carry": "A",
     "event-expectations": "A",
+    "funding-history": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -349,6 +350,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "event-expectations": [
         "ofclient event-expectations --inputs contracts.json --symbols AAPL --country US",
         "ofclient event-expectations --inputs contracts.json --as-of 2027-01-05T00:00:00Z",
+    ],
+    "funding-history": [
+        "ofclient funding-history --inputs rounds.json",
+        "ofclient funding-history --inputs rounds.json --as-of 2026-12-31",
     ],
     "treasury": [
         "ofclient treasury",
@@ -1433,6 +1438,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
     from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
     from onefinance.core.fund_lookthrough import LookthroughReport
+    from onefinance.core.funding_history import FundingHistoryReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
@@ -1584,6 +1590,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "bond-futures-basis": BondFuturesBasisReport,
         "fx-carry": FxCarryReport,
         "event-expectations": EventExpectationsReport,
+        "funding-history": FundingHistoryReport,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2484,6 +2491,29 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "Quotes after the as_of cutoff excluded/counted with "
                 "prices withheld; stale flagged. R066 matching needs "
                 "same date plus symbol/name overlap; unmatched listed.",
+            )
+        if name == "funding-history":
+            from onefinance.core.funding_history import (
+                FundingHistoryInputs,
+                FundingRound,
+            )
+
+            base.update(
+                python_method="get_funding_history",
+                mcp_tool="get_funding_history",
+                input_schema=FundingHistoryInputs.model_json_schema(),
+                round_fields=describe(FundingRound)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller-authorized round rows only "
+                "(required source/license; no funding database "
+                "connected or scraped); verbatim investor/recipient "
+                "roles, round type and terms, valuation pre/post "
+                "basis, unknowns null. Dedup by dedup_key or "
+                "recipient+date+round_type, conflicts side by side "
+                "never averaged. Cumulative raised per currency over "
+                "complete rounds; coverage gaps explicit. Optional "
+                "Form D CIKs list EDGAR exemption notices separately, "
+                "not as rounds.",
             )
         if name == "private-benchmark":
             from onefinance.core.private_benchmark import (

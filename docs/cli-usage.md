@@ -2720,6 +2720,31 @@ separately with reasons, never force-matched. `illustrative: true`
 labels non-market sample contracts, and no investment conclusion
 is made.
 
+**Funding and investor history.** `ofclient funding-history
+--inputs rounds.json [--as-of YYYY-MM-DD]` or
+`get_funding_history(inputs)` builds a round timeline from
+caller-authorized round-level rows only: no funding database is
+connected or scraped, and every row needs a `source` and `license`
+(rows missing either are rejected). Recipient role and parent links,
+investor roles, round type and funding terms are preserved verbatim
+(a normalized role category rides alongside); amount/currency and
+valuation with a stated pre/post-money basis stay null when
+unsupplied, never zero-filled. Duplicate rows merge by caller
+`dedup_key` or recipient+date+round_type — investors union, sources
+accumulate, and conflicting amounts, valuations, roles or terms are
+listed side by side with the merged value null, never averaged.
+Cumulative raised sums complete non-conflicting amounts per currency
+with missing/conflicting counts stated, investor history spans
+recipients, parent chains disclose conflicts and cycles, and coverage
+gaps (declared universe vs supplied rounds, missing
+amount/valuation/investors/terms) are reported explicitly; a coverage
+ratio computes only against a caller-declared universe. Optional
+`form_d_ciks` lists EDGAR Form D/D/A filings as a filing-sourced
+supplement: a Form D is a Regulation D exemption notice for an
+offering, not a funding round, so it stays separate from the timeline
+and amounts are not parsed from it. `illustrative: true` labels
+sample rows, and no investment conclusion is made.
+
 **FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
 [--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a
 long-base / funded-in-quote position. Spot is shown on two labelled

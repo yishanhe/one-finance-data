@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
     from onefinance.core.fund_lookthrough import LookthroughReport
+    from onefinance.core.funding_history import FundingHistoryReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory
@@ -4795,6 +4796,35 @@ class OneFinanceClient:
         from onefinance.core.event_expectations import build_event_expectations
 
         return build_event_expectations(self, inputs, no_cache=no_cache)
+
+    def get_funding_history(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FundingHistoryReport:
+        """Funding and investor history from authorized round rows.
+
+        inputs.rounds are caller-authorized round-level rows only —
+        no funding database is connected or scraped — each with
+        required source and license, recipient (with role and parent
+        links), date/type, amount/currency, valuation with stated
+        pre/post-money basis, investors with verbatim roles, and
+        funding terms preserved verbatim; unknowns stay null.
+        Duplicate rows merge by caller dedup_key or
+        recipient+date+round_type, with conflicting amounts,
+        valuations, roles or terms listed side by side and the
+        merged value null, never averaged. Cumulative raised sums
+        complete non-conflicting amounts per currency; investor
+        history spans recipients. Coverage gaps (declared universe
+        vs supplied, missing amount/valuation/investors/terms) are
+        reported explicitly. Optional inputs.form_d_ciks lists EDGAR
+        Form D/D/A exemption notices separately — not rounds,
+        amounts not parsed. No investment conclusion.
+        """
+        from onefinance.core.funding_history import build_funding_history
+
+        return build_funding_history(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

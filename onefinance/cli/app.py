@@ -8149,6 +8149,76 @@ def event_expectations(
         )
 
 
+@app.command("funding-history")
+def funding_history(
+    inputs_path: str = typer.Option(
+        ...,
+        "--inputs",
+        help="JSON caller round rows (source/license required). Use - for stdin.",
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Point-in-time cutoff YYYY-MM-DD; later rounds excluded."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Funding and investor history from authorized round rows.
+    Rounds are caller-authorized rows only (no funding database is
+    connected or scraped), each with required source and license,
+    recipient role and parent links, verbatim investor roles, round
+    type and funding terms, amount/currency and valuation with a
+    stated pre/post-money basis; unknowns stay null. Duplicate rows
+    merge by dedup_key or recipient+date+round_type with conflicts
+    listed side by side, never averaged. Cumulative raised sums
+    complete non-conflicting amounts per currency, investor history
+    spans recipients, and coverage gaps are reported explicitly.
+    Optional form_d_ciks in the inputs lists EDGAR Form D exemption
+    notices separately — not rounds, amounts not parsed.
+
+    EXAMPLES
+      ofclient funding-history --inputs rounds.json
+      ofclient funding-history --inputs rounds.json --as-of 2026-12-31
+    """
+    from pathlib import Path
+
+    try:
+        raw = json.loads(
+            sys.stdin.read()
+            if inputs_path == "-"
+            else Path(inputs_path).read_text(encoding="utf-8")
+        )
+        parsed_inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+        if not isinstance(parsed_inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        inputs: dict[str, Any] = dict(parsed_inputs)
+        if as_of:
+            inputs["as_of"] = as_of
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_funding_history(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "funding-history",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("funding-history", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "funding-history",
+            InvalidArgumentError("Cannot read funding-history JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

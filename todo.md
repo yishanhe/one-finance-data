@@ -589,7 +589,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R033 **Sector-specific valuation** (Reuse)
   Offer bank P/TBV and ROE, REIT FFO and NAV, software EV/sales and growth plus
   margin where supported. Mark unsuitable metrics explicitly.
-- [ ] R034 **Sum of the parts** (Reuse)
+- [x] R034 **Sum of the parts** (Reuse)
   Apply segment-specific peers, ownership and valuation assumptions. Reconcile
   corporate expenses, intercompany activity and net debt once.
 - [ ] R044 **Transcript evidence** (Source)

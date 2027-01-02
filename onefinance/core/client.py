@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
+    from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
@@ -2784,6 +2785,28 @@ class OneFinanceClient:
         return build_sector_valuation(
             self, symbol, classification=classification, inputs=inputs, no_cache=no_cache
         )
+
+    def get_sum_of_parts(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> SumOfParts:
+        """Sum-of-the-parts from filed annual business-segment results.
+
+        Caller inputs carry per-segment assumptions (member, method
+        ev_to_sales/ev_to_operating_income/ev_to_ebitda/fixed_value,
+        multiple or value, ownership_pct, peers, source, definition),
+        an optional corporate treatment (capitalize or fixed_value),
+        net_debt and other_assets overrides, and period_end. Segments
+        without an assumption are null with a reason and the total is
+        partial. Corporate expense and net debt are deducted once;
+        eliminations are reconciled and disclosed, not deducted again.
+        """
+        from onefinance.core.sotp import build_sotp
+
+        return build_sotp(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_snapshot(
         self,

@@ -93,6 +93,7 @@ _FRESHNESS: dict[str, str] = {
     "research": "B",
     "ev": "B",
     "sector-valuation": "B",
+    "sotp": "B",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -409,6 +410,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient sector-valuation JPM",
         "ofclient sector-valuation PLD --inputs nav.json --fields classification,metrics",
         "ofclient sector-valuation MSFT --classification software",
+    ],
+    "sotp": [
+        "ofclient sotp GOOGL --inputs sotp.json",
+        "ofclient sotp AMZN --inputs sotp.json --fields equity_value,sensitivity",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1252,6 +1257,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
+    from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
@@ -1334,6 +1340,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "research": ResearchBatch,
         "ev": EnterpriseValue,
         "sector-valuation": SectorValuation,
+        "sotp": SumOfParts,
         "snapshot": TickerSnapshot,
     }
 
@@ -1487,6 +1494,36 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "is stated; other classifications' metrics are unsuitable with a "
                 "reason, missing components are listed and never zero, and AFFO "
                 "and NAV require caller inputs instead of capex or book proxies.",
+            )
+        if name == "sotp":
+            from onefinance.core.sotp import (
+                NetDebt,
+                Reconciliation,
+                SegmentValue,
+                SensitivityRow,
+                SotpInputs,
+            )
+
+            base.update(
+                python_method="get_sum_of_parts",
+                mcp_tool="get_sum_of_parts",
+                input_schema=SotpInputs.model_json_schema(),
+                segment_fields=describe(SegmentValue)["fields"],
+                reconciliation_fields=describe(Reconciliation)["fields"],
+                net_debt_fields=describe(NetDebt)["fields"],
+                sensitivity_fields=describe(SensitivityRow)["fields"],
+                methods=[
+                    "ev_to_sales",
+                    "ev_to_operating_income",
+                    "ev_to_ebitda",
+                    "fixed_value",
+                ],
+                coverage="Filed annual business-segment revenue and operating "
+                "income valued from caller peer multiples, ownership and "
+                "assumptions. Segments without an assumption are null with a "
+                "reason and the total is partial; corporate expense and net "
+                "debt are deducted once, eliminations are reconciled and "
+                "disclosed, and sensitivity scales segment multiples.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

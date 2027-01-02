@@ -4623,6 +4623,63 @@ def sector_valuation(
 
 
 @app.command()
+def sotp(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with per-segment assumptions, corporate treatment, "
+        "net_debt/other_assets overrides and period_end. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Sum-of-the-parts from filed annual business-segment revenue and
+    operating income. Each segment needs a caller assumption in
+    --inputs (member, method, multiple or value, ownership_pct, peers,
+    source, definition); segments without one are null with a reason
+    and the total is partial. Corporate expense and net debt are
+    deducted once; eliminations are reconciled, not deducted again.
+
+    EXAMPLES
+      ofclient sotp GOOGL --inputs sotp.json
+      ofclient sotp AMZN --inputs sotp.json --fields equity_value,sensitivity
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_sum_of_parts(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "sotp",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("sotp", exc)
+    except (OSError, ValueError):
+        _error_exit("sotp", InvalidArgumentError("Cannot read sum-of-the-parts JSON."))
+
+
+@app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     options: bool = typer.Option(

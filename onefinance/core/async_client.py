@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
+    from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
@@ -1091,6 +1092,18 @@ class AsyncOneFinanceClient:
             classification=classification,
             inputs=inputs,
             no_cache=no_cache,
+        )
+
+    async def get_sum_of_parts(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> SumOfParts:
+        """Sum-of-the-parts from filed annual business-segment results."""
+        return await asyncio.to_thread(
+            self._client.get_sum_of_parts, symbol, inputs=inputs, no_cache=no_cache
         )
 
     async def get_snapshot(

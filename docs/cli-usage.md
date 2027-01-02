@@ -1969,6 +1969,32 @@ caller `--inputs` JSON (`ffo`, `affo`, `nav` objects, each with
 `unavailable`, never approximated from total capex or book value, and
 FFO stays `partial` with the missing adjustments named.
 
+**Sum of the parts.** `ofclient sotp GOOGL --inputs sotp.json` or
+`get_sum_of_parts("GOOGL", inputs=...)` values the latest annual
+business segments from the 10-K segment presentation (revenue and
+operating income, reconciled to consolidated totals with adjustments
+listed by kind). Each segment needs a caller assumption: `member`,
+`method` (`ev_to_sales`, `ev_to_operating_income`, `ev_to_ebitda` on a
+caller `base_value`, or `fixed_value`), `multiple` or `value`,
+optional `ownership_pct` (full ownership is stated as assumed when
+omitted), `peers`, `source` and verbatim `definition`. A segment
+without an assumption is null with its reason and the total is
+`partial`; a multiple on a loss-making filed base is refused. The
+filed unallocated corporate expense is deducted once, capitalized at
+a caller multiple or taken at a caller fixed value, and stays
+undeducted with its amount disclosed when no treatment is supplied;
+segment operating income that already reconciles to consolidated has
+no second corporate charge. Intercompany eliminations are reconciled
+and disclosed, never deducted again. Net debt is deducted once on the
+enterprise-value basis (debt assembled from non-overlapping tagged
+lines, plus preferred and minority, less cash and equivalents;
+short-term investments are disclosed, not deducted), or replaced by a
+caller `net_debt` override with its definition. `equity_value`,
+implied value per share and upside versus market cap appear only when
+every component is valued; otherwise `known_components_total` shows
+the valued pieces. Sensitivity scales segment multiples by
+0.8/0.9/1.1/1.2, leaving fixed-value segments unchanged.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

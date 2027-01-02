@@ -1887,6 +1887,30 @@ def build_server(
         )
 
     @tool
+    def get_sum_of_parts(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Sum-of-the-parts valuation from filed annual business segments.
+
+        Inputs carry per-segment assumptions (member, method
+        ev_to_sales/ev_to_operating_income/ev_to_ebitda/fixed_value,
+        multiple or value, ownership_pct, peers, source, definition),
+        optional corporate treatment (capitalize or fixed_value),
+        net_debt/other_assets overrides and period_end. Segments without
+        an assumption are null with a reason and the total is partial.
+        Corporate expense and net debt are deducted once; intercompany
+        eliminations are reconciled in the report, not deducted again.
+        Sensitivity scales segment multiples by 0.8-1.2.
+        """
+        return _call(
+            "sotp",
+            lambda: c().get_sum_of_parts(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

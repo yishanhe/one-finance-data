@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "One finance data client to rule them all — unified API across multiple financial data providers"
 readme = "README.md"
 license = "MIT"
+keywords = ["finance", "market-data", "stocks", "sec-edgar", "mcp", "cli"]
 requires-python = ">=3.12"
 authors = [
     { name = "Shanhe Yi", email = "ysh@yishanhe.net" },
@@ -23,6 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Office/Business :: Financial",
     "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
 ]
 
 dependencies = [
@@ -63,7 +65,8 @@ exclude = [
     ".claude/",
     "CLAUDE.md",
     "AGENTS.md",
-    "TODO.md",
+    "todo.md",
+    "FEEDBACK.md",
     "scripts/",
     "docs/",
     "assets/",

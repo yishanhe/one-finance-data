@@ -688,7 +688,7 @@ existing ofclient commands and sharing inputs across analyses.
   Align buyer and target periods. Accept financing mix, premium, tax and
   synergies. Return sources and uses, dilution, EPS change and break-even
   synergies.
-- [ ] R099 **Leveraged buyout scenarios** (Reuse)
+- [x] R099 **Leveraged buyout scenarios** (Reuse)
   Accept leverage, debt tranches, cash sweeps and exit multiples. Compute
   coverage, repayment, equity waterfall, IRR and MOIC sensitivities with
   reconciliation.

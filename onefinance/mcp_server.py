@@ -2576,6 +2576,32 @@ def build_server(
         )
 
     @tool
+    def get_lbo_scenarios(
+        symbol: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Leveraged buyout scenarios: tranches, sweeps, exit returns.
+
+        inputs sets entry EV (or entry multiple x EBITDA), debt
+        tranches (amount or leverage x EBITDA, cash rate, PIK,
+        mandatory amortisation, maturity), cash-flow assumptions
+        (EBITDA growth, revenue/margin/capex/WC/tax build, or
+        caller levered FCF), cash sweep, fees, rollover /
+        management equity and exit year/multiple. Optional
+        symbol supplies LTM EBITDA. Returns sources & uses, debt
+        schedule with coverage/DSCR/leverage, exit waterfall,
+        sponsor IRR/MOIC, sensitivities and reconciliation.
+        Infeasible years are partial, never floored. No
+        investment conclusion.
+        """
+        return _call(
+            "lbo-scenarios",
+            lambda: c().get_lbo_scenarios(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

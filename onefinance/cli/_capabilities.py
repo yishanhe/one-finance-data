@@ -117,6 +117,7 @@ _FRESHNESS: dict[str, str] = {
     "precedent-transactions": "A",
     "buyer-candidates": "A",
     "merger-analysis": "A",
+    "lbo-scenarios": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -524,6 +525,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "merger-analysis": [
         "ofclient merger-analysis COF DFS --inputs deal.json",
         "ofclient merger-analysis COF DFS --inputs deal.json --fields pro_forma,sources_uses",
+    ],
+    "lbo-scenarios": [
+        "ofclient lbo-scenarios --inputs lbo.json",
+        "ofclient lbo-scenarios ACI --inputs lbo.json --fields schedule,exit",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1381,6 +1386,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
+    from onefinance.core.lbo_scenarios import LboScenarios
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries
     from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
@@ -1517,6 +1523,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "precedent-transactions": PrecedentTransactions,
         "buyer-candidates": BuyerCandidates,
         "merger-analysis": MergerAnalysis,
+        "lbo-scenarios": LboScenarios,
         "snapshot": TickerSnapshot,
     }
 
@@ -2201,6 +2208,48 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "and premium x synergy / mix sensitivities. Missing "
                 "inputs null, never zero-filled; illustrative terms "
                 "labelled; no deal recommendation.",
+            )
+        if name == "lbo-scenarios":
+            from onefinance.core.lbo_scenarios import (
+                ExitBlock,
+                LboInputs,
+                TrancheYear,
+                WaterfallRow,
+                YearRow,
+            )
+            from onefinance.core.lbo_scenarios import MoneyRow as LboMoneyRow
+            from onefinance.core.lbo_scenarios import (
+                Reconciliation as LboReconciliation,
+            )
+            from onefinance.core.lbo_scenarios import (
+                SensitivityCell as LboSensitivityCell,
+            )
+            from onefinance.core.lbo_scenarios import SourcesUses as LboSourcesUses
+
+            base.update(
+                python_method="get_lbo_scenarios",
+                mcp_tool="get_lbo_scenarios",
+                input_schema=LboInputs.model_json_schema(),
+                sources_uses_fields=describe(LboSourcesUses)["fields"],
+                money_row_fields=describe(LboMoneyRow)["fields"],
+                schedule_fields=describe(YearRow)["fields"],
+                tranche_year_fields=describe(TrancheYear)["fields"],
+                exit_fields=describe(ExitBlock)["fields"],
+                waterfall_fields=describe(WaterfallRow)["fields"],
+                sensitivity_fields=describe(LboSensitivityCell)["fields"],
+                reconciliation_fields=describe(LboReconciliation)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Caller entry EV/multiple, debt tranches "
+                "(amount or leverage x EBITDA, rate, PIK, "
+                "amortisation, maturity), cash-flow build or caller "
+                "levered FCF, sweep, fees, rollover/management "
+                "equity and exit multiple give sources & uses, a "
+                "debt schedule with coverage/DSCR/leverage, exit "
+                "waterfall, sponsor IRR/MOIC, entry x exit and "
+                "growth x exit sensitivities and reconciliation. "
+                "Negative cash/unpayable maturity is infeasible "
+                "partial; optional symbol supplies LTM EBITDA; no "
+                "investment conclusion.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

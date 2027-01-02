@@ -54,6 +54,7 @@ These are computed locally from free data, so they work with no API key:
 | `precedent-transactions` / `get_precedent_transactions` | Caller deal terms joined with unaffected price, premium, point-in-time LTM metrics and EV multiples; summary over complete rows only, sampling-bias disclosure. |
 | `buyer-candidates` / `get_buyer_candidates` | Disclosed peers and adjacent companies ranked by sector fit, balance-sheet capacity and verified prior acquisitions, with reasons and missing factors; never a should-acquire conclusion. |
 | `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
+| `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -565,6 +566,7 @@ ofclient deal-events COF --since 2024-01-01 # deal announcement-to-close timelin
 ofclient precedent-transactions --inputs deals.json # deal EV, premium, LTM multiples
 ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as buyers
 ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even synergies
+ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitivities
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2234,6 +2236,27 @@ sensitivities. Missing inputs stay null — new-debt interest is
 never zero-filled — assumptions are stated, `illustrative: true`
 labels terms that are not agreed terms, and no deal
 recommendation is made.
+
+**Leveraged buyout scenarios.** `ofclient lbo-scenarios
+--inputs lbo.json` (optional ticker supplies LTM EBITDA) or
+`get_lbo_scenarios(symbol, inputs)` takes caller entry EV (or
+entry multiple x EBITDA), debt tranches — amount or leverage x
+EBITDA, cash rate, PIK, mandatory amortisation, maturity — cash
+sweep, fees, rollover and management equity, and exit
+year/multiple. Cash flow comes from EBITDA growth, a
+revenue/margin/capex/working-capital/tax build, or a caller
+levered-FCF series. It returns balanced sources & uses (sponsor
+equity as plug unless caller-stated, imbalance flagged), a
+year-by-year debt schedule with interest coverage, DSCR and
+leverage, the exit equity waterfall (pro-rata entry equity after
+management dilution; equity floored at zero with any shortfall
+stated), sponsor IRR/MOIC, entry x exit multiple and
+EBITDA-growth x exit sensitivities, and reconciliation of
+sources=uses plus debt and cash roll-forwards. Negative cash or
+an unpayable maturity marks the scenario infeasible and partial,
+never silently floored; assumptions are stated,
+`illustrative: true` labels non-actual terms, and no investment
+conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

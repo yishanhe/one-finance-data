@@ -2582,6 +2582,27 @@ never zero-filled — assumptions are stated, `illustrative: true`
 labels terms that are not agreed terms, and no deal
 recommendation is made.
 
+**Leveraged buyout scenarios.** `ofclient lbo-scenarios
+--inputs lbo.json` (optional ticker supplies LTM EBITDA) or
+`get_lbo_scenarios(symbol, inputs)` takes caller entry EV (or
+entry multiple x EBITDA), debt tranches — amount or leverage x
+EBITDA, cash rate, PIK, mandatory amortisation, maturity — cash
+sweep, fees, rollover and management equity, and exit
+year/multiple. Cash flow comes from EBITDA growth, a
+revenue/margin/capex/working-capital/tax build, or a caller
+levered-FCF series. It returns balanced sources & uses (sponsor
+equity as plug unless caller-stated, imbalance flagged), a
+year-by-year debt schedule with interest coverage, DSCR and
+leverage, the exit equity waterfall (pro-rata entry equity after
+management dilution; equity floored at zero with any shortfall
+stated), sponsor IRR/MOIC, entry x exit multiple and
+EBITDA-growth x exit sensitivities, and reconciliation of
+sources=uses plus debt and cash roll-forwards. Negative cash or
+an unpayable maturity marks the scenario infeasible and partial,
+never silently floored; assumptions are stated,
+`illustrative: true` labels non-actual terms, and no investment
+conclusion is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

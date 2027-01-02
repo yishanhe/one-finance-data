@@ -6062,6 +6062,75 @@ def merger_analysis(
         )
 
 
+@app.command("lbo-scenarios")
+def lbo_scenarios(
+    symbol: str | None = typer.Argument(
+        None, help="Optional ticker supplying LTM EBITDA, e.g. ACI"
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with entry, tranches, sweep and exit. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Leveraged buyout scenarios: tranches, sweeps, exit returns.
+    --inputs sets entry EV (or entry multiple x EBITDA), debt
+    tranches (amount or leverage x EBITDA, cash rate, PIK,
+    mandatory amortisation, maturity), cash-flow assumptions
+    (EBITDA growth, revenue/margin/capex/WC/tax build, or caller
+    levered FCF), cash sweep, fees, rollover/management equity
+    and exit year/multiple. Optional SYMBOL supplies LTM EBITDA.
+    Returns sources & uses, a year-by-year debt schedule with
+    interest coverage, DSCR and leverage, exit equity waterfall,
+    sponsor IRR/MOIC, entry x exit and growth x exit
+    sensitivities, and reconciliation. Negative cash or an
+    unpayable maturity is infeasible/partial, never floored.
+    Assumptions stated; illustrative=true labels non-actual
+    terms. No investment conclusion.
+
+    EXAMPLES
+      ofclient lbo-scenarios --inputs lbo.json
+      ofclient lbo-scenarios ACI --inputs lbo.json --fields schedule,exit
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_lbo_scenarios(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "lbo-scenarios",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("lbo-scenarios", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "lbo-scenarios",
+            InvalidArgumentError("Cannot read lbo-scenarios JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

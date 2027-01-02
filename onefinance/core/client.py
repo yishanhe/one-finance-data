@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
+    from onefinance.core.lbo_scenarios import LboScenarios
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries, RawObservation
     from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelDiff
@@ -3494,6 +3495,33 @@ class OneFinanceClient:
         return build_merger_analysis(
             self, buyer_symbol, target_symbol, inputs=inputs, no_cache=no_cache
         )
+
+    def get_lbo_scenarios(
+        self,
+        symbol: str | None = None,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> LboScenarios:
+        """Leveraged buyout scenarios: tranches, sweeps, exit returns.
+
+        Caller entry EV (or entry multiple x EBITDA), debt
+        tranches (amount or leverage x EBITDA, cash rate, PIK,
+        mandatory amortisation, maturity), cash-flow assumptions
+        (EBITDA growth, revenue/margin/capex/WC/tax build, or a
+        caller levered-FCF series), cash sweep, fees, rollover /
+        management equity and exit year/multiple drive a
+        year-by-year debt schedule (interest coverage, DSCR,
+        leverage), exit equity waterfall, sponsor IRR/MOIC,
+        entry x exit and growth x exit sensitivities, and
+        reconciliation (sources=uses, debt/cash roll-forward).
+        Negative cash or an unpayable maturity is infeasible and
+        partial, never floored. ``symbol`` optionally supplies
+        LTM EBITDA. No investment conclusion.
+        """
+        from onefinance.core.lbo_scenarios import build_lbo_scenarios
+
+        return build_lbo_scenarios(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_snapshot(
         self,

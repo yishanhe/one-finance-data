@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
+    from onefinance.core.lbo_scenarios import LboScenarios
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries
     from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelDiff
@@ -1514,6 +1515,21 @@ class AsyncOneFinanceClient:
             self._client.get_merger_analysis,
             buyer_symbol,
             target_symbol,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_lbo_scenarios(
+        self,
+        symbol: str | None = None,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> LboScenarios:
+        """Leveraged buyout scenarios: tranches, sweeps, exit returns."""
+        return await asyncio.to_thread(
+            self._client.get_lbo_scenarios,
+            symbol,
             inputs=inputs,
             no_cache=no_cache,
         )

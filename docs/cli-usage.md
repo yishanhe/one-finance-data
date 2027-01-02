@@ -828,7 +828,9 @@ ofclient macro --start 2026-12-01 --end 2026-12-31 --country US
 ```
 
 Python, Async and MCP return the same fields through
-`get_economic_calendar(start, end, country=...)`.
+`get_economic_calendar(start, end, country=...)`. Calendar queries reuse
+a cached range only when it covers every requested date. Releases can
+occur on weekends and US market holidays.
 
 - `actual_minus_estimate` and `actual_minus_prior` are signed differences
   in the release's reported unit. A positive value means the release was

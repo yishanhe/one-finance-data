@@ -171,6 +171,11 @@ def test_calendar_cache_excludes_old_yahoo_revision_mapping(tmp_path: Path) -> N
         assert cache.find_covering_calendar_range(endpoint, TOMORROW, TOMORROW, "event_date") == [
             event
         ]
+        # Foreign releases on July 3 are possible despite the NYSE closure.
+        assert (
+            cache.find_covering_calendar_range(endpoint, TOMORROW, date(2026, 7, 3), "event_date")
+            is None
+        )
     finally:
         cache.close()
 

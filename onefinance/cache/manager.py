@@ -1118,7 +1118,7 @@ class CacheManager:
         end: date,
         slicer: Callable[[list[Any]], list[Any]],
         *,
-        allow_nyse_gap: bool = True,
+        allow_nyse_gap: bool = False,
     ) -> list[Any] | None:
         today = date.today()
         entries = sorted(
@@ -1130,7 +1130,7 @@ class CacheManager:
             # A cached range [e_start, e_end] covers [start, end] when:
             #   - e_start <= start (covers the beginning)
             #   - either e_end >= end  (exact or superset)
-            #     OR the gap (e_end, end] contains no trading days AND
+            #     OR this is a US price range with no sessions in (e_end, end] AND
             #        end <= today (future ranges are not pre-coverable)
             if entry.start > start:
                 continue

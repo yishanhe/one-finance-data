@@ -439,7 +439,7 @@ existing ofclient commands and sharing inputs across analyses.
   Use verified listing calendars and local closing times for instruments
   outside XNYS coverage. Check holidays and missing sessions before reporting
   crossings. Keep calendar coverage unknown for unverified listings.
-- [ ] R147 **Calendar cache coverage on US holidays** (Reuse)
+- [x] R147 **Calendar cache coverage on US holidays** (Reuse)
   Require full date coverage when reusing a cached event calendar. A US
   market closure does not rule out releases or announcements elsewhere.
   Test a narrower request that extends beyond the cached end on a holiday.

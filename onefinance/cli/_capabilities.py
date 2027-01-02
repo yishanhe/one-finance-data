@@ -114,6 +114,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient indicators NVDA,AMD --no-quote",
         "ofclient indicators AAPL --series ema10,ema50,macd --window 20 --cross ema10:ema50",
         "ofclient indicators AAPL --series atr5,rsi14,kdj9,cci14,zscore75,mfi14,vwma20,pvo",
+        "ofclient indicators 7203.T,0700.HK --series rsi14 --cross rsi14:50",
     ],
     "chart": [
         "ofclient chart NVDA -o ./charts",
@@ -997,6 +998,10 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["indicators"] = _indicator_fields()
         capability["series"] = {
             "python_method": "get_indicator_series",
+            "session_calendar": (
+                "NYSE or verified local exchange code in metadata. Unknown calendars "
+                "suppress crossings and divergence signals."
+            ),
             "mcp_tool": "get_indicators",
             "groups": GROUPS,
             "periods": [k + "N" for k in PERIODS],

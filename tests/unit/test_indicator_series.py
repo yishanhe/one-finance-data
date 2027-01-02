@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from onefinance import AsyncOneFinanceClient, OneFinanceClient
+from onefinance._clock import use_clock
 from onefinance.cache.manager import expected_sessions
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.models import PriceBar
@@ -15,6 +16,7 @@ from onefinance.indicators.core import compute_indicators
 from onefinance.indicators.series import select
 from onefinance.indicators.series_history import IndicatorHistory, history
 from tests.unit.test_cli_cache_metadata import invoke
+from tests.unit.test_clock import FixedClock
 from tests.unit.test_mcp_server import StubProvider
 
 
@@ -119,6 +121,104 @@ def test_crossing_window_no_bridge_over_gap_or_unsettled_bar() -> None:
     cut = series(rows, "ma2", "close:10")
     assert cut.rows[0].date == rows[5].date and cut.rows[0].reset == "unsafe_split"
     assert not any(e.date <= rows[5].date for e in cut.crossings)
+
+
+def test_hong_kong_half_day_holiday_and_missing_session() -> None:
+    plan = select("ma2", "close:10", {})
+    rows = [
+        row.model_copy(
+            update=dict(
+                symbol="0700.HK",
+                provider_symbol="0700.HK",
+                source="yfinance",
+                exchange="HKG",
+                exchange_timezone="Asia/Hong_Kong",
+                date=date(2025, 12, day),
+                fetched_at=datetime(2025, 12, day, hour, 10, tzinfo=UTC),
+            )
+        )
+        for row, (day, hour) in zip(bars([12, 9, 13, 8]), [(23, 8), (24, 4), (29, 8), (31, 4)])
+    ]
+    result = history("0700.HK", rows, rows[0].date, rows[-1].date, plan)
+    assert result.price_metadata["session_calendar"] == "XHKG"
+    assert result.price_metadata["missing_sessions"] == ["2025-12-30"]
+    assert result.price_metadata["unsettled_bars"] == []
+    assert [c.direction for c in result.crossings] == ["below", "above"]
+    assert result.rows[-1].reset == "missing_sessions"
+    assert result.rows[-1].missing == {"ma2": "warmup"}
+
+    rows[-1] = rows[-1].model_copy(update={"fetched_at": datetime(2025, 12, 31, 4, 9, tzinfo=UTC)})
+    early = history("0700.HK", rows, rows[0].date, rows[-1].date, plan)
+    assert early.as_of == date(2025, 12, 29) and early.price_metadata["stale"]
+    assert early.price_metadata["missing_trailing_sessions"] == ["2025-12-30", "2025-12-31"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"exchange": "HKG"},
+        {"exchange_timezone": None},
+        {"provider_symbol": None},
+        {"source": "other"},
+    ],
+)
+def test_unverified_exchange_suppresses_signals(bad: dict[str, Any]) -> None:
+    rows = [
+        row.model_copy(
+            update=dict(
+                symbol="7203.T",
+                provider_symbol="7203.T",
+                source="yfinance",
+                exchange="JPX",
+                exchange_timezone="Asia/Tokyo",
+            )
+        )
+        for row in bars([9, 12, 9, 15])
+    ]
+    rows[1] = rows[1].model_copy(update=bad)
+    out = history("7203.T", rows, rows[0].date, rows[-1].date, select("rsi2", "close:10", {}))
+    assert out.rows[-1].values["rsi2"] is not None
+    assert out.price_metadata["session_calendar"] is None
+    assert out.price_metadata["missing_sessions"] is None and not out.crossings
+    assert {d.reason for d in out.divergences["rsi2"]} == {"unknown_calendar"}
+
+
+def test_batch_uses_local_cutoffs_on_us_holiday(tmp_path: Path) -> None:
+    class Listings(StubProvider):
+        def get_price_history(
+            self, symbol: str, start: date, end: date, interval: str = "1d"
+        ) -> list[PriceBar]:
+            tokyo = symbol == "7203.T"
+            return [
+                row.model_copy(
+                    update=dict(
+                        symbol=symbol,
+                        provider_symbol=symbol,
+                        date=date(2025, 12, day),
+                        source="yfinance",
+                        fetched_at=datetime(2025, 12, 25, 6, 30, tzinfo=UTC),
+                        exchange="JPX" if tokyo else "NMS",
+                        exchange_timezone="Asia/Tokyo" if tokyo else "America/New_York",
+                    )
+                )
+                for row, day in zip(bars([9, 10, 12]), (23, 24, 25))
+                if start <= date(2025, 12, day) <= end
+            ]
+
+    args = ["indicators", "ABC,7203.T", "--series", "ma2", "--cross", "close:10", "--range", "1d"]
+    with OneFinanceClient(Listings(), cache_dir=tmp_path, audit=False) as client:
+        with use_clock(FixedClock(instant=datetime(2025, 12, 25, 6, 29, tzinfo=UTC))):
+            before = invoke(client, args)
+        with use_clock(FixedClock(instant=datetime(2025, 12, 25, 6, 30, tzinfo=UTC))):
+            after = invoke(client, args)
+            dry = invoke(client, args + ["--dry-run"])
+    assert [r["data"]["as_of"] for r in before["data"]] == ["2025-12-24"] * 2
+    us, japan = after["data"]
+    assert us["data"]["as_of"] == "2025-12-24"
+    assert japan["data"]["as_of"] == "2025-12-25"
+    assert japan["metadata"]["session_calendar"] == "XTKS"
+    assert japan["data"]["crossings"][0]["direction"] == "above"
+    assert all(row["cache_hit_predicted"] for row in dry["plan"]["symbols"])
 
 
 def test_macd_independent_pivots_and_confirmation() -> None:

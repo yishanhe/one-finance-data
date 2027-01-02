@@ -517,8 +517,7 @@ def price(
             _make_client(config),
             "price",
             symbol,
-            s,
-            e,
+            (s, e),
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
@@ -2463,6 +2462,8 @@ def indicators(
       require --series. JSON includes warm-up, extrema and confirmed pivots.
       Table and CSV list the daily values. Use a longer input range to warm
       the indicators before limiting rows with --window.
+      Check metadata.session_calendar. Verified foreign listings use local
+      closes. Unknown calendars suppress crossings and divergence signals.
 
     SNAPSHOT MODE
     Derived from the same data as `price`; shares the price_history cache.
@@ -2540,6 +2541,7 @@ def indicators(
       ofclient indicators AAPL --start 2024-01-01 --end 2024-12-31
       ofclient indicators AAPL --format table
       ofclient indicators AAPL --series ema10,ema50,macd --cross ema10:ema50 --window 20
+      ofclient indicators 7203.T,0700.HK --series rsi14 --cross rsi14:50
     """
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
@@ -2565,17 +2567,15 @@ def indicators(
         if series is not None:
             if range_ and (start or end):
                 raise InvalidArgumentError("Choose a range or explicit start and end dates.")
-            from onefinance.core.series import daily_window
+            from onefinance.indicators.series_calendar import indicator_dates
 
-            if range_:
+            days = 180
+            if range_ and range_ not in _SESSION_RANGES:
                 s, e = _resolve_dates(None, None, range_)
-                if range_ not in _SESSION_RANGES:
-                    s, e = daily_window(None, (e - s).days)
-            else:
-                default_start, e = daily_window(end, 180)
-                s = date.fromisoformat(start) if start else default_start
-            if s > e:
-                raise InvalidArgumentError("Start cannot follow end.")
+                days = (e - s).days
+
+            def series_dates(sym: str) -> tuple[date, date]:
+                return indicator_dates(sym, start, end, days, _SESSION_RANGES.get(range_ or ""))
         else:
             if not (start or end or range_):
                 range_ = "6m"
@@ -2588,8 +2588,7 @@ def indicators(
             _make_client(config),
             "indicators",
             symbol,
-            s,
-            e,
+            series_dates if series is not None else (s, e),
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,
@@ -2746,8 +2745,7 @@ def actions(
                 client,
                 "price",
                 sym,
-                first,
-                last,
+                (first, last),
                 no_cache=no_cache,
                 provider="yfinance",
                 ttl=None,

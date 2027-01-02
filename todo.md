@@ -435,10 +435,14 @@ existing ofclient commands and sharing inputs across analyses.
   against reported totals and overlapping maturities. Keep ROIC unknown
   when the filing cannot establish a complete debt balance. Verify AAPL
   and MSFT, where the current mapping gives only part of the debt balance.
-- [ ] R142 **Exchange calendars for indicator history** (Adapter)
+- [x] R142 **Exchange calendars for indicator history** (Adapter)
   Use verified listing calendars and local closing times for instruments
   outside XNYS coverage. Check holidays and missing sessions before reporting
   crossings. Keep calendar coverage unknown for unverified listings.
+- [ ] R147 **Calendar cache coverage on US holidays** (Reuse)
+  Require full date coverage when reusing a cached event calendar. A US
+  market closure does not rule out releases or announcements elsewhere.
+  Test a narrower request that extends beyond the cached end on a holiday.
 - [ ] R141 **One quote across live snapshot sections** (Reuse)
   The live overview and indicators can refresh the same quote separately
   with `--no-cache`. Share the reference price, timestamp and source when

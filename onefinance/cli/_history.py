@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal
 
@@ -21,8 +22,7 @@ def history_response(
     client: OneFinanceClient,
     command: Literal["price", "indicators"],
     symbol: str,
-    start: date,
-    end: date,
+    dates: tuple[date, date] | Callable[[str], tuple[date, date]],
     *,
     no_cache: bool,
     provider: str | None,
@@ -55,6 +55,7 @@ def history_response(
         plans = []
         for sym in symbols:
             normalize_symbol(sym)
+            start, end = dates(sym) if callable(dates) else dates
             scope = CacheManager.price_scope(
                 "1d", client.cache.price_splits(sym, persist=False), provider
             )
@@ -92,6 +93,7 @@ def history_response(
 
     def fetch(sym: str) -> tuple[Any, dict[str, Any]]:
         sym = normalize_symbol(sym)
+        start, end = dates(sym) if callable(dates) else dates
         if command == "price":
             bars = client.get_price_history(
                 sym, start=start, end=end, no_cache=no_cache, provider=provider, ttl=ttl

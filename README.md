@@ -2546,7 +2546,11 @@ and explicit cache bypasses.
 
 **Daily indicator history.** Use [`indicators --series`](docs/cli-usage.md#daily-indicator-series)
 for dated values, window extrema, crossings and confirmed price and oscillator
-pivots. Series use completed bars without a live quote. Check `warmup_bars`
+pivots. Series use completed bars without a live quote. For example,
+`ofclient indicators 7203.T,0700.HK --series rsi14 --cross rsi14:50`
+uses each verified listing's local sessions and closing times. Check
+`metadata.session_calendar`. An unknown calendar suppresses crossings and
+marks divergences as insufficient. Check `warmup_bars`
 and each row's `missing` before interpreting a short listing history.
 MACD defaults to 12/26/9 with an EMA signal and a histogram of
 `2 × (DIF − DEA)`. Python and Async use

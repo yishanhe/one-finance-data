@@ -929,6 +929,7 @@ class CacheManager:
             start,
             end,
             lambda items: _slice_range_items(items, start, end),
+            allow_nyse_gap=uses_nyse_calendar(symbol),
         )
 
     def find_extendable_price_range(
@@ -1116,6 +1117,8 @@ class CacheManager:
         start: date,
         end: date,
         slicer: Callable[[list[Any]], list[Any]],
+        *,
+        allow_nyse_gap: bool = True,
     ) -> list[Any] | None:
         today = date.today()
         entries = sorted(
@@ -1132,8 +1135,8 @@ class CacheManager:
             if entry.start > start:
                 continue
             if entry.end < end:
-                if end > today:
-                    continue  # cannot cover future trading days
+                if not allow_nyse_gap or end > today:
+                    continue  # A US holiday may be a session on a different exchange.
                 if _has_trading_days_in_gap(entry.end, end):
                     continue  # genuine gap — new bars may exist
             cached = self.get(entry.key)

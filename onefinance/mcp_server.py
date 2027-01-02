@@ -1473,6 +1473,8 @@ def build_server(
         after warm-up. Cross accepts ema10:ema50,rsi14:50. MACD defaults to
         12,26,9 with EMA signal and histogram multiplier 2. Seed first or sma,
         ddof 0 or 1, vwma_price close or typical. Series mode skips live quotes.
+        Check metadata.session_calendar. Verified foreign listings use local
+        closes. An unknown calendar suppresses crossing and divergence signals.
         """
         options: dict[str, Any] = {
             k: v

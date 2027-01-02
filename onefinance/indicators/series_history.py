@@ -7,11 +7,12 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from onefinance.cache.manager import expected_sessions, price_bar_is_settled
+from onefinance.cache.manager import price_bar_is_settled
 from onefinance.core.errors import InsufficientDataError
 from onefinance.core.models import FinanceModel, PriceBar
 from onefinance.core.series import build_price_series
 from onefinance.indicators.series import Path, Paths, Selection, SeriesOptions, calculate
+from onefinance.indicators.series_calendar import local_coverage, series_sessions
 from onefinance.indicators.structure import Pivot, pivots
 
 
@@ -190,13 +191,15 @@ def _day(
 def history(
     symbol: str, raw: list[PriceBar], start: date, end: date, plan: Selection
 ) -> IndicatorHistory:
-    bars = [b for b in raw if start <= b.date <= end and price_bar_is_settled(b)]
-    if not bars:
-        raise InsufficientDataError("No completed bars in the requested interval.")
-    sessions = expected_sessions(symbol, start, end)
+    candidates = [b for b in raw if start <= b.date <= end]
+    name, sessions, closes = series_sessions(symbol, candidates, start, end)
     calendar = {d: i for i, d in enumerate(sessions or [])}
-    if sessions is not None:
-        bars = [b for b in bars if b.date in calendar]
+    bars = [
+        b
+        for b in candidates
+        if (sessions is None or b.date in calendar)
+        and (b.fetched_at >= closes[b.date] if closes else price_bar_is_settled(b))
+    ]
     if not bars:
         raise InsufficientDataError("No completed sessions in the requested interval.")
     meta = build_price_series(symbol, bars, start, end).metadata
@@ -204,6 +207,8 @@ def history(
         meta["comparison_issues"]
     ):
         raise InsufficientDataError("Need one listing, quotation unit and ordered daily bars.")
+    if name != "NYSE":
+        local_coverage(meta, name, sessions, bars)
     if any(b.close <= 0 or b.low > b.close or b.high < b.close for b in bars):
         raise InsufficientDataError("Invalid close in indicator history.")
     # Match the snapshot's treatment of an unsafe split. Never form an event across it.
@@ -228,7 +233,8 @@ def history(
         paths = calculate(chunk, plan)
         first = max(0, begin - a)
         rows.extend(_day(chunk, i, paths, plan, starts[a]) for i in range(first, len(chunk)))
-        events.extend(_crossings(chunk, paths, plan, first))
+        if sessions is not None:
+            events.extend(_crossings(chunk, paths, plan, first))
         if b == len(bars):
             width = plan.options.pivot_width
             points = pivots(chunk, width)
@@ -236,6 +242,14 @@ def history(
                 if key in ("macd_dif", "macd_bar") or key.startswith("rsi"):
                     turns[key] = [
                         _divergence(chunk, paths[key], points, width, side)
+                        if sessions is not None
+                        else Divergence(
+                            side=side,
+                            state="insufficient_data",
+                            reason="unknown_calendar",
+                            price_pivots=[],
+                            indicator_pivots=[],
+                        )
                         for side in ("high", "low")
                     ]
     meta.update(

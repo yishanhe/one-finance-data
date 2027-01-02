@@ -2151,8 +2151,8 @@ class OneFinanceClient:
         Use a comma-separated series such as ema10,ema50,macd,rsi14,atr5.
         The window limits output only. No live quote is requested.
         """
-        from onefinance.core.series import daily_window
         from onefinance.indicators.series import select
+        from onefinance.indicators.series_calendar import indicator_dates
         from onefinance.indicators.series_history import history
 
         sym = normalize_symbol(symbol)
@@ -2171,13 +2171,7 @@ class OneFinanceClient:
                 pivot_width=pivot_width,
             ),
         )
-        try:
-            default_start, end_d = daily_window(
-                end.isoformat() if isinstance(end, date) else end, 180
-            )
-            start_d = _parse_date(start) if start is not None else default_start
-        except (ValueError, OverflowError) as exc:
-            raise InvalidArgumentError("Use ISO dates for start and end.") from exc
+        start_d, end_d = indicator_dates(sym, start, end)
         raw = self.get_price_history(
             sym, start_d, end_d, provider=provider, no_cache=no_cache, ttl=ttl
         )

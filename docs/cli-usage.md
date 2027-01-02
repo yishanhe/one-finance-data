@@ -41,13 +41,14 @@ fall back to English with a warning.
 ```bash
 ofclient indicators AAPL --range 1y --series ema10,ema50,macd,rsi14 \
   --cross ema10:ema50,macd_dif:macd_dea,rsi14:50 --window 60
+ofclient indicators 7203.T,0700.HK --series rsi14 --cross rsi14:50
 ofclient indicators AAPL,AMD --series kdj9,cci14,atr5,zscore75,roc1,mfi14,vwma20,pvo,bands \
   --seed sma --ddof 1 --vwma-price typical --window 5 --format csv
 ```
 
 Use `--range` or ISO `--start` and `--end`. The default input starts 180
-calendar days before the last completed US session. A historical end date
-also rolls back to the last completed session. The input sets the starting
+calendar days before the last completed session for each supported market.
+A historical end date rolls back to the last completed local session. The input sets the starting
 point for recursive calculations. Keep it fixed when comparing cutoffs.
 `--window` trims output after calculation. JSON includes settings and events.
 CSV and table show daily rows. No live quote is requested.
@@ -75,9 +76,26 @@ volume calculations. A flat money flow or zero-variance z-score is undefined.
 The series uses provider OHLC and volume, with `close` as the price input.
 Inspect `metadata.split_adjusted` and `metadata.missing_sessions`. An unsafe
 split drops earlier history. A known session gap or change in split basis
-restarts calculations and sets `reset`. Outside NYSE calendar coverage
-session continuity is unknown. A short listing can return fewer rows than
-requested with `window_short` and partial quality.
+restarts calculations and sets `reset`. A short listing can return fewer
+rows than requested with `window_short` and partial quality.
+
+`metadata.session_calendar` identifies the schedule used to check continuity.
+US listings retain the 16:00 Eastern settlement rule. For foreign Yahoo
+listings, the returned symbol, venue and exchange timezone must agree on
+every bar. Supported suffixes and calendars are `.T` (XTKS), `.HK` (XHKG),
+`.SS` (XSHG), `.L` (XLON), `.TO` (XTSE), `.DE` (XETR), `.AX` (XASX),
+`.KS` (XKRX), `.PA` (XPAR) and `.TW` (XTAI). Each uses the local
+[exchange calendar](https://github.com/gerrymanoim/exchange_calendars)
+including holidays and early closes. The `closing_buffer_minutes` field
+shows the additional wait after the regular close for scheduled auctions
+or closing extensions. It is 10 minutes in Hong Kong, London, Toronto,
+Frankfurt and Paris, 11 minutes in Sydney and zero elsewhere in this set.
+This check cannot confirm an unscheduled halt or a delayed vendor update.
+
+When the listing or date range cannot be verified, `session_calendar` and
+`missing_sessions` are null. The series retains values from available bars,
+omits crossings and reports `unknown_calendar` for divergence checks. An
+empty crossing list in this case gives no evidence about a signal.
 
 `extrema` counts valid displayed observations and dates the earliest tied
 minimum and maximum. Supply up to 16 `--cross` pairs. Compare selected

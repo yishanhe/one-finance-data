@@ -3548,8 +3548,10 @@ MCP accepts the same series options on `get_indicators`. Omit `series`
 on MCP or `--series` on the CLI for the original snapshot.
 
 For cron, run `ofclient doctor` using the target environment's executable.
-Use the absolute command in `executable.invocation` if PATH resolution is
-missing or shadowed. The check leaves system links unchanged.
+A shadowed PATH launcher (a different, possibly stale install) is an
+error-level finding: reinstall so PATH matches (for a checkout,
+`uv tool install --force <path-to-repo>`), or use the absolute command in
+`executable.invocation`. The check leaves system links unchanged.
 
 ### Exit codes
 

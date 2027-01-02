@@ -52,7 +52,27 @@ def run_doctor(
     ).run()
 
     executable = executable_check()
-    if executable["status"] != "ok":
+    if executable["status"] == "shadowed":
+        # Error, not warning: a shadowed launcher silently runs a different
+        # (often stale) install — agents on PATH then miss new commands
+        # while every check here looks healthy.
+        findings.append(
+            {
+                "check": "executable_path",
+                "level": "error",
+                "message": (
+                    f"PATH ofclient ({executable['resolved']}) is a different "
+                    "install than the running environment; it may be stale "
+                    "and missing commands this version has."
+                ),
+                "suggestion": (
+                    "Reinstall so PATH matches this environment "
+                    "(e.g. `uv tool install --force <path-to-repo>`), or call "
+                    f"{executable['invocation']} explicitly."
+                ),
+            }
+        )
+    elif executable["status"] != "ok":
         findings.append(
             {
                 "check": "executable_path",

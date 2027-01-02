@@ -333,3 +333,26 @@ def test_doctor_does_not_claim_yfinance_covers_treasury_rates() -> None:
     )
     assert finding["level"] == "error"
     assert "add yfinance" not in finding["suggestion"]
+
+
+def test_shadowed_executable_is_error_level() -> None:
+    shadowed = {
+        "status": "shadowed",
+        "resolved": "/old/bin/ofclient",
+        "invocation": "/venv/bin/python -m onefinance.cli",
+    }
+    with patch("onefinance.core.doctor.executable_check", return_value=shadowed):
+        report = run_doctor(_config_only_yfinance(), _yfinance_map())
+    finding = next(f for f in report["findings"] if f["check"] == "executable_path")
+    assert finding["level"] == "error"
+    assert "/old/bin/ofclient" in finding["message"]
+    assert "uv tool install --force" in finding["suggestion"]
+    assert report["healthy"] is False
+
+
+def test_missing_executable_stays_warning() -> None:
+    missing = {"status": "missing", "resolved": None, "invocation": "python -m onefinance.cli"}
+    with patch("onefinance.core.doctor.executable_check", return_value=missing):
+        report = run_doctor(_config_only_yfinance(), _yfinance_map())
+    finding = next(f for f in report["findings"] if f["check"] == "executable_path")
+    assert finding["level"] == "warning"

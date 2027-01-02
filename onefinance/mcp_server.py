@@ -2517,6 +2517,36 @@ def build_server(
         )
 
     @tool
+    def get_buyer_candidates(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Buyer candidates: disclosed peers and adjacent companies.
+
+        inputs.candidates declares disclosed peers (filing peer
+        group / comps set) and adjacent companies, with optional
+        segment-overlap evidence and caller-verified prior
+        acquisitions; provider-suggested peers join when served.
+        Each candidate is scored separately on sector fit
+        (sector/industry taxonomy), balance-sheet capacity (cash
+        plus leverage headroom at max_leverage x EBITDA against a
+        stated deal-size assumption) and verified prior
+        acquisitions (caller records plus the candidate's cited
+        deal filings). Missing components are null, never zero —
+        no acquisition record found is unverified, not none. The
+        composite renormalises caller weights over present
+        components with completeness, reasons and missing factors
+        per candidate. It never concludes a candidate should or
+        will acquire the target.
+        """
+        return _call(
+            "buyer-candidates",
+            lambda: c().get_buyer_candidates(symbol, inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

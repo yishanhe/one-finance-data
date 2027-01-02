@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
+    from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.consensus_sources import ConsensusSources
@@ -3434,6 +3435,35 @@ class OneFinanceClient:
         )
 
         return build_precedent_transactions(self, inputs=inputs, no_cache=no_cache)
+
+    def get_buyer_candidates(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> BuyerCandidates:
+        """Buyer candidates: disclosed peers and adjacent companies.
+
+        ``inputs.candidates`` declares disclosed peers (filing peer
+        group / comps set) and adjacent companies, with optional
+        segment-overlap evidence and caller-verified prior
+        acquisitions; provider-suggested peers join when served.
+        Each candidate is scored separately on sector fit
+        (sector/industry taxonomy), balance-sheet capacity (cash
+        plus leverage headroom at ``max_leverage`` x EBITDA against
+        a stated deal-size assumption) and verified prior
+        acquisitions (caller records plus the candidate's cited
+        deal filings). Missing components are null, never zero —
+        no acquisition record found is unverified, not none. The
+        composite renormalises caller weights over present
+        components with completeness disclosed, reasons and missing
+        factors per candidate. It never concludes a candidate
+        should or will acquire the target.
+        """
+        from onefinance.core.buyer_candidates import build_buyer_candidates
+
+        return build_buyer_candidates(self, symbol, inputs=inputs, no_cache=no_cache)
 
     def get_snapshot(
         self,

@@ -52,6 +52,7 @@ These are computed locally from free data, so they work with no API key:
 | `credit-cost` / `get_credit_debt_cost` | ICE BofA index OAS/effective yields (index proxy, not issuer yield) separate from accounting interest cost over average filed debt; agency ratings/outlook timeline and caller bond trades. |
 | `deal-events` / `get_public_deal_events` | Announcement-to-close deal timeline from cited 8-K/DEFM14A/SC TO/425 filings: parties, consideration structure, conditions, termination terms; total value never computed. |
 | `precedent-transactions` / `get_precedent_transactions` | Caller deal terms joined with unaffected price, premium, point-in-time LTM metrics and EV multiples; summary over complete rows only, sampling-bias disclosure. |
+| `buyer-candidates` / `get_buyer_candidates` | Disclosed peers and adjacent companies ranked by sector fit, balance-sheet capacity and verified prior acquisitions, with reasons and missing factors; never a should-acquire conclusion. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -561,6 +562,7 @@ ofclient special-situations MMM --since 2024-01-01  # spin-offs, lockups, votes,
 ofclient credit-cost F                      # ICE BofA index spreads vs accounting debt cost + ratings
 ofclient deal-events COF --since 2024-01-01 # deal announcement-to-close timeline, cited
 ofclient precedent-transactions --inputs deals.json # deal EV, premium, LTM multiples
+ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as buyers
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2191,6 +2193,27 @@ rows only with n disclosed, and `sampling_bias` reports selection
 criteria, partial-set, survivorship (no terminated deals) and
 closed-vs-announced warnings — a caller-supplied set is not a
 census.
+
+**Buyer candidates.** `ofclient buyer-candidates ACI --inputs
+buyers.json` or `get_buyer_candidates(symbol, inputs)` ranks
+caller-declared disclosed peers (filing peer group or comps set)
+and adjacent companies — provider-suggested peers join when served,
+and their absence is disclosed — on three separate components:
+sector fit from the provider sector/industry taxonomy (same
+industry 100, same sector 60, different sector 20, caller
+segment-overlap evidence raising an adjacent candidate to 50),
+balance-sheet capacity (cash plus leverage headroom at a stated
+`max_leverage` x EBITDA, against a caller deal-size assumption or
+the target's current equity value, basis stated), and verified
+prior acquisitions (caller records with sources plus the
+candidate's own cited deal filings where it was the buyer). A
+component with missing inputs is null, never zero-filled: no
+acquisition record found is unverified, not evidence of none. The
+composite renormalises caller weights over present components and
+discloses completeness, with reasons and missing factors per
+candidate. It is a screening aid and never concludes that a
+candidate should or will acquire the target; ratings, covenants,
+antitrust and board intent stay missing factors unless supplied.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

@@ -115,6 +115,7 @@ _FRESHNESS: dict[str, str] = {
     "credit-cost": "A",
     "deal-events": "A",
     "precedent-transactions": "A",
+    "buyer-candidates": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -514,6 +515,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "precedent-transactions": [
         "ofclient precedent-transactions --inputs deals.json",
         "ofclient precedent-transactions --inputs deals.json --fields deals,summary",
+    ],
+    "buyer-candidates": [
+        "ofclient buyer-candidates ACI --inputs buyers.json",
+        "ofclient buyer-candidates ACI --inputs buyers.json --fields candidates,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1349,6 +1354,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
+    from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.consensus_sources import ConsensusSources
     from onefinance.core.credit_cost import CreditDebtCost
@@ -1503,6 +1509,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "credit-cost": CreditDebtCost,
         "deal-events": PublicDealEvents,
         "precedent-transactions": PrecedentTransactions,
+        "buyer-candidates": BuyerCandidates,
         "snapshot": TickerSnapshot,
     }
 
@@ -2113,6 +2120,46 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "missing_private_terms. Summary median/quartiles "
                 "over complete rows only with n; sampling_bias "
                 "discloses partial-set and survivorship warnings.",
+            )
+        if name == "buyer-candidates":
+            from onefinance.core.buyer_candidates import (
+                AcquisitionRecord,
+                BuyerInputs,
+                CandidateRow,
+                ComponentScore,
+                TargetProfile,
+            )
+            from onefinance.core.buyer_candidates import (
+                Coverage as BuyerCoverage,
+            )
+
+            base.update(
+                python_method="get_buyer_candidates",
+                mcp_tool="get_buyer_candidates",
+                input_schema=BuyerInputs.model_json_schema(),
+                candidate_fields=describe(CandidateRow)["fields"],
+                component_fields=describe(ComponentScore)["fields"],
+                acquisition_record_fields=describe(AcquisitionRecord)["fields"],
+                target_fields=describe(TargetProfile)["fields"],
+                coverage_fields=describe(BuyerCoverage)["fields"],
+                candidate_sources=[
+                    "disclosed_peer",
+                    "adjacent",
+                    "caller",
+                    "provider_peer",
+                ],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Caller-declared disclosed peers and "
+                "adjacent companies (provider peers when served) "
+                "scored separately on sector fit, balance-sheet "
+                "capacity (cash plus leverage headroom at stated "
+                "max leverage vs deal-size assumption) and "
+                "verified prior acquisitions (caller records plus "
+                "cited deal filings). Missing components null, "
+                "never zero; no record found is unverified. "
+                "Composite renormalises caller weights with "
+                "completeness, reasons and missing factors; never "
+                "a should-acquire conclusion.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

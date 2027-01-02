@@ -2543,6 +2543,27 @@ criteria, partial-set, survivorship (no terminated deals) and
 closed-vs-announced warnings — a caller-supplied set is not a
 census.
 
+**Buyer candidates.** `ofclient buyer-candidates ACI --inputs
+buyers.json` or `get_buyer_candidates(symbol, inputs)` ranks
+caller-declared disclosed peers (filing peer group or comps set)
+and adjacent companies — provider-suggested peers join when served,
+and their absence is disclosed — on three separate components:
+sector fit from the provider sector/industry taxonomy (same
+industry 100, same sector 60, different sector 20, caller
+segment-overlap evidence raising an adjacent candidate to 50),
+balance-sheet capacity (cash plus leverage headroom at a stated
+`max_leverage` x EBITDA, against a caller deal-size assumption or
+the target's current equity value, basis stated), and verified
+prior acquisitions (caller records with sources plus the
+candidate's own cited deal filings where it was the buyer). A
+component with missing inputs is null, never zero-filled: no
+acquisition record found is unverified, not evidence of none. The
+composite renormalises caller weights over present components and
+discloses completeness, with reasons and missing factors per
+candidate. It is a screening aid and never concludes that a
+candidate should or will acquire the target; ratings, covenants,
+antitrust and board intent stay missing factors unless supplied.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

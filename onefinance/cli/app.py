@@ -5926,6 +5926,73 @@ def precedent_transactions(
         )
 
 
+@app.command("buyer-candidates")
+def buyer_candidates(
+    symbol: str = typer.Argument(..., help="Target ticker symbol, e.g. ACI"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with candidates, deal size and weights. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Buyer candidates: disclosed peers and adjacent companies, ranked.
+    --inputs declares candidates (disclosed_peer from a filing peer
+    group or comps set, adjacent, caller; optional segment-overlap
+    evidence and caller-verified prior acquisitions), a deal-size
+    assumption, component weights and max leverage. Provider peers
+    join when served. Each candidate is scored separately on sector
+    fit (sector/industry taxonomy), balance-sheet capacity (cash
+    plus leverage headroom at max_leverage x EBITDA vs deal size)
+    and verified prior acquisitions (caller records plus cited
+    deal filings). Missing components are null, never zero — no
+    record found is unverified, not none. Composite renormalises
+    weights over present components with completeness, reasons and
+    missing factors per candidate. Never concludes a candidate
+    should or will acquire the target.
+
+    EXAMPLES
+      ofclient buyer-candidates ACI --inputs buyers.json
+      ofclient buyer-candidates ACI --inputs buyers.json --fields candidates,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_buyer_candidates(symbol, inputs=inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "buyer-candidates",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("buyer-candidates", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "buyer-candidates",
+            InvalidArgumentError("Cannot read buyer-candidates JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

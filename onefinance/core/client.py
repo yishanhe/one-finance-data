@@ -1909,6 +1909,7 @@ class OneFinanceClient:
         explain: bool = False,
         membership: dict[str, Any] | None = None,
         earnings_versions: list[dict[str, Any]] | None = None,
+        oos_start: str | None = None,
     ) -> dict[str, Any]:
         """Screen a ticker list by stage, RS percentile, trend and any comma-separated patterns.
 
@@ -1925,6 +1926,9 @@ class OneFinanceClient:
         successor_exchange and conversion_ratio. Inspect cohort listing_changes.
         Replay uses nonoverlapping equal-weight next-session close returns, cash
         dividends, and cost_bps on rebalance trades, weight drift and liquidation.
+        Use replay.diagnostics for net excess return, exposure, turnover, drawdowns
+        and bias flags. oos_start (YYYY-MM-DD) reports later signals separately and
+        excludes intervals that cross it.
         Supply earnings_versions from a saved catalyst calendar with exclude_earnings_days
         to use only schedules observed by each 16:00 Eastern cutoff.
         Sort by rs-percentile, symbol or rvol. Earnings exclusion uses the next
@@ -1952,6 +1956,7 @@ class OneFinanceClient:
             replay=replay,
             holding_days=holding_days,
             cost_bps=cost_bps,
+            oos_start=oos_start,
             max_pe=max_pe,
             min_roe_pct=min_roe_pct,
             min_net_margin_pct=min_net_margin_pct,

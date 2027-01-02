@@ -3372,6 +3372,9 @@ def scan(
         help="Trading cost in basis points per side for --replay "
         "(0-1000, default 0 = gross returns).",
     ),
+    oos_start: str | None = typer.Option(
+        None, help="Report --replay signals from YYYY-MM-DD separately as out-of-sample."
+    ),
     max_pe: float | None = typer.Option(None, help="Maximum positive P/E."),
     min_roe_pct: float | None = typer.Option(None, help="Minimum ROE in percent."),
     min_net_margin_pct: float | None = typer.Option(None, help="Minimum net margin in percent."),
@@ -3448,6 +3451,7 @@ def scan(
         replay=replay,
         holding_days=holding_days,
         cost_bps=cost_bps,
+        oos_start=oos_start,
         max_pe=max_pe,
         min_roe_pct=min_roe_pct,
         min_net_margin_pct=min_net_margin_pct,

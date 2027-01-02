@@ -11,6 +11,7 @@ from onefinance.core.earnings_versions import ScheduleHistory
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.membership import Interval, Membership
 from onefinance.core.series import build_price_series, daily_window
+from onefinance.indicators.diagnostics import diagnose, interval_path, split_date
 from onefinance.indicators.patterns import trend_checks
 from onefinance.indicators.scanner import _NON_MATCHES, PATTERN_NAMES, analyze
 from onefinance.indicators.settlements import listing_return
@@ -161,6 +162,7 @@ def screen(
     explain: bool = False,
     membership: Row | None = None,
     earnings_versions: list[Row] | None = None,
+    oos_start: str | None = None,
 ) -> Row:
     explain_filters = dict(
         stage=stage,
@@ -248,6 +250,8 @@ def screen(
         raise InvalidArgumentError("--holding-days requires --replay.")
     if cost_bps and replay is None:
         raise InvalidArgumentError("--cost-bps requires --replay.")
+    if oos_start is not None and replay is None:
+        raise InvalidArgumentError("--oos-start requires --replay.")
     if not isfinite(cost_bps) or not 0 <= cost_bps <= 1000:
         raise InvalidArgumentError("Use --cost-bps 0-1000 basis points per side.")
     step = 5 if holding_days is None else holding_days
@@ -306,6 +310,17 @@ def screen(
     end = ref.end
     if roster and replay and [b.date for b in ref.bars[-replay:]] != replay_dates:
         raise InsufficientDataError("Benchmark bars do not match the replay calendar.")
+    split = None
+    if replay and oos_start is not None:
+        if len(ref.bars) < replay:
+            raise InsufficientDataError("Benchmark history shorter than --replay.")
+        split = split_date(
+            oos_start,
+            [
+                (ref.bars[-1 - lag].date, ref.bars[step - lag].date)
+                for lag in range(replay - 1, step, -step)
+            ],
+        )
     snapshots: dict[str, dict[date, Row]] = {}
     if historical:
         from onefinance.indicators.historical import historical_rows
@@ -518,6 +533,7 @@ def screen(
         closes = {s: {b.date: b.close for b in item.bars} for s, item in series.items()}
         dividends: dict[str, list[tuple[date, float]]] = {}
         dividend_errors: dict[str, Row] = {}
+        paths: dict[date, Any] = {}
 
         def cash_dividends(symbol: str) -> list[tuple[date, float]]:
             if symbol not in dividends:
@@ -665,6 +681,14 @@ def screen(
                     elif not cost_bps:
                         cohort["net_return_pct"] = gain
                     weights_known = True
+                paths[signal.date] = interval_path(
+                    [b.date for b in ref.bars if entry_bar.date <= b.date <= exit_bar.date],
+                    list(returns),
+                    benchmark,
+                    closes,
+                    dividends,
+                    traceable=not changes and cohort["return_pct"] is not None,
+                )
             if explain_fn is not None:
                 cohort["explanations"] = {
                     s: explain_fn(r, explain_filters)
@@ -694,6 +718,17 @@ def screen(
                 + "Returns use next-session closes, cash dividends and rebalance costs."
             ),
             dividend_errors=dividend_errors,
+            diagnostics=diagnose(
+                cohorts,
+                paths,
+                closes,
+                split=split,
+                coverage=roster.coverage if roster else None,
+                excluded=errors.keys() & set(names),
+                dividend_errors=dividend_errors,
+                retrospective_earnings=exclude_earnings_days is not None and schedules is None,
+                cost_bps=cost_bps,
+            ),
         )
         if matched_only:
             data["results"] = {s: r for s, r in results.items() if r["matched"]}

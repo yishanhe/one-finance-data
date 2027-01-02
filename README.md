@@ -3807,6 +3807,40 @@ errors and cohort unavailable lists. --diff cannot be combined with replay.
 Earnings exclusion uses recorded report dates on each replay cutoff.
 get_scan uses replay, holding_days and cost_bps.
 
+**Replay diagnostics.** Read `replay.diagnostics` before you trust a result.
+
+```bash
+ofclient scan NVDA AMD MU --rs-min 60 --replay 120 --cost-bps 10 --oos-start 2026-10-01 --summary
+```
+
+`full` reports gross, net and benchmark returns, `net_excess_pp`, cost drag,
+cohort counts and holdings per cohort. `exposure_pct` is the share of finished
+intervals that held stock. `traded_pct` adds buys and sells, so a full switch
+counts as 200. Drawdowns use daily closes. Each interval's cost is charged at
+its entry. A portfolio drawdown is null when a return is unknown or a holding
+changed its listing.
+
+`--oos-start` (`oos_start` in Python and MCP) adds `in_sample` and
+`out_of_sample`. An interval belongs to the first when it ends before the date,
+and to the second when its signal is on or after the date. Other intervals are
+in `excluded_from_split`. Choose filters on the first sample only. Repeated
+checks of the second sample make it in-sample too.
+
+| Flag | Meaning |
+|---|---|
+| `fixed_universe_selection_bias` | The list was chosen with today's knowledge |
+| `unverified_membership` | The caller supplied the roster and its coverage |
+| `unavailable_returns` | A selected name had no entry, exit or settlement value |
+| `excluded_histories` | Incomplete price history removed these names from every cohort |
+| `unknown_signals` | The filters could not be evaluated for these names |
+| `missing_dividends` | These names use price return only |
+| `retrospective_earnings_dates` | Recorded dates may not have been known then |
+| `zero_trading_cost` | Net returns equal gross returns |
+| `unfinished_intervals` | These signals have no exit yet |
+
+An excluded name can be a delisted loser, so its absence can overstate the
+result. Use a dated roster to keep former listings in the replay.
+
 **Historical membership.** Pass a dated roster as the only ticker input.
 For example, save this synthetic roster as `history.json` and run
 `ofclient scan --membership history.json --as-of 2024-01-05 --replay 12`.

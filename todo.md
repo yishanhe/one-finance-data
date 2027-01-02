@@ -634,7 +634,7 @@ existing ofclient commands and sharing inputs across analyses.
   Compare benchmark highs with breadth, leadership returns, failed breakouts and
   distribution counts. Version the chosen cohort and thresholds. Show components
   before any composite. Build on existing ftd and regime distribution counts.
-- [ ] R073 **Replay diagnostics** (Reuse)
+- [x] R073 **Replay diagnostics** (Reuse)
   Add benchmark-relative net returns, exposure, turnover, drawdowns, cohort
   counts and out-of-sample splits. Flag unavailable exits, missing dividends and
   selection bias.

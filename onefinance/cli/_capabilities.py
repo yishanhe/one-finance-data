@@ -341,7 +341,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient guidance PLTR --release latest",
     ],
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
-    "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
+    "reconciliations": [
+        "ofclient reconciliations CRM --period quarterly",
+        "ofclient reconciliations KO --accession 0001628280-26-067403",
+    ],
     "release-guidance": [
         "ofclient release-guidance PLTR",
         "ofclient release-guidance CRM --interval "
@@ -1425,6 +1428,10 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["check_fields"] = describe(ClaimCheck)["fields"]
         if name == "identity":
             base["row_fields"] = describe(Listing)["fields"]
+        if name in {"reconciliations", "adjustments"}:
+            from onefinance.core.adjustments import Disclosure
+
+            base["disclosure_fields"] = describe(Disclosure)["fields"]
         if name == "adjustments":
             base["period_fields"] = describe(AdjustmentPeriod)["fields"]
             base["repeated_adjustment_fields"] = describe(RepeatedAdjustment)["fields"]

@@ -1156,7 +1156,7 @@ class OneFinanceClient:
         period: str = "quarterly",
         no_cache: bool = False,
     ) -> IssuerBridge:
-        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        """Verify basic EPS, diluted EPS, net income, EBIT and EBITDA bridges by column."""
         from onefinance.core.reconciliations import build_reconciliations
 
         return build_reconciliations(

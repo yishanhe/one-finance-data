@@ -756,7 +756,7 @@ def build_server(
         period: str = "quarterly",
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        """Verify basic EPS, diluted EPS, net income, EBIT and EBITDA bridges by column."""
         return _call(
             "reconciliations",
             lambda: c().get_reconciliations(

@@ -553,7 +553,7 @@ existing ofclient commands and sharing inputs across analyses.
   Use R049 headers to separate quarterly and annual outlook columns in R109.
   Preserve original units, explicit plus/minus tolerances and the source of
   each fiscal interval. Keep unresolved basis or date assignments in review.
-- [ ] R111 **Mixed EPS reconciliation tables** (Adapter)
+- [x] R111 **Mixed EPS reconciliation tables** (Adapter)
   Use R049 coordinates to distinguish dollar amounts, basic EPS and diluted
   EPS in side-by-side R106 bridges. Verify each column independently against
   the issuer's endpoints before exporting any adjustments.

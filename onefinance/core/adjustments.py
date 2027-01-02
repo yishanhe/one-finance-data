@@ -31,11 +31,14 @@ class Adjustment(FinanceModel):
     citation: str = Field(min_length=1)
 
 
+BridgeMetric = Literal["eps_basic", "eps_diluted", "net_income", "ebit", "ebitda"]
+
+
 class Disclosure(FinanceModel):
     symbol: str
     fiscal_date: date
     currency: Currency
-    metric: Literal["eps_diluted", "ebit", "ebitda"]
+    metric: BridgeMetric
     reported: FiniteFloat
     adjusted: FiniteFloat
     citation: str = Field(min_length=1)
@@ -243,6 +246,9 @@ def build_adjustments(
         stamps.append(bridge.fetched_at)
     for row in income:
         reported = {k: getattr(row, k) for k in ("eps_diluted", "ebit", "ebitda")}
+        for d in supplied:
+            if d.fiscal_date == row.fiscal_date:
+                reported[d.metric] = getattr(row, d.metric)
         normalized = {k: getattr(row, k) for k in ("normalized_income", "normalized_ebitda")}
         context = {
             k: getattr(row, k)

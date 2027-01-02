@@ -1609,10 +1609,11 @@ def reconciliations(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables.
+    """Verify basic EPS, diluted EPS, net income, EBIT and EBITDA bridges by column.
 
     EXAMPLES
       ofclient reconciliations CRM --period quarterly
+      ofclient reconciliations KO --accession 0001628280-26-067403
     """
     try:
         client = _make_client(config)

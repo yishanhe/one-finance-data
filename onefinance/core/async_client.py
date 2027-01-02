@@ -582,7 +582,7 @@ class AsyncOneFinanceClient:
         period: str = "quarterly",
         no_cache: bool = False,
     ) -> IssuerBridge:
-        """Extract cited EPS, EBIT or EBITDA bridges from earnings release tables."""
+        """Verify basic EPS, diluted EPS, net income, EBIT and EBITDA bridges by column."""
         return await asyncio.to_thread(
             self._client.get_reconciliations,
             symbol,

@@ -1937,11 +1937,14 @@ use `get_exhibits("NVDA", item="2.02", exhibit="EX-99.1")`.
 **Release reconciliations.** `ofclient reconciliations CRM --period quarterly`
 or `get_reconciliations("CRM")` reads EX-99.1 of the latest Item 2.02
 filing. Pin the accession and exhibit when comparing releases. The
-extractor accepts explicit, vertical GAAP-to-adjusted diluted EPS, EBIT
-and EBITDA bridges with dated columns, dollar units and signed lines that
-sum to the endpoint. Coordinates are zero-based table, row and logical
-column positions. Review `unverified` for ambiguous layouts and missing
-evidence. Unsupported layouts can yield no disclosure.
+extractor checks each dated column against its own GAAP and adjusted
+endpoints. In mixed tables, `net_income`, `ebit` and `ebitda` use whole
+dollars. `eps_basic` and `eps_diluted` use dollars per share. For example,
+`ofclient reconciliations KO --accession 0001628280-26-067403` returns
+separate net income and diluted EPS bridges. Citations use zero-based
+table, row and logical column positions. Check `unverified` for ambiguous
+units, combined EPS bases and signed items that fail to sum. A rejected
+column does not invalidate its neighbors. Some tables yield no disclosures.
 
 **One earnings release.** Use `--release latest` or an SEC accession
 (with or without dashes) to select an Item 2.02 filing. Both commands

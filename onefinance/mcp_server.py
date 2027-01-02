@@ -2547,6 +2547,35 @@ def build_server(
         )
 
     @tool
+    def get_merger_analysis(
+        buyer_symbol: str,
+        target_symbol: str,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Merger analysis: alignment, sources & uses, accretion.
+
+        Buyer/target earnings align on a stated basis (LTM filed
+        by default, annual, or caller NTM/overrides); period ends
+        over 45 days apart are partial. inputs sets premium or
+        offer price, cash/stock/debt mix, debt rate, fees,
+        refinanced/assumed debt, tax rate, synergies with
+        phase-in and amortisation. Returns balanced sources &
+        uses, pro forma EPS accretion/dilution vs buyer
+        standalone, break-even run-rate synergies, and premium x
+        synergy / mix sensitivities. Missing inputs stay null;
+        set illustrative=true when terms are not agreed. No deal
+        recommendation.
+        """
+        return _call(
+            "merger-analysis",
+            lambda: c().get_merger_analysis(
+                buyer_symbol, target_symbol, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

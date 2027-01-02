@@ -53,6 +53,7 @@ These are computed locally from free data, so they work with no API key:
 | `deal-events` / `get_public_deal_events` | Announcement-to-close deal timeline from cited 8-K/DEFM14A/SC TO/425 filings: parties, consideration structure, conditions, termination terms; total value never computed. |
 | `precedent-transactions` / `get_precedent_transactions` | Caller deal terms joined with unaffected price, premium, point-in-time LTM metrics and EV multiples; summary over complete rows only, sampling-bias disclosure. |
 | `buyer-candidates` / `get_buyer_candidates` | Disclosed peers and adjacent companies ranked by sector fit, balance-sheet capacity and verified prior acquisitions, with reasons and missing factors; never a should-acquire conclusion. |
+| `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -563,6 +564,7 @@ ofclient credit-cost F                      # ICE BofA index spreads vs accounti
 ofclient deal-events COF --since 2024-01-01 # deal announcement-to-close timeline, cited
 ofclient precedent-transactions --inputs deals.json # deal EV, premium, LTM multiples
 ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as buyers
+ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even synergies
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2214,6 +2216,24 @@ discloses completeness, with reasons and missing factors per
 candidate. It is a screening aid and never concludes that a
 candidate should or will acquire the target; ratings, covenants,
 antitrust and board intent stay missing factors unless supplied.
+
+**Merger analysis.** `ofclient merger-analysis COF DFS --inputs
+deal.json` or `get_merger_analysis(buyer, target, inputs)` aligns
+buyer and target earnings on a stated basis (LTM filed by default,
+annual, or caller NTM/overrides), comparing fiscal period ends —
+over 45 days apart marks the result partial, never silently
+aligned. Caller premium or offer price, cash/stock/debt financing
+mix (fractions summing to 1, applied to equity price plus
+refinanced debt and fees), debt rate, fees, assumed debt, tax
+rate, synergies with phase-in and incremental amortisation drive
+a balanced sources & uses table (assumed debt grossed up on both
+sides), pro forma EPS accretion/dilution against buyer standalone
+EPS (year-1 phased and run-rate), break-even run-rate synergies
+for EPS neutrality, and premium x synergy / financing-mix
+sensitivities. Missing inputs stay null — new-debt interest is
+never zero-filled — assumptions are stated, `illustrative: true`
+labels terms that are not agreed terms, and no deal
+recommendation is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

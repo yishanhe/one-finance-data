@@ -684,7 +684,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R097 **Buyer candidates** (Reuse)
   Rank disclosed peers and adjacent companies by sector fit, balance-sheet
   capacity and verified prior acquisitions. Give reasons and missing factors.
-- [ ] R098 **Merger analysis inputs** (Reuse)
+- [x] R098 **Merger analysis inputs** (Reuse)
   Align buyer and target periods. Accept financing mix, premium, tax and
   synergies. Return sources and uses, dilution, EPS change and break-even
   synergies.

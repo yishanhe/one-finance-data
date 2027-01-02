@@ -116,6 +116,7 @@ _FRESHNESS: dict[str, str] = {
     "deal-events": "A",
     "precedent-transactions": "A",
     "buyer-candidates": "A",
+    "merger-analysis": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -519,6 +520,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "buyer-candidates": [
         "ofclient buyer-candidates ACI --inputs buyers.json",
         "ofclient buyer-candidates ACI --inputs buyers.json --fields candidates,coverage",
+    ],
+    "merger-analysis": [
+        "ofclient merger-analysis COF DFS --inputs deal.json",
+        "ofclient merger-analysis COF DFS --inputs deal.json --fields pro_forma,sources_uses",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1377,6 +1382,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries
+    from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.ownership_changes import OwnershipChanges
@@ -1510,6 +1516,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "deal-events": PublicDealEvents,
         "precedent-transactions": PrecedentTransactions,
         "buyer-candidates": BuyerCandidates,
+        "merger-analysis": MergerAnalysis,
         "snapshot": TickerSnapshot,
     }
 
@@ -2160,6 +2167,40 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "Composite renormalises caller weights with "
                 "completeness, reasons and missing factors; never "
                 "a should-acquire conclusion.",
+            )
+        if name == "merger-analysis":
+            from onefinance.core.merger_analysis import (
+                Alignment,
+                MergerInputs,
+                MoneyRow,
+                PartyRow,
+                ProForma,
+                SensitivityCell,
+                SourcesUses,
+            )
+
+            base.update(
+                python_method="get_merger_analysis",
+                mcp_tool="get_merger_analysis",
+                input_schema=MergerInputs.model_json_schema(),
+                party_fields=describe(PartyRow)["fields"],
+                alignment_fields=describe(Alignment)["fields"],
+                sources_uses_fields=describe(SourcesUses)["fields"],
+                money_row_fields=describe(MoneyRow)["fields"],
+                pro_forma_fields=describe(ProForma)["fields"],
+                sensitivity_fields=describe(SensitivityCell)["fields"],
+                bases=["ltm", "annual", "ntm", "caller"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Buyer/target earnings aligned on a stated "
+                "basis (LTM filed, annual, caller NTM/overrides); "
+                "period ends over 45 days apart are partial. Caller "
+                "premium/offer, cash/stock/debt mix, debt rate, "
+                "fees, refinanced/assumed debt, tax and synergies "
+                "with phase-in give balanced sources & uses, pro "
+                "forma EPS accretion/dilution, break-even synergies "
+                "and premium x synergy / mix sensitivities. Missing "
+                "inputs null, never zero-filled; illustrative terms "
+                "labelled; no deal recommendation.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

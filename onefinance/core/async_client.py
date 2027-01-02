@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries
+    from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.ownership_changes import OwnershipChanges
@@ -1496,6 +1497,23 @@ class AsyncOneFinanceClient:
         return await asyncio.to_thread(
             self._client.get_buyer_candidates,
             symbol,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_merger_analysis(
+        self,
+        buyer_symbol: str,
+        target_symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> MergerAnalysis:
+        """Merger analysis: alignment, sources & uses, accretion."""
+        return await asyncio.to_thread(
+            self._client.get_merger_analysis,
+            buyer_symbol,
+            target_symbol,
             inputs=inputs,
             no_cache=no_cache,
         )

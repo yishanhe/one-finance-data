@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.macro_series import MacroSearchResult, MacroSeries, RawObservation
+    from onefinance.core.merger_analysis import MergerAnalysis
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.ownership_changes import OwnershipChanges
@@ -3464,6 +3465,35 @@ class OneFinanceClient:
         from onefinance.core.buyer_candidates import build_buyer_candidates
 
         return build_buyer_candidates(self, symbol, inputs=inputs, no_cache=no_cache)
+
+    def get_merger_analysis(
+        self,
+        buyer_symbol: str,
+        target_symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> MergerAnalysis:
+        """Merger analysis: alignment, sources & uses, accretion.
+
+        Buyer/target earnings align on a stated basis (LTM filed by
+        default, annual, or caller NTM/overrides) with fiscal period
+        ends compared; a gap over 45 days is partial, never silently
+        aligned. Caller premium or offer price, cash/stock/debt mix,
+        debt rate, fees, refinanced/assumed debt, tax rate and
+        synergies with phase-in drive a balanced sources & uses
+        table, pro forma EPS accretion/dilution vs buyer standalone,
+        break-even run-rate synergies for EPS neutrality, and
+        premium x synergy / mix sensitivities. Missing inputs stay
+        null (debt interest is never zero-filled). Assumptions are
+        stated; no deal recommendation is made. Set
+        ``inputs.illustrative`` when terms are not agreed terms.
+        """
+        from onefinance.core.merger_analysis import build_merger_analysis
+
+        return build_merger_analysis(
+            self, buyer_symbol, target_symbol, inputs=inputs, no_cache=no_cache
+        )
 
     def get_snapshot(
         self,

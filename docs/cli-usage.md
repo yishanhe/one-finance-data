@@ -2564,6 +2564,24 @@ candidate. It is a screening aid and never concludes that a
 candidate should or will acquire the target; ratings, covenants,
 antitrust and board intent stay missing factors unless supplied.
 
+**Merger analysis.** `ofclient merger-analysis COF DFS --inputs
+deal.json` or `get_merger_analysis(buyer, target, inputs)` aligns
+buyer and target earnings on a stated basis (LTM filed by default,
+annual, or caller NTM/overrides), comparing fiscal period ends —
+over 45 days apart marks the result partial, never silently
+aligned. Caller premium or offer price, cash/stock/debt financing
+mix (fractions summing to 1, applied to equity price plus
+refinanced debt and fees), debt rate, fees, assumed debt, tax
+rate, synergies with phase-in and incremental amortisation drive
+a balanced sources & uses table (assumed debt grossed up on both
+sides), pro forma EPS accretion/dilution against buyer standalone
+EPS (year-1 phased and run-rate), break-even run-rate synergies
+for EPS neutrality, and premium x synergy / financing-mix
+sensitivities. Missing inputs stay null — new-debt interest is
+never zero-filled — assumptions are stated, `illustrative: true`
+labels terms that are not agreed terms, and no deal
+recommendation is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

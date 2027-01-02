@@ -5993,6 +5993,75 @@ def buyer_candidates(
         )
 
 
+@app.command("merger-analysis")
+def merger_analysis(
+    buyer_symbol: str = typer.Argument(..., help="Buyer ticker symbol, e.g. COF"),
+    target_symbol: str = typer.Argument(..., help="Target ticker symbol, e.g. DFS"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with premium/offer, mix, tax and synergies. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Merger analysis: period alignment, sources & uses, accretion.
+    Buyer/target earnings align on a stated basis (LTM filed by
+    default, annual, or caller NTM/overrides in --inputs); fiscal
+    period ends over 45 days apart mark the result partial.
+    --inputs sets premium or offer price, cash/stock/debt mix
+    (fractions summing to 1), debt rate, fees, refinanced/assumed
+    debt, tax rate, synergies with phase-in and amortisation.
+    Returns balanced sources & uses, pro forma EPS
+    accretion/dilution vs buyer standalone, break-even run-rate
+    synergies, and premium x synergy / mix sensitivities.
+    Missing inputs stay null; assumptions stated; set
+    illustrative=true when terms are not agreed. No deal
+    recommendation.
+
+    EXAMPLES
+      ofclient merger-analysis COF DFS --inputs deal.json
+      ofclient merger-analysis COF DFS --inputs deal.json --fields pro_forma,sources_uses
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_merger_analysis(
+                buyer_symbol, target_symbol, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "merger-analysis",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("merger-analysis", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "merger-analysis",
+            InvalidArgumentError("Cannot read merger-analysis JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

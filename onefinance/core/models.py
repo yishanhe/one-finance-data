@@ -1029,6 +1029,16 @@ class FundHolding(FinanceModel):
     fetched_at: datetime
 
 
+class FundSectorWeight(FinanceModel):
+    """One sector slice of an ETF or fund portfolio, in percent."""
+
+    fund_symbol: Symbol
+    sector: str
+    weight_pct: float | None = None  # percent of net assets
+    source: str
+    fetched_at: datetime
+
+
 class SecFiling(FinanceModel):
     """One SEC filing (10-K, 10-Q, 8-K, Form 4, ...) by a company."""
 

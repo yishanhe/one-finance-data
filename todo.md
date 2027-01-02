@@ -656,7 +656,7 @@ existing ofclient commands and sharing inputs across analyses.
   caps, report infeasible constraints and show estimated risk, turnover and
   the efficient frontier. Disclose covariance and expected return assumptions
   and distinguish in-sample estimates from realized performance.
-- [ ] R083 **Fund look-through** (Reuse)
+- [x] R083 **Fund look-through** (Reuse)
   Use dated fund constituents for overlap, issuer and sector concentration.
   Report residual and unobserved weights when holdings are partial.
 - [x] R084 **Stress tests** (Reuse)

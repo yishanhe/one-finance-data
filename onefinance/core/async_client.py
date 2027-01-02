@@ -24,6 +24,7 @@ from onefinance.core.models import (
     FinancialRatios,
     ForwardEstimates,
     FundHolding,
+    FundSectorWeight,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
+    from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
@@ -438,6 +440,31 @@ class AsyncOneFinanceClient:
         Unpriced holdings stay in excluded and leave portfolio returns null."""
         return await asyncio.to_thread(
             self._client.get_portfolio_performance, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_fund_lookthrough(
+        self, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> LookthroughReport:
+        """Fund look-through: overlap, issuer and sector concentration.
+
+        Supply funds [{symbol, weight_pct}] (omit every weight_pct for
+        equal weights), optional direct_holdings [{symbol, weight_pct,
+        issuer, sector}], as_of, stale_after_days (default 45) and
+        top_n. Provider constituents are the largest positions only
+        (Yahoo top 10, undated, so stale is null; FMP holdings need a
+        paid plan). Caller constituents [{symbol, weight_pct, issuer,
+        sector}] with constituents_as_of/source replace the provider
+        list and are marked origin caller. Partial holdings are never
+        renormalized: each fund reports observed and residual
+        (100 - observed) weight, overlap min basis is a lower bound,
+        and normalized figures are labeled normalized to observed.
+        Issuer concentration aggregates look-through weights plus
+        direct holdings; sector weights prefer the fund-level provider
+        or caller breakdown, else derive from constituent sectors with
+        unknown-sector weight explicit."""
+
+        return await asyncio.to_thread(
+            self._client.get_fund_lookthrough, inputs=inputs, no_cache=no_cache
         )
 
     async def get_futures_reference(
@@ -1530,6 +1557,22 @@ class AsyncOneFinanceClient:
     ) -> list[FundHolding]:
         return await asyncio.to_thread(
             self._client.get_fund_holdings,
+            symbol,
+            no_cache=no_cache,
+            provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_fund_sector_weights(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[FundSectorWeight]:
+        return await asyncio.to_thread(
+            self._client.get_fund_sector_weights,
             symbol,
             no_cache=no_cache,
             provider=provider,

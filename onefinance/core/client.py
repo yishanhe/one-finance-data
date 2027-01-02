@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
+    from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
@@ -118,6 +119,7 @@ from onefinance.core.models import (
     FinancialRatios,
     ForwardEstimates,
     FundHolding,
+    FundSectorWeight,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
@@ -1016,6 +1018,31 @@ class OneFinanceClient:
         from onefinance.core.portfolio import build_portfolio
 
         return build_portfolio(self, inputs, no_cache)
+
+    def get_fund_lookthrough(
+        self, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> LookthroughReport:
+        """Fund look-through: overlap, issuer and sector concentration.
+
+        Supply funds [{symbol, weight_pct}] (omit every weight_pct for
+        equal weights), optional direct_holdings [{symbol, weight_pct,
+        issuer, sector}], as_of, stale_after_days (default 45) and
+        top_n. Provider constituents are the largest positions only
+        (Yahoo top 10, undated, so stale is null; FMP holdings need a
+        paid plan). Caller constituents [{symbol, weight_pct, issuer,
+        sector}] with constituents_as_of/source replace the provider
+        list and are marked origin caller. Partial holdings are never
+        renormalized: each fund reports observed and residual
+        (100 - observed) weight, overlap min basis is a lower bound,
+        and normalized figures are labeled normalized to observed.
+        Issuer concentration aggregates look-through weights plus
+        direct holdings; sector weights prefer the fund-level provider
+        or caller breakdown, else derive from constituent sectors with
+        unknown-sector weight explicit."""
+
+        from onefinance.core.fund_lookthrough import build_lookthrough
+
+        return build_lookthrough(self, inputs, no_cache)
 
     def get_futures_reference(
         self, *, inputs: dict[str, Any], no_cache: bool = False
@@ -3437,6 +3464,24 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider=provider,
             fetch_fn=lambda p, sym: p.get_fund_holdings(sym),
+        )
+
+    def get_fund_sector_weights(
+        self,
+        symbol: str,
+        *,
+        no_cache: bool = False,
+        provider: str | None = None,
+        ttl: int | None = None,
+    ) -> list[FundSectorWeight]:
+        """Fetch the sector breakdown of the ETF or fund *symbol*."""
+        return self._cached_symbol_fetch(
+            symbol,
+            endpoint="fund_sector_weights",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider=provider,
+            fetch_fn=lambda p, sym: p.get_fund_sector_weights(sym),
         )
 
     def search_symbols(

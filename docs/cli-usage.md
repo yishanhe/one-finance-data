@@ -661,6 +661,44 @@ used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
 
+## Fund look-through
+
+Run `ofclient fund-lookthrough --input funds.json` or pass the same object
+to `get_fund_lookthrough(inputs=...)` in Python, async or MCP.
+`ofclient fund-sectors SPY` / `get_fund_sector_weights` returns one fund's
+sector breakdown alone.
+
+```json
+{"funds": [{"symbol": "QQQ", "weight_pct": 60},
+           {"symbol": "SPY", "weight_pct": 40}],
+ "direct_holdings": [{"symbol": "AAPL", "weight_pct": 5,
+                      "sector": "Technology"}],
+ "as_of": "2027-01-02", "stale_after_days": 45}
+```
+
+Omit every `weight_pct` for equal fund weights. Provider constituents are
+the largest positions only — Yahoo publishes the top 10 with no as-of
+date, so `stale` is null and freshness unknown; FMP ETF holdings need a
+paid plan. Caller `constituents` (with `constituents_as_of` and
+`constituents_source`) replace the provider list wholesale and are marked
+`origin: caller`; a list older than `stale_after_days` against `as_of` is
+flagged stale.
+
+Partial holdings are never renormalized to look complete. Each fund
+reports `observed_weight_pct` and `residual_weight_pct`
+(100 − observed) as unobserved. Pairwise `overlaps` give the min basis
+(sum of `min(left, right)` over common symbols — a lower bound while
+either fund is partial), the sum basis (sum of `left + right`), and a
+figure explicitly labeled normalized to the observed weight.
+`concentration` aggregates look-through issuer weights (caller `issuer`
+when given, else symbol; share classes combine only under a shared
+issuer) plus direct holdings, with top-1/5/10, an HHI that is a lower
+bound while any fund is partial, and the unobserved and unallocated
+weights. Sector weights prefer the fund-level provider or caller
+breakdown, else derive from constituent sectors; unknown-sector and
+unobserved weights stay explicit and labels merge only when identical
+after lowercase-underscore normalization.
+
 ## Futures contract reference
 
 Run `ofclient futures --input futures.json` or pass the same object to

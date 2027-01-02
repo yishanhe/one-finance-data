@@ -27,6 +27,7 @@ from onefinance.core.models import (
     FinancialRatios,
     ForwardEstimates,
     FundHolding,
+    FundSectorWeight,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
@@ -80,6 +81,7 @@ _ENDPOINT_METHODS: dict[str, str] = {
     "peers": "get_peers",
     "symbol_search": "search_symbols",
     "fund_holdings": "get_fund_holdings",
+    "fund_sector_weights": "get_fund_sector_weights",
     "rating_changes": "get_rating_changes",
     "mutual_fund_holders": "get_mutual_fund_holders",
     "sec_filings": "get_sec_filings",
@@ -324,6 +326,10 @@ class BaseProvider(ABC):
     def get_fund_holdings(self, symbol: str) -> list[FundHolding]:
         """Fetch the top portfolio positions of the ETF or fund *symbol*."""
         raise NotSupportedError(self.name, "fund_holdings")
+
+    def get_fund_sector_weights(self, symbol: str) -> list[FundSectorWeight]:
+        """Fetch the sector breakdown of the ETF or fund *symbol*."""
+        raise NotSupportedError(self.name, "fund_sector_weights")
 
     def get_rating_changes(self, symbol: str) -> list[RatingChange]:
         """Fetch analyst upgrades, downgrades, and initiations for *symbol*."""

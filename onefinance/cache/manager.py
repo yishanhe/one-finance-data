@@ -447,6 +447,7 @@ _DEFAULT_TTLS: dict[str, int] = {
     "peers": 7 * 24 * 3600,
     "symbol_search": 7 * 24 * 3600,  # listings change rarely
     "fund_holdings": 86400,  # Yahoo refreshes fund holdings at most daily
+    "fund_sector_weights": 86400,  # same Yahoo fund-data cadence
     "rating_changes": 14400,  # same cadence as analyst_data
     "mutual_fund_holders": 604800,  # same cadence as institutional_holders
     "sec_filings": 14400,  # new filings appear during the day

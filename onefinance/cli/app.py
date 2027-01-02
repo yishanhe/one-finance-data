@@ -182,6 +182,7 @@ app = typer.Typer(
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use portfolio --input portfolio.json for returns, drift, attribution and risk.
       Use futures --input futures.json for contract specs, roll identity and basis.
+      Use fund-lookthrough --input funds.json for overlap and concentration.
       Use allocation --input allocation.json for min-variance, risk-parity and max-Sharpe weights.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
@@ -1178,6 +1179,43 @@ def futures(
     result = _make_client(config).get_futures_reference(inputs=inputs, no_cache=no_cache)
     _emit(
         make_envelope("futures", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
+
+
+@app.command("fund-lookthrough")
+def fund_lookthrough(
+    path: str = typer.Option(
+        ..., "--input", help="JSON with funds, optional direct holdings and dates."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Fund look-through: overlap, issuer and sector concentration.
+
+    Required: funds [{symbol, weight_pct}] (omit every weight_pct for
+    equal weights). Add direct_holdings, as_of, stale_after_days and
+    top_n. Provider constituents are top positions only (Yahoo top 10,
+    undated); caller constituents with constituents_as_of replace them.
+    Partial holdings report observed and residual weight and are never
+    renormalized; overlap min basis is a lower bound.
+
+    EXAMPLES
+      ofclient fund-lookthrough --input funds.json
+      ofclient fund-lookthrough --input funds.json --fields overlaps,concentration
+    """
+    from pathlib import Path
+
+    try:
+        inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read fund look-through JSON.") from exc
+    result = _make_client(config).get_fund_lookthrough(inputs=inputs, no_cache=no_cache)
+    _emit(
+        make_envelope("fund-lookthrough", result.model_dump(mode="json"), result.metadata()),
         fmt,
         fields=fields,
     )
@@ -6399,6 +6437,34 @@ def fund_holdings(
         _emit(make_envelope("fund-holdings", data, meta), fmt)
     except FinanceError as exc:
         _error_exit("fund-holdings", exc)
+
+
+@app.command("fund-sectors")
+def fund_sectors(
+    symbol: str = typer.Argument(..., help="ETF or fund symbol, e.g. SPY"),
+    no_cache: bool = no_cache_option(),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = output_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Fetch an ETF's or fund's sector breakdown with weights. Cached 1 day.
+
+    EXAMPLES
+      ofclient fund-sectors SPY
+      ofclient fund-sectors QQQ --format table
+    """
+    try:
+        client = _make_client(config)
+        result = client.get_fund_sector_weights(symbol, no_cache=no_cache, provider=provider)
+        data = [h.model_dump(mode="json") for h in result]
+        source = result[0].source if result else "none"
+        meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
+        _emit(make_envelope("fund-sectors", data, meta), fmt)
+    except FinanceError as exc:
+        _error_exit("fund-sectors", exc)
 
 
 @app.command()

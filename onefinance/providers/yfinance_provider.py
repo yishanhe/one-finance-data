@@ -31,6 +31,7 @@ from onefinance.core.models import (
     FinancialRatios,
     ForwardEstimates,
     FundHolding,
+    FundSectorWeight,
     IncomeStatement,
     InsiderTrade,
     InstitutionalHolder,
@@ -1275,6 +1276,39 @@ class YFinanceProvider(BaseProvider):
             except Exception as exc:
                 logger.warning("Skipping yfinance fund holding for %s: %s", symbol, exc)
         return results
+
+    def get_fund_sector_weights(self, symbol: str) -> list[FundSectorWeight]:
+        """Fetch a fund's sector breakdown via ``Ticker.funds_data``.
+
+        Yahoo keys are its own taxonomy (``technology``,
+        ``communication_services``, ...), fractions of net assets, with no
+        as-of date. A non-fund symbol raises ``NotSupportedError``.
+        """
+        now = utc_now()
+        sym = normalize_symbol(symbol)
+        try:
+            weights = yf.Ticker(_yf_symbol(sym)).funds_data.sector_weightings
+        except Exception as exc:
+            if "no fund data" in str(exc).lower():
+                raise NotSupportedError(self.name, "fund_sector_weights") from exc
+            raise ProviderError(
+                code="NETWORK_ERROR",
+                message=f"yfinance fund sector weights failed for {symbol}: {exc}",
+                provider=self.name,
+                retry_safe=True,
+            ) from exc
+        if not weights:
+            return []
+        return [
+            FundSectorWeight(
+                fund_symbol=sym,
+                sector=str(sector),
+                weight_pct=_pct(weight),
+                source=_SOURCE,
+                fetched_at=now,
+            )
+            for sector, weight in weights.items()
+        ]
 
     def get_economic_calendar(
         self,

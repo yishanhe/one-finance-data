@@ -47,6 +47,8 @@ _FRESHNESS: dict[str, str] = {
     "peers": "A",
     "search": "A",
     "fund-holdings": "A",
+    "fund-sectors": "A",
+    "fund-lookthrough": "A",
     "ratings": "A",
     "filings": "A",
     "filing-section": "A",
@@ -271,6 +273,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient filings NVDA --form 10-K --limit 15 --archives",
     ],
     "fund-holdings": ["ofclient fund-holdings SPY"],
+    "fund-sectors": ["ofclient fund-sectors SPY"],
+    "fund-lookthrough": [
+        "ofclient fund-lookthrough --input funds.json",
+        "ofclient fund-lookthrough --input funds.json --fields overlaps,concentration",
+    ],
     "gex": ["ofclient gex AAPL"],
     "holders": ["ofclient holders AAPL"],
     "industry": ["ofclient industry semiconductors"],
@@ -1334,6 +1341,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.exhibits import Attachment, ExhibitPage
     from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
     from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
+    from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
@@ -1392,6 +1400,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "estimates": m.ForwardEstimates,
         "search": m.SymbolMatch,
         "fund-holdings": m.FundHolding,
+        "fund-sectors": m.FundSectorWeight,
         "ratings": m.RatingChange,
         "filings": m.SecFiling,
         "ipos": m.IpoCalendarEntry,
@@ -1427,6 +1436,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "risk": RiskReport,
         "portfolio": PortfolioReport,
         "futures": FuturesReport,
+        "fund-lookthrough": LookthroughReport,
         "allocation": AllocationReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
@@ -2012,6 +2022,24 @@ def _output_contract(name: str) -> dict[str, Any]:
                 coverage=(
                     "Provider quote facts plus caller-supplied spec and roll "
                     "terms; unsupplied spec fields are null, never inferred."
+                ),
+            )
+        if name == "fund-lookthrough":
+            from onefinance.core import fund_lookthrough as fl
+
+            base.update(
+                python_method="get_fund_lookthrough",
+                mcp_tool="get_fund_lookthrough",
+                input_schema=fl.LookthroughInput.model_json_schema(),
+                fund_fields=describe(fl.FundResult)["fields"],
+                overlap_fields=describe(fl.Overlap)["fields"],
+                concentration_fields=describe(fl.Concentration)["fields"],
+                issuer_fields=describe(fl.IssuerRow)["fields"],
+                sector_fields=describe(fl.SectorSummary)["fields"],
+                coverage=(
+                    "Provider top positions (Yahoo, undated) or dated caller "
+                    "constituents; residual weight is unobserved and never "
+                    "renormalized, overlap min basis is a lower bound."
                 ),
             )
         if name == "allocation":

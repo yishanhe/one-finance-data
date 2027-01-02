@@ -90,6 +90,8 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     # yfinance ranks by relevance; FMP's name search lists foreign listings first.
     "symbol_search": ["yfinance", "finnhub", "fmp"],
     "fund_holdings": ["yfinance", "fmp", "finnhub"],
+    # Only Yahoo publishes a fund-level sector breakdown keylessly.
+    "fund_sector_weights": ["yfinance"],
     "rating_changes": ["yfinance", "fmp", "finnhub"],
     "mutual_fund_holders": ["yfinance"],
     # EDGAR is keyless and authoritative; yfinance covers symbols without a CIK.
@@ -238,6 +240,7 @@ class StaleConfig:
             "news": 3 * 24 * 3600,
             "peers": 30 * 24 * 3600,
             "fund_holdings": 30 * 24 * 3600,
+            "fund_sector_weights": 30 * 24 * 3600,
             "rating_changes": 7 * 24 * 3600,
             "mutual_fund_holders": 30 * 24 * 3600,
             "sec_filings": 7 * 24 * 3600,

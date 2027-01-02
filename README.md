@@ -45,6 +45,8 @@ These are computed locally from free data, so they work with no API key:
 | `vol-surface` / `get_volatility_surface` | ATM IV term structure and 25-delta risk reversal/butterfly per expiry, interpolated in absolute delta from valid quotes with no extrapolation; unavailable wings are null with reasons. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
+| `fund-sectors` / `get_fund_sector_weights` | ETF and fund sector breakdown with weights. |
+| `fund-lookthrough` / `get_fund_lookthrough` | Dated constituents, pairwise overlap (min/sum bases), issuer and sector concentration; partial holdings report residual weight, never renormalized. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -519,6 +521,8 @@ ofclient gex AAPL
 ofclient ivrank AAPL
 ofclient vol-surface SPY                    # ATM term structure, 25-delta RR/butterfly
 ofclient futures --input futures.json      # contract specs, roll identity, basis
+ofclient fund-lookthrough --input funds.json # overlap, issuer/sector concentration
+ofclient fund-sectors SPY                  # fund sector breakdown
 ofclient allocation --input allocation.json # optimized allocation scenarios
 
 # Market-wide
@@ -3226,6 +3230,7 @@ Agents and scripts can depend on the CLI and MCP output contract:
 | `get_market_sentiment` | — | — | — | — | — | — | — | ✓ | — | — |
 | `search_symbols` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — |
 | `get_fund_holdings` | ✓§ | ✓§ | — | ✓ | — | — | — | — | — | — |
+| `get_fund_sector_weights` | — | — | — | ✓ | — | — | — | — | — | — |
 | `get_rating_changes` | ✓ | ✓§ | — | ✓ | — | — | — | — | — | — |
 | `get_mutual_fund_holders` | — | — | — | ✓ | — | — | — | — | — | — |
 | `get_sec_filings` | — | — | — | ✓ | — | — | ✓ | — | — | — |
@@ -3617,6 +3622,44 @@ divide by the target days and take the square root. No extrapolation is
 used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
+
+## Fund look-through
+
+Run `ofclient fund-lookthrough --input funds.json` or pass the same object
+to `get_fund_lookthrough(inputs=...)` in Python, async or MCP.
+`ofclient fund-sectors SPY` / `get_fund_sector_weights` returns one fund's
+sector breakdown alone.
+
+```json
+{"funds": [{"symbol": "QQQ", "weight_pct": 60},
+           {"symbol": "SPY", "weight_pct": 40}],
+ "direct_holdings": [{"symbol": "AAPL", "weight_pct": 5,
+                      "sector": "Technology"}],
+ "as_of": "2027-01-02", "stale_after_days": 45}
+```
+
+Omit every `weight_pct` for equal fund weights. Provider constituents are
+the largest positions only — Yahoo publishes the top 10 with no as-of
+date, so `stale` is null and freshness unknown; FMP ETF holdings need a
+paid plan. Caller `constituents` (with `constituents_as_of` and
+`constituents_source`) replace the provider list wholesale and are marked
+`origin: caller`; a list older than `stale_after_days` against `as_of` is
+flagged stale.
+
+Partial holdings are never renormalized to look complete. Each fund
+reports `observed_weight_pct` and `residual_weight_pct`
+(100 − observed) as unobserved. Pairwise `overlaps` give the min basis
+(sum of `min(left, right)` over common symbols — a lower bound while
+either fund is partial), the sum basis (sum of `left + right`), and a
+figure explicitly labeled normalized to the observed weight.
+`concentration` aggregates look-through issuer weights (caller `issuer`
+when given, else symbol; share classes combine only under a shared
+issuer) plus direct holdings, with top-1/5/10, an HHI that is a lower
+bound while any fund is partial, and the unobserved and unallocated
+weights. Sector weights prefer the fund-level provider or caller
+breakdown, else derive from constituent sectors; unknown-sector and
+unobserved weights stay explicit and labels merge only when identical
+after lowercase-underscore normalization.
 
 ## Futures contract reference
 

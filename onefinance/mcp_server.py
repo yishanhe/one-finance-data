@@ -258,6 +258,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_risk_scenarios",
         "get_portfolio_performance",
         "get_futures_reference",
+        "get_fund_lookthrough",
         "get_portfolio_allocation",
         "get_volatility",
         "get_performance",
@@ -647,6 +648,32 @@ def build_server(
         return _call(
             "allocation",
             lambda: c().get_portfolio_allocation(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_fund_lookthrough(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+        """Fund look-through: overlap, issuer and sector concentration.
+
+        Supply funds [{symbol, weight_pct}] (omit every weight_pct for
+        equal weights), optional direct_holdings [{symbol, weight_pct,
+        issuer, sector}], as_of, stale_after_days (default 45) and
+        top_n. Provider constituents are the largest positions only
+        (Yahoo top 10, undated, so stale is null; FMP holdings need a
+        paid plan). Caller constituents [{symbol, weight_pct, issuer,
+        sector}] with constituents_as_of/source replace the provider
+        list and are marked origin caller. Partial holdings are never
+        renormalized: each fund reports observed and residual
+        (100 - observed) weight, overlap min basis is a lower bound,
+        and normalized figures are labeled normalized to observed.
+        Issuer concentration aggregates look-through weights plus
+        direct holdings; sector weights prefer the fund-level provider
+        or caller breakdown, else derive from constituent sectors with
+        unknown-sector weight explicit."""
+
+        return _call(
+            "fund-lookthrough",
+            lambda: c().get_fund_lookthrough(inputs=inputs, no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
@@ -2773,6 +2800,11 @@ def build_server(
     def get_fund_holdings(symbol: str) -> dict[str, Any]:
         """Top holdings of an ETF or fund, with weight_pct (percent of net assets)."""
         return _call("fund-holdings", lambda: c().get_fund_holdings(symbol))
+
+    @tool
+    def get_fund_sector_weights(symbol: str) -> dict[str, Any]:
+        """Sector breakdown of an ETF or fund, weight_pct of net assets."""
+        return _call("fund-sectors", lambda: c().get_fund_sector_weights(symbol))
 
     @tool
     def get_peers(symbol: str) -> dict[str, Any]:

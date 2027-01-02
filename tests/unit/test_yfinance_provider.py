@@ -1969,6 +1969,26 @@ class TestGetFundHoldings:
                 provider.get_fund_holdings("AAPL")
 
 
+class TestGetFundSectorWeights:
+    def test_maps_sector_weightings(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.funds_data.sector_weightings = {"technology": 0.5426, "energy": 0.0047}
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            weights = provider.get_fund_sector_weights("qqq")
+        assert [w.sector for w in weights] == ["technology", "energy"]
+        assert weights[0].fund_symbol == "QQQ"
+        assert weights[0].weight_pct == pytest.approx(54.26)
+
+    def test_non_fund_raises_not_supported(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        type(mock_ticker).funds_data = PropertyMock(
+            side_effect=Exception("AAPL: No Fund data found.")
+        )
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            with pytest.raises(NotSupportedError):
+                provider.get_fund_sector_weights("AAPL")
+
+
 class TestGetRatingChanges:
     def test_maps_upgrades_downgrades(self, provider: YFinanceProvider) -> None:
         df = pd.DataFrame(

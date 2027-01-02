@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.bands import ValuationBands
@@ -131,6 +133,11 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 R = TypeVar("R")
 B = TypeVar("B")
+
+# Only bound in the two snapshot jobs that consume the overview quote.
+_snapshot_quote: contextvars.ContextVar[tuple[OneFinanceClient, str, Future[Quote]] | None] = (
+    contextvars.ContextVar("snapshot_quote", default=None)
+)
 
 # Always fetch this many news articles and cache the full set; callers slice to their limit.
 # Prevents limit=10 and limit=20 from producing separate cache keys for identical data.
@@ -1425,6 +1432,16 @@ class OneFinanceClient:
             )
         )
 
+    def _reference_quote(
+        self, symbol: str, *, no_cache: bool, provider: str | None = None
+    ) -> Quote:
+        shared = _snapshot_quote.get()
+        if shared is not None and provider is None:
+            client, ticker, future = shared
+            if client is self and ticker == normalize_symbol(symbol):
+                return future.result()
+        return self.get_quote(symbol, no_cache=no_cache, provider=provider)
+
     def get_quotes(
         self,
         symbols: list[str],
@@ -2237,11 +2254,13 @@ class OneFinanceClient:
                 settled[-1] = settled[-1].model_copy(update={"splits_after": trailing})
             bars = settled
         reference_time: datetime | None = None
+        reference_source: str | None = None
         if not bars:
             raise InsufficientDataError("Need at least 1 bar, got 0")
         if with_quote:
             try:
-                q = self.get_quote(symbol, no_cache=no_cache)
+                q = self._reference_quote(symbol, no_cache=no_cache)
+                reference_source = q.price_source
                 reference_price = q.price
                 reference_time = q.timestamp or q.fetched_at
             except FinanceError:
@@ -2255,6 +2274,7 @@ class OneFinanceClient:
             bars,
             reference_price=reference_price,
             reference_time=reference_time,
+            reference_source=reference_source,
         )
 
     # -------------------------------------------------------------------
@@ -2906,7 +2926,7 @@ class OneFinanceClient:
         expirations = self.get_options_expirations(sym, no_cache=no_cache, provider=provider)
         selected = sorted(expirations)[:max_expirations]
 
-        quote = self.get_quote(sym, no_cache=no_cache, provider=provider)
+        quote = self._reference_quote(sym, no_cache=no_cache, provider=provider)
 
         chains: list[OptionChain] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(selected), 6)) as executor:

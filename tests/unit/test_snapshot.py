@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from onefinance.audit._capture import capture_cache_activity, observe_cache_activity
 from onefinance.core.client import OneFinanceClient
@@ -11,6 +12,9 @@ from onefinance.core.errors import InsufficientDataError, RateLimitError
 from onefinance.core.models import CompanyInfo, EarningsCalendarEntry, Quote, ShortInterest
 from onefinance.core.snapshot import build_snapshot
 from onefinance.options.core import GEXSnapshot
+from tests.unit.test_client import _FakeProvider
+from tests.unit.test_client_gex_maxpain import _chain, _contract
+from tests.unit.test_client_indicators import _bars
 
 NOW = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
 EXPIRY = date(2026, 1, 9)
@@ -90,3 +94,59 @@ def test_part_threads_report_cache_activity() -> None:
     with capture_cache_activity() as activity:
         build_snapshot(_client(), "AAPL", include_options=False)
     assert activity.metadata["cache_requests"] == [{"endpoint": "quote", "status": "exact"}]
+
+
+def test_snapshot_uses_one_live_price_per_request(tmp_path: Path) -> None:
+    def quote(price: float) -> Quote:
+        return Quote(
+            symbol="AAPL",
+            price=price,
+            timestamp=NOW,
+            volume=100,
+            source="primary+filler",
+            fetched_at=NOW,
+        )
+
+    bars = [bar.model_copy(update={"symbol": "AAPL"}) for bar in _bars(20)]
+    chain = _chain([_contract(110, gamma=0.05, open_interest=100)], [])
+    with (
+        OneFinanceClient(_FakeProvider(), cache_dir=tmp_path, audit=False) as client,
+        patch.object(client, "get_price_history", return_value=bars),
+        patch.object(
+            client,
+            "get_quote",
+            side_effect=[
+                quote(105),
+                quote(125),
+                quote(130),
+                RateLimitError(provider="primary", message="busy"),
+            ],
+        ),
+        patch.object(client, "get_options_expirations", return_value=[chain.expiration_date]),
+        patch.object(client, "get_option_chain", return_value=chain),
+    ):
+        for price in (105, 125):
+            snap = client.get_snapshot("aapl", no_cache=True)
+            ind = snap.indicators
+            assert snap.quote and ind and snap.options
+            assert snap.quote.price == ind.reference_price == snap.options.spot_price == price
+            assert ind.reference_source == "primary" and ind.reference_time == NOW
+            assert ind.last_close == 119 and ind.support_levels_current is not None
+            assert ind.resistance_levels_current is not None
+            assert (109.5 in ind.resistance_levels_current) == (price == 105)
+            assert (109.5 in ind.support_levels_current) == (price == 125)
+
+        last = bars[-1]
+        bars[-1] = last.model_copy(update={"splits_after": ((date(2026, 1, 2), 8.0),)})
+        split = client.get_snapshot("AAPL", no_cache=True, include_options=False).indicators
+        assert split and split.reference_price is None and split.reference_time is None
+        assert split.reference_source is None and "unsafe_split_window" in (
+            split.stale_reason or ""
+        )
+        bars[-1] = last
+
+        failed = client.get_snapshot("AAPL", no_cache=True)
+        assert failed.quote is None and failed.options is None
+        assert failed.errors["quote"].code == failed.errors["options"].code
+        assert failed.indicators and failed.indicators.last_close == 119
+        assert failed.indicators.reference_price is None

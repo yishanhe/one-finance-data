@@ -91,6 +91,10 @@ class Quote(FinanceModel):
     change_pct: float | None = None
     nav: float | None = None
     market_cap: float | None = None
+    market_cap_source: str | None = None
+    market_cap_timestamp: datetime | None = None
+    market_cap_fetched_at: datetime | None = None
+    price_source: str | None = None
     source: str
     fetched_at: datetime
     # Session context. ``price`` is always the regular-session price; extended
@@ -109,6 +113,12 @@ class Quote(FinanceModel):
     # around a roll, so both are kept raw.
     contract_expiry: date | None = None
     underlying_contract: str | None = None
+
+    @model_validator(mode="after")
+    def _default_price_source(self) -> Self:
+        if self.price_source is None and self.source:
+            object.__setattr__(self, "price_source", self.source.split("+", 1)[0])
+        return self
 
 
 # ---------------------------------------------------------------------------

@@ -58,6 +58,8 @@ class TechnicalIndicators(BaseModel):
 
     # Live-quote-aware view (None when no reference price was supplied)
     reference_price: float | None = None
+    reference_time: datetime | None = None
+    reference_source: str | None = None
     support_levels_current: list[float] | None = None
     resistance_levels_current: list[float] | None = None
     indicator_stale: bool | None = None
@@ -206,6 +208,7 @@ def compute_indicators(
     *,
     reference_price: float | None = None,
     reference_time: datetime | None = None,
+    reference_source: str | None = None,
 ) -> TechnicalIndicators:
     """Compute technical indicators from a chronological list of bars.
 
@@ -457,6 +460,8 @@ def compute_indicators(
         computed_at=datetime.now(UTC),
         last_close=round(last_close, 4),
         reference_price=reference_price,
+        reference_time=reference_time if reference_price is not None else None,
+        reference_source=reference_source if reference_price is not None else None,
         support_levels_current=support_levels_current,
         resistance_levels_current=resistance_levels_current,
         indicator_stale=indicator_stale,

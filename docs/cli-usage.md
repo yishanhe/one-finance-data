@@ -2190,6 +2190,15 @@ input `fetched_at`, `age_seconds` at assembly and `errors`. An unavailable
 input leaves other sections intact. A null age means there is no timestamp.
 Use the underlying endpoints for full histories and filing citations.
 
+The overview, live indicator levels and GEX share one quote per snapshot,
+even with `--no-cache`. Compare `indicators.reference_price`,
+`reference_time` and `reference_source` with `quote.price`, `timestamp`
+and `price_source`. A missing quote or a split after the last bar leaves
+live levels unset. Analyst target comparisons still use the settled close.
+When a second provider supplies market cap, `quote.market_cap_source`,
+`market_cap_timestamp` and `market_cap_fetched_at` identify that input.
+The EV calculation uses those timestamps for equity value.
+
 | Section | Coverage |
 | --- | --- |
 | `financials` | Up to three regular annual income and cash flow statements. Each row keeps its fiscal dates, currency and confirmation flag. |

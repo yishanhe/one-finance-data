@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import contextvars
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
+from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.evidence import SnapshotEvidence, build_evidence
 from onefinance.core.models import (
@@ -143,6 +144,8 @@ def build_snapshot(
     no_cache: bool = False,
 ) -> TickerSnapshot:
     """Fetch every part concurrently; record a part's ``FinanceError`` in ``errors``."""
+    from onefinance.core.client import _snapshot_quote
+
     names = select_sections(sections)
     if as_of is not None:
         if names:
@@ -183,10 +186,18 @@ def build_snapshot(
     with ThreadPoolExecutor(max_workers=len(parts)) as executor:
         # Each part runs in a copy of this context, so request-scoped observers
         # (cache-activity capture for envelope metadata) still see its calls.
-        futures = {
-            name: executor.submit(contextvars.copy_context().run, fn)
-            for name, fn in (parts | extra).items()
+        # Submit the quote first. Indicators and GEX can fetch bars and expirations
+        # concurrently and wait only when they actually need the reference price.
+        ticker = normalize_symbol(symbol)
+        jobs = parts | extra
+        futures: dict[str, Future[Any]] = {
+            "quote": executor.submit(contextvars.copy_context().run, jobs.pop("quote"))
         }
+        for name, fn in jobs.items():
+            ctx = contextvars.copy_context()
+            if name in {"indicators", "options"}:
+                ctx.run(_snapshot_quote.set, (client, ticker, futures["quote"]))
+            futures[name] = executor.submit(ctx.run, fn)
         for name, future in futures.items():
             try:
                 target = values if name in parts else inputs

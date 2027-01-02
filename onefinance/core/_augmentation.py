@@ -14,6 +14,7 @@ from onefinance.audit._recorder import AuditContext, AuditRecorder
 from onefinance.core._router_state import ProviderState, RouterCache, cache_not_supported
 from onefinance.core.config import AugmentConfig
 from onefinance.core.errors import FinanceError, NotSupportedError
+from onefinance.core.models import Quote
 from onefinance.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
@@ -42,8 +43,14 @@ def merge_model(base: Any, filler: Any, fields: list[str]) -> Any:
 
     base_source: str = getattr(base, "source", "")
     filler_source: str = getattr(filler, "source", "")
-    if filler_source and filler_source not in base_source:
-        updates["source"] = f"{base_source}+{filler_source}"
+    if filler_source and filler_source not in base_source.split("+"):
+        updates["source"] = f"{base_source}+{filler_source}" if base_source else filler_source
+    if "market_cap" in updates and isinstance(base, Quote) and isinstance(filler, Quote):
+        updates.update(
+            market_cap_source=filler.market_cap_source or filler.price_source,
+            market_cap_timestamp=filler.market_cap_timestamp or filler.timestamp,
+            market_cap_fetched_at=filler.market_cap_fetched_at or filler.fetched_at,
+        )
     return base.model_copy(update=updates)
 
 

@@ -56,7 +56,17 @@ def test_snapshot_and_peer_metrics_share_valuation_inputs(
             "cashflow": [row.cashflow],
             "balance": [sheet],
         }[kind]
-        c.get_quote = Mock(return_value=row.quote)  # type: ignore[method-assign]
+        quote = row.quote
+        if not change:
+            assert quote is not None
+            quote = quote.model_copy(
+                update={
+                    "market_cap_source": "filler",
+                    "market_cap_timestamp": NOW.replace(hour=14),
+                    "market_cap_fetched_at": NOW.replace(hour=15),
+                }
+            )
+        c.get_quote = Mock(return_value=quote)  # type: ignore[method-assign]
         c.get_info = Mock(return_value=row.profile)  # type: ignore[method-assign]
         c.get_ratios = Mock(return_value=[row.ratios])  # type: ignore[method-assign]
         c.get_indicators = Mock(side_effect=InsufficientDataError("no closes"))  # type: ignore[method-assign]
@@ -71,12 +81,14 @@ def test_snapshot_and_peer_metrics_share_valuation_inputs(
         assert "citations" not in sections["financials"]["income"][0]
         v = sections["valuation"]
         assert v["net_debt"] == net
-        assert (
-            v["shares_date"] == "2025-12-15"
-            and v["ev"]["equity_timestamp"] == "2026-01-02T18:00:00Z"
-        )
+        assert v["shares_date"] == "2025-12-15"
         if not change:
+            assert v["ev"]["equity_source"] == "filler" and "filler" in v["sources"]
+            assert v["ev"]["equity_timestamp"] == "2026-01-02T14:00:00Z"
+            assert v["fetched_at"] == v["ev"]["equity_fetched_at"] == "2026-01-02T15:00:00Z"
             assert v["metrics"] == compare_row(row).model_dump(mode="json")["metrics"]
+        else:
+            assert v["ev"]["equity_timestamp"] == "2026-01-02T18:00:00Z"
         if "currency" in change:
             assert v["reporting_currency"] == "JPY" and v["listing_currency"] == "USD"
             assert v["ev"]["enterprise_value"] is None and "ev_to_sales" in v["exclusions"]

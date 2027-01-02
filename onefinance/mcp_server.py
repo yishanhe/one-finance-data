@@ -1760,6 +1760,8 @@ def build_server(
         (total GEX, gamma flip, max pain for the nearest expiration). Every part
         has its own source and fetched_at. A part that fails is null and its
         error code is in errors.<part>.
+        Live levels and GEX share the overview price. Check quote.market_cap_source
+        and market_cap_timestamp when another provider supplied market cap.
         For sections, use all or comma-separated financials, valuation,
         consensus, ownership, earnings and catalysts. Inspect research section
         age_seconds and errors. Target gaps use a verified closing price.

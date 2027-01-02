@@ -2476,6 +2476,8 @@ def indicators(
       also fetched (30s-cached; disable with --no-quote) to populate the
       current-price-classified level fields and the staleness flag:
         reference_price            the live quote used for classification
+        reference_time             timestamp of that quote
+        reference_source           provider of that price
         support_levels_current     candidates strictly BELOW the live quote
         resistance_levels_current  candidates strictly ABOVE the live quote
         indicator_stale            true when bars are missing >=1 completed
@@ -4432,6 +4434,7 @@ def snapshot(
     One-call overview: quote, company, indicators, ratios, analyst consensus,
     short interest, next earnings, and an options summary (GEX, gamma flip,
     max pain). JSON only. A failed part is null and listed in data.errors.
+    Live indicator levels and GEX share the overview price, even with --no-cache.
     With --as-of, return only the reference close, issuer check, EDGAR flows
     and optional claim checks. Inspect data.evidence.issues for gaps.
 

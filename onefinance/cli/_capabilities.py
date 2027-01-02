@@ -1340,6 +1340,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.snapshot_research import SECTIONS
             from onefinance.core.thesis import Assessment, Expectation, Plan
 
+            base["quote_fields"] = describe(m.Quote)["fields"]
+            base["indicator_fields"] = describe(TechnicalIndicators)["fields"]
             base["thesis_input_fields"] = describe(Plan)["fields"]
             base["thesis_rule_fields"] = describe(Expectation)["fields"]
             base["thesis_check_fields"] = describe(Assessment)["fields"]

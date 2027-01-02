@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Never
 
 import pytest
@@ -1140,8 +1140,14 @@ class TestRouterAugmentPrefetch:
     def test_no_prefetch_when_augment_cache_has_symbol(self) -> None:
         prov_a = KnownMissingQuoteProvider("prov_a", volume=0)
         prov_b = MockQuoteProvider("prov_b", volume=5_000_000)
-        cached = _make_quote("AAPL", source="cached_prov")
-        config = _make_config_with_augment(augment_fields={"quote": ["volume"]})
+        fetched = datetime.now(UTC) - timedelta(minutes=5)
+        stamp = fetched - timedelta(seconds=30)
+        cached = _make_quote("AAPL", source="cached_prov").model_copy(
+            update={"timestamp": stamp, "fetched_at": fetched, "market_cap": 3e12}
+        )
+        config = _make_config_with_augment(
+            augment_fields={"quote": ["volume"]}, augment_extra_fields={"quote": ["market_cap"]}
+        )
         router = ProviderRouter(
             {"prov_a": prov_a, "prov_b": prov_b},
             config,
@@ -1150,6 +1156,9 @@ class TestRouterAugmentPrefetch:
 
         result: Quote = router.dispatch("quote", lambda p: p.get_quote("AAPL"), symbol="AAPL")
 
+        assert result.price_source == "prov_a" and result.timestamp > fetched
+        assert result.market_cap == 3e12 and result.market_cap_source == "cached_prov"
+        assert result.market_cap_timestamp == stamp and result.market_cap_fetched_at == fetched
         assert result.volume == 500_000  # filled from the augment cache entry
         assert prov_b.call_count == 0  # neither prefetched nor serially called
 

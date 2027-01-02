@@ -136,6 +136,13 @@ def bridge(
         quote if quote and quote.market_cap is not None else profile
     )
     cap = equity.market_cap if equity else None
+    equity_source = equity.source if equity else None
+    equity_fetched = equity.fetched_at if equity else None
+    equity_timestamp = None
+    if isinstance(equity, Quote):
+        equity_source = equity.market_cap_source or equity.price_source
+        equity_timestamp = equity.market_cap_timestamp or equity.timestamp
+        equity_fetched = equity.market_cap_fetched_at or equity.fetched_at
     currency = profile.currency if profile else None
     debt = balance.total_debt if balance else None
     debt_fields = ["total_debt"] if debt is not None else []
@@ -179,17 +186,18 @@ def bridge(
     elif ev is not None:
         delta = ev - vendor
     used = {*debt_fields, "cash_and_equivalents", "preferred_equity", "minority_interest"}
+    stamps = [r.fetched_at for r in (profile, balance, ratios) if r]
+    if equity_fetched is not None:
+        stamps.append(equity_fetched)
     return EnterpriseValue(
         symbol=symbol,
         currency=currency,
         **components,
-        fetched_at=min(
-            (r.fetched_at for r in (equity, profile, balance, ratios) if r), default=None
-        ),
+        fetched_at=min(stamps, default=None),
         currency_source=profile.source if profile else None,
-        equity_source=equity.source if equity else None,
-        equity_timestamp=equity.timestamp if isinstance(equity, Quote) else None,
-        equity_fetched_at=equity.fetched_at if equity else None,
+        equity_source=equity_source,
+        equity_timestamp=equity_timestamp,
+        equity_fetched_at=equity_fetched,
         balance_date=balance.fiscal_date if balance else None,
         balance_filed=balance.filing_date if balance else None,
         balance_currency=balance.currency if balance else None,

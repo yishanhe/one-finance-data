@@ -443,7 +443,7 @@ existing ofclient commands and sharing inputs across analyses.
   Require full date coverage when reusing a cached event calendar. A US
   market closure does not rule out releases or announcements elsewhere.
   Test a narrower request that extends beyond the cached end on a holiday.
-- [ ] R141 **One quote across live snapshot sections** (Reuse)
+- [x] R141 **One quote across live snapshot sections** (Reuse)
   The live overview and indicators can refresh the same quote separately
   with `--no-cache`. Share the reference price, timestamp and source when
   classifying live levels. Preserve the settled close for target comparisons

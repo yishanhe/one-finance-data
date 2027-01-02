@@ -233,6 +233,9 @@ def _valuation(
         "quote",
         "company",
         "ratios",
+        extra=[(q.market_cap_source, q.market_cap_fetched_at)]
+        if q and q.market_cap_source and q.market_cap_fetched_at
+        else None,
     )
     errors = meta["errors"]
     ev = bridge(

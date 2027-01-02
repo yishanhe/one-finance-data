@@ -2020,6 +2020,15 @@ same annual inputs and metric definitions as `comps`. Inspect
 close. Moving-average comparisons are separate. See
 [live research](docs/cli-usage.md#live-research-sections) for units and coverage.
 
+The overview, live indicator levels and GEX share one quote per snapshot,
+even with `--no-cache`. Compare `indicators.reference_price`,
+`reference_time` and `reference_source` with `quote.price`, `timestamp`
+and `price_source`. A missing quote or a split after the last bar leaves
+live levels unset. Analyst target comparisons still use the settled close.
+When a second provider supplies market cap, `quote.market_cap_source`,
+`market_cap_timestamp` and `market_cap_fetched_at` identify that input.
+The EV calculation uses those timestamps for equity value.
+
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`
 to share one completed US session across a report. Reference

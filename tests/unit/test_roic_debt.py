@@ -394,3 +394,150 @@ def test_cross_filing_warning_and_roic_pairs() -> None:
         "opening_debt:commercial_paper_without_short_term_borrowings;"
         "closing_debt:missing_short_term_borrowings"
     )
+
+
+def test_note_resolver_lazy_skip_closure_conflicts_and_leases() -> None:
+    from unittest.mock import MagicMock
+
+    from onefinance.core.borrowing_notes import (
+        BorrowingNoteEvidence,
+        BorrowingNoteResolver,
+        LeaseLiabilityEvidence,
+        ScopeStatus,
+        ShortTermScope,
+        UnavailabilityReason,
+    )
+
+    def _cite(field: str, acc: str = "acc-1", d: date = CLOSE_END) -> StatementCitation:
+        return StatementCitation(
+            unit="USD", end=d, accession=acc, cik="0000000001", form="10-K", source_field=field
+        )
+
+    def _ev(
+        status: ScopeStatus,
+        *,
+        st_scope: ShortTermScope = "unverified",
+        obs: dict[str, float] | None = None,
+        basis: str = "x",
+        acc: str = "acc-1",
+        d: date = CLOSE_END,
+        leases: LeaseLiabilityEvidence | None = None,
+        unavailability: UnavailabilityReason | None = None,
+    ) -> BorrowingNoteEvidence:
+        data = obs or {}
+        return BorrowingNoteEvidence(
+            accession=acc if status != "unavailable" else None,
+            cik="0000000001" if status != "unavailable" else None,
+            form="10-K" if status != "unavailable" else None,
+            fiscal_date=d,
+            currency="USD",
+            scope_status=status,
+            short_term_scope=st_scope,
+            short_term_borrowings=data.get(
+                "commercial_paper", 0.0 if st_scope == "explicit_zero" else None
+            ),
+            basis=basis,
+            observed=data,
+            citations={k: _cite(k, acc=acc, d=d) for k in data},
+            leases=leases,
+            unavailability=unavailability,
+        )
+
+    # 1. Lazy skip when balance sheet already complete; check_leases triggers resolver.
+    resolver = MagicMock(spec=BorrowingNoteResolver)
+    complete_sheet = _sheet({"total_debt": 100.0, "finance_lease_liability": 20.0})
+    r_skip = resolve_balance_debt(complete_sheet, note_resolver=resolver)
+    assert r_skip.status == "complete" and r_skip.value == 100.0
+    assert r_skip.leases is not None and r_skip.leases.finance_lease_liability == 20.0
+    assert r_skip.leases.finance_lease_debt_overlap == "unknown"
+    resolver.resolve.assert_not_called()
+
+    leases_ok = LeaseLiabilityEvidence(
+        finance_lease_liability=20.0, finance_lease_debt_overlap="disjoint"
+    )
+    resolver.resolve.return_value = _ev("verified_partial", leases=leases_ok)
+    r_chk = resolve_balance_debt(complete_sheet, note_resolver=resolver, check_leases=True)
+    assert r_chk.value == 100.0
+    assert r_chk.leases is not None and r_chk.leases.finance_lease_debt_overlap == "disjoint"
+    resolver.resolve.assert_called_once()
+
+    # 2. Cross-vintage stitched sheet closed by single-accession note; leases stay separate.
+    stitched = _sheet(
+        {
+            "commercial_paper": 0.0,
+            "long_term_debt": 43.0,
+            "current_maturities": 3.0,
+            "noncurrent_debt": 40.0,
+            "finance_lease_liability": 46.0,
+        },
+        accession="acc-new",
+        cite_overrides={"commercial_paper": {"accession": "acc-old"}},
+    )
+    resolver.resolve.return_value = _ev(
+        "verified_complete",
+        st_scope="commercial_paper_exhausts",
+        obs={
+            "commercial_paper": 0.0,
+            "long_term_debt": 43.0,
+            "current_maturities": 3.0,
+            "noncurrent_debt": 40.0,
+        },
+        acc="acc-old",
+        leases=LeaseLiabilityEvidence(
+            finance_lease_liability=46.0, finance_lease_debt_overlap="disjoint"
+        ),
+    )
+    r_closed = resolve_balance_debt(stitched, note_resolver=resolver)
+    assert (r_closed.status, r_closed.value, r_closed.basis, r_closed.formula) == (
+        "complete",
+        43.0,
+        "derived",
+        "commercial_paper + long_term_debt",
+    )
+    assert {c.accession for c in r_closed.citations.values()} == {"acc-old"}
+    assert any(w.startswith("mixed_filing_accession:") for w in r_closed.warnings)
+    assert r_closed.leases is not None and r_closed.leases.finance_lease_liability == 46.0
+
+    # 3. Explicit zero short-term borrowings closes gap without fabricating CP.
+    lt_only = _sheet({"long_term_debt": 50.0, "finance_lease_liability": 10.0})
+    resolver.resolve.return_value = _ev(
+        "verified_complete", st_scope="explicit_zero", obs={"long_term_debt": 50.0}, acc="acc-1"
+    )
+    r_zero = resolve_balance_debt(lt_only, note_resolver=resolver)
+    assert (r_zero.status, r_zero.value, r_zero.formula) == ("complete", 50.0, "long_term_debt")
+
+    # 4. Partial, conflict, and unavailable note outcomes stay conservative.
+    resolver.resolve.return_value = _ev(
+        "verified_partial",
+        obs={"long_term_debt": 50.0},
+        basis="omitted_short_term_debt_not_disclosed_as_zero",
+        leases=LeaseLiabilityEvidence(
+            finance_lease_liability=12.0, finance_lease_debt_overlap="disjoint"
+        ),
+    )
+    r_part = resolve_balance_debt(lt_only, note_resolver=resolver)
+    assert (r_part.status, r_part.value, r_part.exclusion) == (
+        "incomplete",
+        None,
+        "missing_short_term_borrowings",
+    )
+    assert r_part.leases is not None and r_part.leases.finance_lease_debt_overlap == "unknown"
+    assert r_part.leases.overlap_reason == "conflicting_finance_lease_liability_amount"
+
+    resolver.resolve.return_value = _ev(
+        "conflict", st_scope="conflict", basis="unreconciled_current_maturities"
+    )
+    r_conf = resolve_balance_debt(lt_only, note_resolver=resolver)
+    assert (r_conf.status, r_conf.value, r_conf.exclusion) == (
+        "conflict",
+        None,
+        "conflicting_borrowing_note_evidence",
+    )
+
+    resolver.resolve.return_value = _ev("unavailable", unavailability="provider_failure")
+    r_unavail = resolve_balance_debt(lt_only, note_resolver=resolver)
+    assert (r_unavail.status, r_unavail.exclusion) == (
+        "incomplete",
+        "missing_short_term_borrowings",
+    )
+    assert "borrowing_note_unavailable:provider_failure" in r_unavail.warnings

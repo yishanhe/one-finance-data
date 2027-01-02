@@ -331,6 +331,7 @@ class AsyncOneFinanceClient:
         no_cache: bool = False,
         quality: bool = False,
         allocation: bool = False,
+        debt_notes: bool = False,
     ) -> TrendHistory:
         return await asyncio.to_thread(
             self._client.get_trends,
@@ -339,6 +340,7 @@ class AsyncOneFinanceClient:
             no_cache=no_cache,
             quality=quality,
             allocation=allocation,
+            debt_notes=debt_notes,
         )
 
     async def get_wacc(

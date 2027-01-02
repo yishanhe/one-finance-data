@@ -313,6 +313,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "trends": [
         "ofclient trends MSFT --limit 1",
         "ofclient trends AAPL --limit 1 --fields periods.0.roic_debt",
+        "ofclient trends MSFT --debt-notes --limit 2 --fields periods.*.roic_debt",
         "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
         "ofclient trends MSFT --quality --limit 4 --fields quality.periods.0.net_to_cash",
         "ofclient trends AAPL --allocation --fields allocation.0.metrics",
@@ -1508,6 +1509,10 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "trends":
             from onefinance.core.allocation import AllocationPeriod
             from onefinance.core.allocation_shares import ShareBasis, ShareReconciliation
+            from onefinance.core.borrowing_notes import (
+                BorrowingNoteEvidence,
+                LeaseLiabilityEvidence,
+            )
             from onefinance.core.earnings_quality import (
                 Bridge,
                 EarningsQuality,
@@ -1519,6 +1524,8 @@ def _output_contract(name: str) -> dict[str, Any]:
 
             base["roic_debt_fields"] = describe(RoicDebtEvidence)["fields"]
             base["debt_balance_fields"] = describe(DebtBalanceEvidence)["fields"]
+            base["borrowing_note_fields"] = describe(BorrowingNoteEvidence)["fields"]
+            base["lease_liability_fields"] = describe(LeaseLiabilityEvidence)["fields"]
             base["period_fields"] = describe(TrendPeriod)["fields"]
             base["quality_fields"] = describe(EarningsQuality)["fields"]
             base["filing_cash_adjustments"] = list(FILING_CASH_EFFECTS)

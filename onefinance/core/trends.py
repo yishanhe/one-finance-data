@@ -9,6 +9,7 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.action_history import ActionHistory
 from onefinance.core.allocation import AllocationPeriod, allocation_period
 from onefinance.core.allocation_shares import action_history_window
+from onefinance.core.borrowing_notes import BorrowingNoteResolver
 from onefinance.core.earnings_quality import EarningsQuality, build_quality
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
@@ -93,7 +94,10 @@ def _average(a: float | None, b: float | None) -> float | None:
 
 
 def trend_period(
-    rows: list[IncomeStatement], sheets: dict[date, BalanceSheet], flows: dict[date, CashFlow]
+    rows: list[IncomeStatement],
+    sheets: dict[date, BalanceSheet],
+    flows: dict[date, CashFlow],
+    note_resolver: BorrowingNoteResolver | None = None,
 ) -> TrendPeriod:
     now = rows[0]
     assert now.fiscal_start
@@ -201,6 +205,8 @@ def trend_period(
             fiscal_date=now.fiscal_date,
             symbol=now.symbol,
             currency=now.currency,
+            note_resolver=note_resolver,
+            check_leases=note_resolver is not None,
         )
         opening, begin = _capital(sheet_at(first), debt.opening.value)
         ending, end = _capital(sheet_at(now.fiscal_date), debt.closing.value)
@@ -243,6 +249,7 @@ def build_trends(
     no_cache: bool,
     quality: bool = False,
     allocation: bool = False,
+    debt_notes: bool = False,
 ) -> TrendHistory:
     symbol = normalize_symbol(symbol)
     if not 1 <= limit <= 20:
@@ -298,6 +305,8 @@ def build_trends(
                 for r in fetch("cashflow", "discrete")
                 if isinstance(r, CashFlow) and r.period_kind == "quarterly"
             ]
+    # One resolver reads each cited filing once for adjacent fiscal years.
+    note_resolver = BorrowingNoteResolver(client, symbol, no_cache=no_cache) if debt_notes else None
     periods: list[TrendPeriod] = []
     incomes: list[IncomeStatement] = []
     uses: list[AllocationPeriod] = []
@@ -313,7 +322,7 @@ def build_trends(
             errors.setdefault(kind, "INSUFFICIENT_HISTORY")
         incomes.extend(regular)
         for i, row in enumerate(regular[:limit]):
-            t = trend_period(regular[i:], sheets, flows)
+            t = trend_period(regular[i:], sheets, flows, note_resolver)
             periods.append(t)
             if allocation:
                 cash = flows if kind == "annual" else quarter_by_end

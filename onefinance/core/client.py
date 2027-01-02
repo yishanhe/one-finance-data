@@ -907,14 +907,16 @@ class OneFinanceClient:
         no_cache: bool = False,
         quality: bool = False,
         allocation: bool = False,
+        debt_notes: bool = False,
     ) -> TrendHistory:
         """Measure growth and profitability. Set quality for earnings bridges or allocation
         for distributions, reinvestment, financing flows and changes in outstanding shares.
+        Set debt_notes to check incomplete debt and lease overlap in the cited annual filings.
         Cross-filing quarterly comparisons use EDGAR vintages and Yahoo split history.
         """
         from onefinance.core.trends import build_trends
 
-        return build_trends(self, symbol, limit, no_cache, quality, allocation)
+        return build_trends(self, symbol, limit, no_cache, quality, allocation, debt_notes)
 
     def get_wacc(
         self,

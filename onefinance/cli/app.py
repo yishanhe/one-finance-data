@@ -915,6 +915,12 @@ def trends(
         "--allocation",
         help="Compare cash uses to FCF. Check net share changes and split evidence.",
     ),
+    debt_notes: bool = typer.Option(
+        False,
+        "--debt-notes",
+        help="Check incomplete ROIC debt and lease overlap in the cited annual filings. "
+        "May fetch SEC filings.",
+    ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
     fields: str | None = fields_option(),
@@ -927,6 +933,7 @@ def trends(
     EXAMPLES
       ofclient trends MSFT --limit 1
       ofclient trends AAPL --limit 1 --fields periods.0.roic_debt
+      ofclient trends MSFT --debt-notes --limit 2 --fields periods.*.roic_debt
       ofclient trends AAPL --quality --limit 4 --fields quality.quarters
       ofclient trends MSFT --quality --limit 4 --fields quality.periods.0.net_to_cash
       ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis
@@ -935,7 +942,12 @@ def trends(
         client = _make_client(config)
         with capture_cache_activity() as activity:
             result = client.get_trends(
-                symbol, limit=limit, no_cache=no_cache, quality=quality, allocation=allocation
+                symbol,
+                limit=limit,
+                no_cache=no_cache,
+                quality=quality,
+                allocation=allocation,
+                debt_notes=debt_notes,
             )
         _emit(
             make_envelope(

@@ -481,10 +481,12 @@ def build_server(
         no_cache: bool = False,
         quality: bool = False,
         allocation: bool = False,
+        debt_notes: bool = False,
     ) -> dict[str, Any]:
         """Measure annual and quarterly growth, margins, returns and cash conversion.
 
         Inspect annual roic_debt for opening and closing debt evidence or exclusions.
+        Set debt_notes=true to check incomplete debt and lease overlap in cited annual filings.
         Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
         This may fetch SEC filings to verify operating cash adjustments.
         Set allocation=true for payouts, reinvestment and debt reduction versus positive FCF.
@@ -495,7 +497,12 @@ def build_server(
         return _call(
             "trends",
             lambda: c().get_trends(
-                symbol, limit=limit, no_cache=no_cache, quality=quality, allocation=allocation
+                symbol,
+                limit=limit,
+                no_cache=no_cache,
+                quality=quality,
+                allocation=allocation,
+                debt_notes=debt_notes,
             ),
             quality=lambda r: r.metadata(),
         )

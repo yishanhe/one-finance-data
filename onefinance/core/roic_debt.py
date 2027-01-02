@@ -15,6 +15,11 @@ from typing import Literal
 
 from pydantic import Field
 
+from onefinance.core.borrowing_notes import (
+    BorrowingNoteEvidence,
+    BorrowingNoteResolver,
+    LeaseLiabilityEvidence,
+)
 from onefinance.core.models import BalanceSheet, FinanceModel, StatementCitation
 from onefinance.core.units import unit_matches
 
@@ -27,6 +32,7 @@ DEBT_FIELDS = (
     "current_maturities",
     "noncurrent_debt",
 )
+_LEASE_FIELDS = ("finance_lease_liability", "operating_lease_liability")
 _REL_TOLERANCE = 0.005  # Matches onefinance.core.quality._compare.
 
 _DERIVED_TOTALS: tuple[tuple[str, ...], ...] = (
@@ -82,6 +88,8 @@ class DebtBalanceEvidence(FinanceModel):
     invalid_fields: dict[str, str] = Field(default_factory=dict)
     reconciled: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+    leases: LeaseLiabilityEvidence | None = None
+    note_evidence: BorrowingNoteEvidence | None = None
 
 
 class RoicDebtEvidence(FinanceModel):
@@ -285,12 +293,160 @@ def _check_identities_and_bounds(
     return reconciled, conflicts
 
 
+def _extract_sheet_leases(sheet: BalanceSheet) -> LeaseLiabilityEvidence | None:
+    vals: dict[str, float] = {}
+    refs: dict[str, StatementCitation] = {}
+    for field in _LEASE_FIELDS:
+        raw, ref = getattr(sheet, field, None), sheet.citations.get(field)
+        if (
+            raw is None
+            or ref is None
+            or isinstance(raw, bool)
+            or not isinstance(raw, (int, float))
+            or not math.isfinite(raw)
+            or float(raw) < 0
+            or ref.end != sheet.fiscal_date
+            or ref.start is not None
+            or not unit_matches(field, ref.unit, sheet.currency)
+        ):
+            continue
+        vals[field] = float(raw)
+        refs[field] = ref
+    if not vals:
+        return None
+    return LeaseLiabilityEvidence(
+        finance_lease_liability=vals.get("finance_lease_liability"),
+        operating_lease_liability=vals.get("operating_lease_liability"),
+        overlap_reason="not_verified_in_filing_notes",
+        citations=refs,
+    )
+
+
+def _merge_leases(
+    sheet_leases: LeaseLiabilityEvidence | None, note_leases: LeaseLiabilityEvidence | None
+) -> LeaseLiabilityEvidence | None:
+    if note_leases is None:
+        return sheet_leases
+    if sheet_leases is None:
+        return note_leases
+    conflicts: list[str] = []
+    for field in _LEASE_FIELDS:
+        s_val = getattr(sheet_leases, field)
+        n_val = getattr(note_leases, field)
+        if s_val is not None and n_val is not None and abs(s_val - n_val) > _tol(s_val, n_val):
+            conflicts.append(f"conflicting_{field}_amount")
+    if not conflicts:
+        return note_leases
+    reason = ";".join(
+        dict.fromkeys(
+            [*([note_leases.overlap_reason] if note_leases.overlap_reason else []), *conflicts]
+        )
+    )
+    return note_leases.model_copy(
+        update={
+            "finance_lease_debt_overlap": (
+                "unknown"
+                if "conflicting_finance_lease_liability_amount" in conflicts
+                else note_leases.finance_lease_debt_overlap
+            ),
+            "operating_lease_debt_overlap": (
+                "unknown"
+                if "conflicting_operating_lease_liability_amount" in conflicts
+                else note_leases.operating_lease_debt_overlap
+            ),
+            "overlap_reason": reason,
+        }
+    )
+
+
+def _note_debt_resolution(
+    note: BorrowingNoteEvidence,
+    sheet_observed: dict[str, float],
+) -> tuple[float, tuple[str, ...], str, dict[str, StatementCitation]] | None:
+    """Build a single-accession debt total from verified borrowing-note evidence."""
+    if note.scope_status != "verified_complete" or not note.cik or not note.accession:
+        return None
+    obs = note.observed
+    refs = note.citations
+    # Never mix accessions or issuers when closing a debt gap from a footnote.
+    for key, val in obs.items():
+        if key not in sheet_observed:
+            continue
+        if abs(sheet_observed[key] - val) > _tol(sheet_observed[key], val):
+            return None
+
+    def _same_ctx(keys: tuple[str, ...]) -> bool:
+        return all(
+            k in refs
+            and refs[k].cik == note.cik
+            and refs[k].accession == note.accession
+            and refs[k].end == note.fiscal_date
+            and refs[k].start is None
+            for k in keys
+        )
+
+    def _lt_inputs() -> tuple[str, ...] | None:
+        if "long_term_debt" in obs and _same_ctx(("long_term_debt",)):
+            return ("long_term_debt",)
+        if (
+            "current_maturities" in obs
+            and "noncurrent_debt" in obs
+            and _same_ctx(("current_maturities", "noncurrent_debt"))
+        ):
+            return ("current_maturities", "noncurrent_debt")
+        return None
+
+    if note.short_term_scope == "commercial_paper_exhausts":
+        lt = _lt_inputs()
+        if "commercial_paper" not in obs or not _same_ctx(("commercial_paper",)) or lt is None:
+            return None
+        inputs = ("commercial_paper", *lt)
+        cite_keys = tuple(dict.fromkeys((*inputs, *("current_maturities", "noncurrent_debt"))))
+    elif note.short_term_scope == "reported_short_term":
+        lt = _lt_inputs()
+        if (
+            "short_term_borrowings" not in obs
+            or not _same_ctx(("short_term_borrowings",))
+            or lt is None
+        ):
+            return None
+        inputs = ("short_term_borrowings", *lt)
+        cite_keys = tuple(dict.fromkeys((*inputs, *("current_maturities", "noncurrent_debt"))))
+    elif note.short_term_scope == "explicit_zero":
+        lt = _lt_inputs()
+        if lt is not None:
+            inputs = lt
+            cite_keys = tuple(dict.fromkeys((*inputs, *("current_maturities", "noncurrent_debt"))))
+        elif note.basis == "explicit_debt_note_no_debt" and not any(v > 0 for v in obs.values()):
+            return 0.0, (), "explicit_no_debt", {}
+        else:
+            return None
+    else:
+        return None
+
+    used_refs = {k: refs[k] for k in cite_keys if k in refs and _same_ctx((k,))}
+    if any(k not in used_refs for k in inputs):
+        return None
+    if (
+        "long_term_debt" in used_refs
+        and "current_maturities" in used_refs
+        and "noncurrent_debt" in used_refs
+    ):
+        lt_sum = obs["current_maturities"] + obs["noncurrent_debt"]
+        if abs(obs["long_term_debt"] - lt_sum) > _tol(obs["long_term_debt"], lt_sum):
+            return None
+    total = sum(obs[k] for k in inputs)
+    return total, inputs, " + ".join(inputs), used_refs
+
+
 def resolve_balance_debt(
     sheet: BalanceSheet | None,
     *,
     expected_symbol: str | None = None,
     expected_currency: str | None = None,
     expected_date: date | None = None,
+    note_resolver: BorrowingNoteResolver | None = None,
+    check_leases: bool = False,
 ) -> DebtBalanceEvidence:
     """Resolve debt for one balance-sheet date with explicit evidence or exclusions."""
     row_error = _validate_sheet(sheet, expected_symbol, expected_currency, expected_date)
@@ -298,6 +454,7 @@ def resolve_balance_debt(
         return row_error
     assert sheet is not None
 
+    leases = _extract_sheet_leases(sheet)
     observed, citations, invalid = _collect_facts(sheet)
     if invalid:
         first = next(iter(invalid))
@@ -310,6 +467,7 @@ def resolve_balance_debt(
             invalid_fields=invalid,
             missing=tuple(invalid),
             exclusion=f"invalid_debt_component:{first}:{invalid[first]}",
+            leases=leases,
         )
 
     warnings = tuple(
@@ -378,21 +536,78 @@ def resolve_balance_debt(
     else:
         status = "incomplete"
         missing, exclusion = _diagnose_missing(observed)
+
+    note_evidence: BorrowingNoteEvidence | None = None
+    basis: Literal["reported", "derived"] | None = (
+        ("reported" if len(inputs) == 1 else "derived") if status == "complete" else None
+    )
+    out_value: float | None = value if status == "complete" else None
+    out_formula: str | None = formula if status == "complete" else None
+    out_inputs: tuple[str, ...] = inputs if status == "complete" else ()
+    out_citations = citations
+
+    need_note = (
+        note_resolver is not None
+        and sheet.source == "edgar"
+        and not conflicts
+        and (
+            status == "incomplete"
+            or (status == "invalid" and exclusion == "mixed_debt_context")
+            or (check_leases and leases is not None)
+        )
+    )
+    if need_note:
+        assert note_resolver is not None
+        note_evidence = note_resolver.resolve(
+            sheet, expected_date=expected_date, expected_currency=expected_currency
+        )
+        if note_evidence is not None:
+            leases = _merge_leases(leases, note_evidence.leases)
+            if note_evidence.scope_status == "unavailable":
+                unavail = note_evidence.unavailability or "missing_document"
+                warnings = (*warnings, f"borrowing_note_unavailable:{unavail}")
+            elif note_evidence.scope_status == "conflict":
+                status = "conflict"
+                out_value = None
+                basis = None
+                out_formula = None
+                out_inputs = ()
+                exclusion = "conflicting_borrowing_note_evidence"
+                reconciled.extend(note_evidence.reconciled)
+            elif note_evidence.scope_status == "verified_complete" and status in (
+                "incomplete",
+                "invalid",
+            ):
+                resolved = _note_debt_resolution(note_evidence, observed)
+                if resolved is not None:
+                    out_value, out_inputs, out_formula, out_citations = resolved
+                    status = "complete"
+                    basis = "derived"
+                    missing = ()
+                    exclusion = None
+                    reconciled.extend(note_evidence.reconciled)
+                else:
+                    reconciled.extend(note_evidence.reconciled)
+            else:
+                reconciled.extend(note_evidence.reconciled)
+
     return DebtBalanceEvidence(
         fiscal_date=sheet.fiscal_date,
         currency=sheet.currency,
         observed=observed,
-        citations=citations,
-        reconciled=tuple(reconciled),
-        warnings=warnings,
+        citations=out_citations,
+        reconciled=tuple(dict.fromkeys(reconciled)),
+        warnings=tuple(dict.fromkeys(warnings)),
         status=status,
-        value=value if status == "complete" else None,
-        basis=("reported" if len(inputs) == 1 else "derived") if status == "complete" else None,
-        formula=formula if status == "complete" else None,
-        inputs=inputs if status == "complete" else (),
+        value=out_value,
+        basis=basis,
+        formula=out_formula,
+        inputs=out_inputs,
         missing=missing,
         exclusion=exclusion,
         conflicts=tuple(conflicts),
+        leases=leases,
+        note_evidence=note_evidence,
     )
 
 
@@ -404,14 +619,26 @@ def resolve_roic_debt(
     fiscal_date: date,
     symbol: str,
     currency: str,
+    note_resolver: BorrowingNoteResolver | None = None,
+    check_leases: bool = False,
 ) -> RoicDebtEvidence:
     """Resolve paired opening and closing debt balances for one fiscal year."""
     opening_date = fiscal_start - timedelta(days=1)
     open_ev = resolve_balance_debt(
-        opening, expected_symbol=symbol, expected_currency=currency, expected_date=opening_date
+        opening,
+        expected_symbol=symbol,
+        expected_currency=currency,
+        expected_date=opening_date,
+        note_resolver=note_resolver,
+        check_leases=check_leases,
     )
     close_ev = resolve_balance_debt(
-        closing, expected_symbol=symbol, expected_currency=currency, expected_date=fiscal_date
+        closing,
+        expected_symbol=symbol,
+        expected_currency=currency,
+        expected_date=fiscal_date,
+        note_resolver=note_resolver,
+        check_leases=check_leases,
     )
     sides: tuple[tuple[Literal["opening", "closing"], DebtBalanceEvidence], ...] = (
         ("opening", open_ev),

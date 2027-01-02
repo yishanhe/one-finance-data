@@ -1,9 +1,10 @@
 from datetime import date
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
+from onefinance.core.borrowing_notes import BorrowingNoteEvidence, BorrowingNoteResolver
 from onefinance.core.models import IncomeStatement, StatementCitation
 from onefinance.core.trends import trend_period
 from tests.unit.test_comps import row_fixture
@@ -96,6 +97,57 @@ def test_annual_trends(tmp_path: Path) -> None:
     assert debt and debt.complete and debt.closing.basis == "reported"
     assert m["cash_conversion"] == 1.25
     assert m["net_income_attributable_cagr_3y"] is None
+
+
+@pytest.mark.parametrize(("debt_notes", "roic"), [(False, None), (True, 45 / 140)])
+def test_debt_notes_are_opt_in(tmp_path: Path, debt_notes: bool, roic: float | None) -> None:
+    rows = [income(2025 - i, r) for i, r in enumerate([120, 100])]
+    sheets = []
+    notes = {}
+    for row in rows:
+        values = dict(total_equity=100.0, long_term_debt=50.0, cash_and_equivalents=10.0)
+        refs = {
+            k: StatementCitation(
+                unit="USD",
+                end=row.fiscal_date,
+                cik="0000000001",
+                accession="a",
+                source_field="StockholdersEquity" if k == "total_equity" else k,
+            )
+            for k in values
+        }
+        sheet = SHEET.model_copy(
+            update=dict(
+                **values,
+                total_debt=None,
+                source="edgar",
+                period_kind="instant",
+                fiscal_date=row.fiscal_date,
+                citations=refs,
+            )
+        )
+        sheets.append(sheet)
+        notes[row.fiscal_date] = BorrowingNoteEvidence(
+            accession="a",
+            cik="0000000001",
+            fiscal_date=row.fiscal_date,
+            currency="USD",
+            scope_status="verified_complete",
+            short_term_scope="explicit_zero",
+            observed={"long_term_debt": 50.0},
+            citations={"long_term_debt": refs["long_term_debt"]},
+        )
+    with (
+        research_client(tmp_path) as client,
+        patch.object(
+            BorrowingNoteResolver, "resolve", lambda self, sheet, **kw: notes[sheet.fiscal_date]
+        ),
+    ):
+        assert isinstance(client.get_financials, Mock)
+        client.get_financials.side_effect = [rows, [], sheets, []]
+        period = client.get_trends("abc", limit=1, debt_notes=debt_notes).periods[0]
+    assert period.metrics["roic"] == (pytest.approx(roic) if roic else None)
+    assert period.roic_debt and period.roic_debt.complete is debt_notes
 
 
 def test_quarterly_chain() -> None:

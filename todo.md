@@ -448,7 +448,7 @@ existing ofclient commands and sharing inputs across analyses.
   with `--no-cache`. Share the reference price, timestamp and source when
   classifying live levels. Preserve the settled close for target comparisons
   and the timestamp of any secondary source that provided market cap.
-- [ ] R148 **Borrowing scope in debt footnotes** (Adapter)
+- [x] R148 **Borrowing scope in debt footnotes** (Adapter)
   Match debt notes to each balance date and accession. Verify whether
   commercial paper exhausts short borrowings or an issuer explicitly
   discloses no other borrowings. Preserve separate finance lease amounts

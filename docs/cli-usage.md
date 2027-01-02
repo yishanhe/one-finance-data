@@ -1685,6 +1685,19 @@ not added to the reported debt scope. Comparable totals and component
 sums use the statement check tolerance of 0.5%. Conflicting or incomplete
 balances leave ROIC null. ROE can still be available.
 
+Add `--debt-notes` or `debt_notes=True` to check the cited 10-K when debt
+is incomplete. This can fetch full filings. `note_evidence` shows what the
+debt note and balance sheet prove about short-term borrowings at that date.
+Its `scope_status` covers short-term borrowings only. The balance stays
+incomplete if long-term debt is missing or the filing does not exclude other
+borrowings. A zero balance under one credit facility is not enough. Cited
+filings outside the recent SEC window give `missing_document`.
+`leases` reports finance and operating lease liabilities separately.
+`disjoint` means the filing places them outside debt lines. `overlaps_debt`
+means a debt line can already include them. ROIC never adds leases to debt.
+`scan` does not read debt notes, so its ROIC can be null when `trends
+--debt-notes` has a value.
+
 **Earnings quality.** Use `ofclient trends AAPL --quality --limit 4` or
 `get_trends("AAPL", quality=True, limit=4)` in Python, Async or MCP.
 This adds quarterly balance sheets and discrete cash flows to the EDGAR

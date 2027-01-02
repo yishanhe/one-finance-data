@@ -1236,6 +1236,15 @@ def test_capabilities_single_command_and_compact() -> None:
     assert len(compact.output) < len(full.output) // 3
 
 
+def test_version_flag_matches_version_command() -> None:
+    expected = json.loads(runner.invoke(app, ["version"]).output)
+    assert expected["schema_version"] == "1.0" and expected["version"]
+    for flag in ("--version", "-V"):
+        result = runner.invoke(app, [flag])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output) == expected
+
+
 def test_capabilities_unknown_command_errors() -> None:
     result = runner.invoke(app, ["capabilities", "no-such-command"])
     assert result.exit_code != 0

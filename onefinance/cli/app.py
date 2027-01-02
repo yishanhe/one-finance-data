@@ -79,8 +79,25 @@ def _configure_logging(verbose: bool) -> None:
         root.addHandler(logging.NullHandler())
 
 
+def _version_payload() -> dict[str, str]:
+    try:
+        from importlib.metadata import version as pkg_version
+
+        v = pkg_version("onefinance")
+    except Exception:
+        v = "0.1.0"
+    return {"version": v, "schema_version": "1.0"}
+
+
 def _banner_callback(
     ctx: typer.Context,
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        is_eager=True,
+        help="Print the package and schema version as JSON and exit.",
+    ),
     verbose: bool = typer.Option(
         False,
         "--verbose",
@@ -90,6 +107,11 @@ def _banner_callback(
     ),
 ) -> None:
     """Print ASCII banner when no subcommand is given or --help is used."""
+    if version:
+        # Same single JSON document as `ofclient version`, so stdout
+        # stays machine-readable; --help is the only human-text output.
+        print_json(_version_payload())
+        raise typer.Exit()
     _configure_logging(verbose)
     ctx.with_resource(capture_cache_activity())
     if ctx.invoked_subcommand is None:
@@ -8544,14 +8566,8 @@ def capabilities(
 
 @app.command()
 def version() -> None:
-    """Return CLI version and schema version."""
-    try:
-        from importlib.metadata import version as pkg_version
-
-        v = pkg_version("onefinance")
-    except Exception:
-        v = "0.1.0"
-    print_json({"version": v, "schema_version": "1.0"})
+    """Return CLI version and schema version (same JSON as --version)."""
+    print_json(_version_payload())
 
 
 @app.command()

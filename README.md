@@ -468,7 +468,7 @@ ofclient capabilities --availability  # local routes, plan gates, cooldowns
 ofclient capabilities         # machine-readable command manifest (JSON)
 ofclient capabilities quote   # one command's entry only
 ofclient capabilities --compact  # name/description/arguments for every command
-ofclient version              # package + schema version
+ofclient version              # package + schema version (JSON; --version/-V too)
 ofclient mcp                  # run the MCP server over stdio (needs onefinance[mcp])
 ofclient mcp --profile research  # peer, earnings and morning-note tools
 ofclient mcp --groups technicals,options  # only those tool categories

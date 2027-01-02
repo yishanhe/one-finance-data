@@ -3698,6 +3698,8 @@ none).
 
 Commands that take an `--inputs`/`--input` JSON packet publish its JSON schema as `input_schema` in `ofclient capabilities <command>`; `--compact` omits schemas. Unknown keys in a packet are rejected with `INVALID_ARGUMENT` naming the key, so a typo cannot silently fall back to a default. MCP tools carry the same schema on their typed `inputs` parameter. A saved `release-guidance` envelope passed to `guidance` may keep its envelope keys around the strict `data` payload.
 Every capabilities entry lists `status_values`: the possible top-level `data.status` completeness values (`ok`/`partial`/`unavailable`, or `[]` when data has no status). The envelope `status` stays `success`/`error`/`dry_run`.
+`ofclient --version` (or `-V`) prints the same JSON as
+`ofclient version`.
 
 ## Checking the issuer
 

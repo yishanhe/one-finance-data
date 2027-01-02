@@ -3075,6 +3075,29 @@ def build_server(
         )
 
     @tool
+    def get_event_expectations(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Event-contract expectations enriching the catalyst calendar.
+
+        inputs.contracts are caller-authorized rows only (required
+        source/license, verbatim resolution terms, observation
+        time, bid/ask/last, liquidity null when unsupplied); no
+        prediction-market feed is connected or scraped. Implied
+        odds are market-implied, not true probabilities; vig only
+        for caller-declared mutually exclusive groups. Quotes after
+        the as_of cutoff are excluded/counted, prices withheld;
+        stale flagged. Matching to R066 needs same date plus symbol
+        or name overlap; unmatched listed with reasons.
+        """
+        return _call(
+            "event-expectations",
+            lambda: c().get_event_expectations(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

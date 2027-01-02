@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.event_expectations import EventExpectationsReport
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
@@ -4762,6 +4763,34 @@ class OneFinanceClient:
         from onefinance.core.fx_carry import build_fx_carry
 
         return build_fx_carry(self, inputs, no_cache=no_cache)
+
+    def get_event_expectations(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> EventExpectationsReport:
+        """Event-contract expectations enriching the catalyst calendar.
+
+        inputs.contracts are caller-authorized event-contract rows
+        only — no prediction-market feed is connected or scraped —
+        each with required source and license, verbatim resolution
+        terms, observation time, bid/ask/last and liquidity (null
+        when unsupplied). Implied odds are labelled market-implied,
+        not true probabilities; vig/overround and normalized
+        probabilities compute only for caller-declared mutually
+        exclusive group_id sets. Quotes observed after the as_of
+        cutoff are excluded and counted with prices withheld, so
+        current quotes never backfill a past cutoff; stale quotes
+        are flagged. Contracts match the R066 catalyst calendar
+        (fetched via inputs.symbols or a caller calendar object)
+        only on the same event date plus symbol or event-name token
+        overlap; ambiguous/unmatched rows are listed with reasons.
+        No investment conclusion.
+        """
+        from onefinance.core.event_expectations import build_event_expectations
+
+        return build_event_expectations(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

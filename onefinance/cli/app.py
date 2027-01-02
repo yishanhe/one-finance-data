@@ -8064,6 +8064,91 @@ def fx_carry(
         _error_exit("fx-carry", InvalidArgumentError("Cannot read fx-carry JSON."))
 
 
+@app.command("event-expectations")
+def event_expectations(
+    inputs_path: str = typer.Option(
+        ...,
+        "--inputs",
+        help="JSON caller event contracts (source/license required). Use - for stdin.",
+    ),
+    symbols: str | None = typer.Option(
+        None, "--symbols", help="Comma-separated tickers to fetch the R066 catalyst calendar."
+    ),
+    start: str | None = typer.Option(None, "--start", help="Calendar start YYYY-MM-DD."),
+    end: str | None = typer.Option(None, "--end", help="Calendar end YYYY-MM-DD."),
+    country: str | None = typer.Option(None, "--country", help="Macro country filter, e.g. US."),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Point-in-time cutoff ISO datetime; later quotes excluded."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Event-contract expectations enriching the catalyst calendar.
+    Contracts are caller-authorized rows only (no prediction-market
+    feed is connected or scraped), each with required source and
+    license, verbatim resolution terms, observation time, bid/ask/
+    last and liquidity (null when unsupplied). Implied odds are
+    labelled market-implied, not true probabilities; vig/overround
+    computes only for caller-declared mutually exclusive groups.
+    Quotes observed after --as-of are excluded and counted with
+    prices withheld, so current quotes never backfill a past
+    cutoff; stale quotes are flagged. With --symbols the R066
+    catalyst calendar is fetched and contracts match only on the
+    same event date plus symbol or event-name overlap; ambiguous
+    and unmatched contracts are listed with reasons.
+
+    EXAMPLES
+      ofclient event-expectations --inputs contracts.json --symbols AAPL --country US
+      ofclient event-expectations --inputs contracts.json --as-of 2027-01-05T00:00:00Z
+    """
+    from pathlib import Path
+
+    try:
+        raw = json.loads(
+            sys.stdin.read()
+            if inputs_path == "-"
+            else Path(inputs_path).read_text(encoding="utf-8")
+        )
+        parsed_inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+        if not isinstance(parsed_inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        inputs: dict[str, Any] = dict(parsed_inputs)
+        if symbols:
+            inputs["symbols"] = [s.strip() for s in symbols.split(",") if s.strip()]
+        if start:
+            inputs["start"] = start
+        if end:
+            inputs["end"] = end
+        if country:
+            inputs["country"] = country
+        if as_of:
+            inputs["as_of"] = as_of
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_event_expectations(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "event-expectations",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("event-expectations", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "event-expectations",
+            InvalidArgumentError("Cannot read event-expectations JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

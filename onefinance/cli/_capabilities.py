@@ -67,6 +67,7 @@ _FRESHNESS: dict[str, str] = {
     "swap-curve": "A",
     "bond-futures-basis": "A",
     "fx-carry": "A",
+    "event-expectations": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -344,6 +345,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient fx-carry USDJPY",
         "ofclient fx-carry EUR/USD --tenor-days 30",
         "ofclient fx-carry USDJPY --inputs fx.json",
+    ],
+    "event-expectations": [
+        "ofclient event-expectations --inputs contracts.json --symbols AAPL --country US",
+        "ofclient event-expectations --inputs contracts.json --as-of 2027-01-05T00:00:00Z",
     ],
     "treasury": [
         "ofclient treasury",
@@ -1415,6 +1420,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory, DriverPeriod
+    from onefinance.core.event_expectations import EventExpectationsReport
     from onefinance.core.evidence import (
         Claim,
         ClaimCheck,
@@ -1577,6 +1583,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "swap-curve": SwapCurveReport,
         "bond-futures-basis": BondFuturesBasisReport,
         "fx-carry": FxCarryReport,
+        "event-expectations": EventExpectationsReport,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2455,6 +2462,28 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "forward premium. Option vol caller-only, else realized "
                 "fixing vol. Convention explicit, inverted caller spot "
                 "rejected; no investment conclusion.",
+            )
+        if name == "event-expectations":
+            from onefinance.core.event_expectations import (
+                ContractExpectation,
+                EventExpectationsInputs,
+            )
+
+            base.update(
+                python_method="get_event_expectations",
+                mcp_tool="get_event_expectations",
+                input_schema=EventExpectationsInputs.model_json_schema(),
+                contract_fields=describe(ContractExpectation)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller-authorized event-contract rows only "
+                "(required source/license, verbatim resolution terms, "
+                "observation time, bid/ask/last, liquidity null when "
+                "unsupplied); no prediction-market feed connected or "
+                "scraped. Market-implied odds labelled as such; vig "
+                "only for caller-declared mutually exclusive groups. "
+                "Quotes after the as_of cutoff excluded/counted with "
+                "prices withheld; stale flagged. R066 matching needs "
+                "same date plus symbol/name overlap; unmatched listed.",
             )
         if name == "private-benchmark":
             from onefinance.core.private_benchmark import (

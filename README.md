@@ -58,6 +58,7 @@ These are computed locally from free data, so they work with no API key:
 | `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
 | `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
 | `swap-curve` / `get_swap_curve` | Caller par swap curve (source/date/licensing, supplements labelled) or discontinued FRED ICE DSWP history: single-curve bootstrap, forward par swaps, Treasury swap spreads on matched dates, carry/roll under stated assumptions, annuity DV01, explicit conventions; no extrapolation. |
+| `event-expectations` / `get_event_expectations` | Caller-authorized event-contract rows (source/license required, resolution terms verbatim) enriching the R066 catalyst calendar: market-implied odds, vig for declared mutually exclusive groups, as-of cutoff exclusion, stale flags, unmatched listed. |
 | `fx-carry` / `get_fx_carry` | FX carry for a pair/tenor: official H.10 noon fixing (FRED DEX) kept separate from Yahoo market close, caller forward points/rate or CIP-implied forward (labelled, with CIP deviation), tenor-bucketed FRED short-rate differential, hedged vs unhedged carry with spot scenarios, carry-to-vol. |
 | `bond-futures-basis` / `get_bond_futures_basis` | Caller delivery basket (conversion factors sourced, never invented) vs caller or fetched ZN=F/ZB=F price: gross/net basis, carry, implied repo, cheapest-to-deliver, invoice and hedge ratios, caller basis history; net/implied null without sourced repo. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
@@ -581,6 +582,7 @@ ofclient swap-curve --inputs swap.json # par/forward swaps, spreads, carry/roll,
 ofclient bond-futures-basis --inputs basket.json --symbol ZN=F # basis/CTD/implied repo
 ofclient fx-carry USDJPY               # FX carry: H.10 fixing vs market close, CIP forward
 ofclient fx-carry EUR/USD --tenor-days 30
+ofclient event-expectations --inputs contracts.json --symbols AAPL --country US
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2364,6 +2366,31 @@ tenor-grid fractions with no holiday calendar, disclosed as a
 simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
+
+**Event market expectations.** `ofclient event-expectations
+--inputs contracts.json [--symbols AAPL --country US] [--as-of
+...]` or `get_event_expectations(inputs)` enriches the R066
+catalyst calendar with event contracts on economic releases and
+policy decisions. No prediction-market feed is connected or
+scraped: contracts are caller-authorized rows only, each with a
+required `source` and `license` (rows missing either are rejected),
+verbatim resolution terms, observation time, bid/ask/last (quote
+basis stated: probability, percent or cents) and volume/open
+interest that stay null when unsupplied, never zero-filled.
+Implied probabilities and decimal/American odds are labelled
+market-implied, not true probabilities; the overround (vig) and
+vig-normalized probabilities compute only for caller-declared
+mutually exclusive `group_id` sets. Quotes observed after the
+`as_of` cutoff are excluded and counted with prices withheld, so
+current quotes never backfill a past cutoff, and quotes older than
+`stale_after_hours` (default 24) at the cutoff are flagged stale.
+Matching to the catalyst calendar (fetched with `--symbols`, or a
+caller calendar object) requires the same event date plus a symbol
+match or normalized event-name token overlap (Jaccard >= 0.5 or
+containment); ambiguous and unmatched contracts are listed
+separately with reasons, never force-matched. `illustrative: true`
+labels non-market sample contracts, and no investment conclusion
+is made.
 
 **FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
 [--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a

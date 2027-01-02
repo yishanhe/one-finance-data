@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory
+    from onefinance.core.event_expectations import EventExpectationsReport
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
@@ -2218,6 +2219,17 @@ class AsyncOneFinanceClient:
     ) -> FxCarryReport:
         """FX carry with official fixing vs market close, CIP forward, hedged/unhedged."""
         return await asyncio.to_thread(self._client.get_fx_carry, inputs, no_cache=no_cache)
+
+    async def get_event_expectations(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> EventExpectationsReport:
+        """Event-contract expectations enriching the catalyst calendar (caller rows only)."""
+        return await asyncio.to_thread(
+            self._client.get_event_expectations, inputs, no_cache=no_cache
+        )
 
     async def get_treasury_curve(
         self,

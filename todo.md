@@ -721,7 +721,7 @@ existing ofclient commands and sharing inputs across analyses.
   conventions and option volatility. Report hedged and unhedged carry
   separately. Distinguish official reference rates from market closes and
   report the fixing source, publication dates and coverage.
-- [ ] R125 **Event market expectations** (Source)
+- [x] R125 **Event market expectations** (Source)
   Optionally enrich R066 with event contracts on economic releases and policy
   decisions. Preserve resolution terms, observation time, liquidity, bid/ask
   and source. Label implied odds and exclude current quotes from past cutoffs.

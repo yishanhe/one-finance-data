@@ -2695,6 +2695,31 @@ simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
 
+**Event market expectations.** `ofclient event-expectations
+--inputs contracts.json [--symbols AAPL --country US] [--as-of
+...]` or `get_event_expectations(inputs)` enriches the R066
+catalyst calendar with event contracts on economic releases and
+policy decisions. No prediction-market feed is connected or
+scraped: contracts are caller-authorized rows only, each with a
+required `source` and `license` (rows missing either are rejected),
+verbatim resolution terms, observation time, bid/ask/last (quote
+basis stated: probability, percent or cents) and volume/open
+interest that stay null when unsupplied, never zero-filled.
+Implied probabilities and decimal/American odds are labelled
+market-implied, not true probabilities; the overround (vig) and
+vig-normalized probabilities compute only for caller-declared
+mutually exclusive `group_id` sets. Quotes observed after the
+`as_of` cutoff are excluded and counted with prices withheld, so
+current quotes never backfill a past cutoff, and quotes older than
+`stale_after_hours` (default 24) at the cutoff are flagged stale.
+Matching to the catalyst calendar (fetched with `--symbols`, or a
+caller calendar object) requires the same event date plus a symbol
+match or normalized event-name token overlap (Jaccard >= 0.5 or
+containment); ambiguous and unmatched contracts are listed
+separately with reasons, never force-matched. `illustrative: true`
+labels non-market sample contracts, and no investment conclusion
+is made.
+
 **FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
 [--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a
 long-base / funded-in-quote position. Spot is shown on two labelled

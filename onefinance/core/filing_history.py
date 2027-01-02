@@ -7,7 +7,7 @@ from itertools import pairwise
 from typing import Any
 
 from onefinance.core.errors import InvalidArgumentError
-from onefinance.core.models import SecFiling
+from onefinance.core.models import SecFiling, SecSubmissionsResult
 
 
 def form_types(form: str) -> tuple[str, ...]:
@@ -71,4 +71,20 @@ def filing_history(
     return {
         "filing_history": dict(scope="returned_rows", ciks=ciks, gaps=gaps, warnings=warnings),
         **({"data_quality": "partial"} if warnings else {}),
+    }
+
+
+def archive_history(
+    result: SecSubmissionsResult, form: str | None, requested: int | None
+) -> dict[str, Any]:
+    """Add archive coverage. An unread archive in the request makes the result partial.
+
+    Pass None for *requested* when dates or an accession bound the search. A limit
+    is then only a cap, so fewer rows are not a warning.
+    """
+    coverage = result.coverage
+    return {
+        **filing_history(result.filings, form, requested),
+        "submissions_coverage": coverage.model_dump(mode="json"),
+        **({"data_quality": "partial"} if coverage.gaps else {}),
     }

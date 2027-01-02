@@ -39,6 +39,7 @@ from onefinance.core.models import (
     ScreenerResult,
     SecFiling,
     SecFilingSection,
+    SecSubmissionsResult,
     SectorInfo,
     ShortInterest,
     SplitCalendarEntry,
@@ -985,6 +986,38 @@ class AsyncOneFinanceClient:
             limit=limit,
             no_cache=no_cache,
             provider=provider,
+            ttl=ttl,
+        )
+
+    async def get_sec_filing_history(
+        self,
+        symbol: str,
+        *,
+        form: str | None = None,
+        since: str | date | None = None,
+        until: str | date | None = None,
+        accession: str | None = None,
+        limit: int | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+        ttl: int | None = None,
+    ) -> SecSubmissionsResult:
+        """Search SEC filings beyond the recent window, with coverage evidence.
+
+        The default list holds about the latest 1,000 filings. This reads the dated
+        SEC archives that overlap *since* and *until*, contain *accession* or are
+        needed to fill *limit*. At most *max_archives* (0–50) archive files are
+        read. Check coverage.request_satisfied, gaps and unsearched_ranges."""
+        return await asyncio.to_thread(
+            self._client.get_sec_filing_history,
+            symbol,
+            form=form,
+            since=since,
+            until=until,
+            accession=accession,
+            limit=limit,
+            max_archives=max_archives,
+            no_cache=no_cache,
             ttl=ttl,
         )
 

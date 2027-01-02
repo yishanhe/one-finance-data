@@ -185,16 +185,19 @@ def build_filing_tables(
             if query not in METRICS:
                 raise InvalidArgumentError("Use a metric key: " + ", ".join(METRICS))
     symbol = normalize_symbol(symbol)
+    rows = client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
     reports = [
         f
-        for f in client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
+        for f in client._with_archived(rows, symbol, form, accession, no_cache)
         if f.form_type in forms and f.url and f.accession
     ]
     if accession is not None:
         chosen, _ = _pick_filing(reports, accession)
         reports = [chosen] if chosen else []
     if not reports:
-        raise InsufficientDataError("No matching report in recent EDGAR submissions.")
+        raise InsufficientDataError(
+            "No matching report. Pass accession to search older SEC archives."
+        )
     sources = []
     cells: list[TableCell] = []
     snippets = []

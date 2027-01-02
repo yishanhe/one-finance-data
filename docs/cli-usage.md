@@ -2192,6 +2192,25 @@ short results, missing identifiers or periods, and gaps over 110 days for
 combined 10-K and 10-Q results, 205 days for 10-Q alone or 385 days for
 10-K alone. These checks cannot prove that the entire history is present.
 
+**Older filings.** The default list is the recent SEC window of about 1,000
+filings. A busy filer can fill it in one year: on 2027-01-01 JPM had one 10-K
+there. Use `--since` and `--until`, `--accession` or `--archives` to read the
+dated SEC archives as well:
+
+```bash
+ofclient filings JPM --form 10-K --since 2025-01-01 --until 2025-03-31
+ofclient filings NVDA --form 10-K --limit 15 --archives
+```
+
+`get_sec_filing_history` in Python and the same arguments on the MCP tool
+`get_sec_filings` return the same rows. `--archives` reads older files until
+`--limit` is filled. `--max-archives` bounds the files read (default 8, at most
+50). `metadata.submissions_coverage` lists `gaps`, `request_capped` and each
+unread date range with its reason. `request_satisfied` is false when an archive
+that the request needs was not read, and the result is then partial.
+`filing-section`, `filing-tables`, `filing-diff` and 8-K exhibits search the
+archives when a supplied accession is not in the recent window.
+
 `ofclient filing-section AAPL --section financial_statements --max-chars 2000`
 reads Item 8 of a 10-K or Item 1 of a 10-Q. Short explicit pointers to
 another document return `availability=incorporated_by_reference` with the

@@ -119,6 +119,7 @@ from onefinance.core.models import (
     ScreenerResult,
     SecFiling,
     SecFilingSection,
+    SecSubmissionsResult,
     SectorInfo,
     ShortInterest,
     SplitCalendarEntry,
@@ -2591,6 +2592,109 @@ class OneFinanceClient:
             result = [f for f in result if f.form_type.upper() in wanted]
         return result if limit is None else result[:limit]
 
+    def get_sec_filing_history(
+        self,
+        symbol: str,
+        *,
+        form: str | None = None,
+        since: str | date | None = None,
+        until: str | date | None = None,
+        accession: str | None = None,
+        limit: int | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+        ttl: int | None = None,
+    ) -> SecSubmissionsResult:
+        """Search SEC filings beyond the recent window, with coverage evidence.
+
+        The default list holds about the latest 1,000 filings. This reads the dated
+        SEC archives that overlap *since* and *until*, contain *accession* or are
+        needed to fill *limit*. At most *max_archives* (0–50) archive files are
+        read. Check coverage.request_satisfied, gaps and unsearched_ranges."""
+        from onefinance.core.filing_history import form_types
+        from onefinance.providers.edgar import SecEdgarProvider
+        from onefinance.providers.edgar_submissions import validate_submissions_query
+
+        try:
+            first = date.fromisoformat(since) if isinstance(since, str) else since
+            last = date.fromisoformat(until) if isinstance(until, str) else until
+        except ValueError as exc:
+            raise InvalidArgumentError("Use ISO dates for since and until.") from exc
+        forms = form_types(form) if form is not None else None
+        query = validate_submissions_query(
+            forms=forms,
+            since=first,
+            until=last,
+            accession=accession,
+            min_matches=limit,
+            max_archive_requests=max_archives,
+        )
+        sym = normalize_symbol(symbol)
+        # Without a bound, the caller wants the whole history up to the request cap.
+        everything = not any((first, last, accession, limit))
+        result: SecSubmissionsResult = self._cached_fetch(
+            cache_key=make_key(
+                "sec_submissions",
+                symbol=sym,
+                forms=",".join(sorted(query.forms)) if query.forms else None,
+                since=first,
+                until=last,
+                accession=query.accession,
+                limit=limit,
+                max_archives=max_archives,
+            ),
+            symbol=sym,
+            endpoint="sec_filings",
+            ttl=ttl,
+            no_cache=no_cache,
+            provider_name="edgar",
+            fetch_fn=lambda p: cast(SecEdgarProvider, p).get_sec_submissions(
+                sym,
+                forms=forms,
+                since=first,
+                until=last,
+                accession=accession,
+                min_matches=limit,
+                include_archives=True if everything else None,
+                max_archive_requests=max_archives,
+            ),
+            # Retry a failed archive soon instead of keeping the gap for hours.
+            result_ttl=lambda r, seconds: (
+                min(seconds, _FAILED_ARCHIVE_TTL_S) if r.coverage.archives_failed else seconds
+            ),
+        )
+        if limit is None:
+            return result
+        return result.model_copy(update={"filings": result.filings[:limit]})
+
+    def _with_archived(
+        self,
+        filings: list[SecFiling],
+        symbol: str,
+        form: str | None,
+        accession: str | None,
+        no_cache: bool,
+    ) -> list[SecFiling]:
+        """Add *accession* from the SEC archives when recent *filings* do not have it."""
+        if accession is None or _pick_filing(filings, accession)[0]:
+            return filings
+        from onefinance.providers.edgar_submissions import MAX_ARCHIVE_REQUESTS_LIMIT
+
+        # The accession year bounds this search. A busy filer has about 12 files a year.
+        found = self.get_sec_filing_history(
+            symbol,
+            form=form,
+            accession=accession,
+            max_archives=MAX_ARCHIVE_REQUESTS_LIMIT,
+            no_cache=no_cache,
+        )
+        if not found.filings and not found.coverage.request_satisfied:
+            raise InsufficientDataError(
+                f"Accession {accession} is not in the SEC files read for {symbol}. "
+                f"Unread files: {', '.join(found.coverage.gaps)}."
+            )
+        return [*filings, *found.filings]
+
     def get_comps(
         self,
         symbol: str,
@@ -2724,6 +2828,8 @@ class OneFinanceClient:
 
         sym = normalize_symbol(symbol)
         filings = self.get_sec_filings(sym, form=wanted_form, no_cache=no_cache, provider=provider)
+        if provider in (None, "edgar"):
+            filings = self._with_archived(filings, sym, wanted_form, accession, no_cache)
         filing, accession_no = _pick_filing(filings, accession)
         if filing is None or filing.url is None:
             target = f"accession {accession}" if accession else f"{wanted_form} filing"
@@ -3985,6 +4091,7 @@ def _text_page(text: str, offset: int, max_chars: int | None) -> tuple[str, int 
 
 
 _EMPTY_CALENDAR_TTL_S = 15 * 60
+_FAILED_ARCHIVE_TTL_S = 60
 
 
 def _has_rows(result: object) -> bool:

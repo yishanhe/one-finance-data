@@ -5269,6 +5269,13 @@ def filings(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     form: str | None = typer.Option(None, "--form", help="Comma-separated forms, e.g. 10-K,10-Q"),
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Most recent N filings"),
+    archives: bool = typer.Option(
+        False, "--archives", help="Search older SEC archives until --limit is filled."
+    ),
+    since: str | None = typer.Option(None, help="First filing date. Searches SEC archives."),
+    until: str | None = typer.Option(None, help="Last filing date. Searches SEC archives."),
+    accession: str | None = typer.Option(None, help="One accession. Searches SEC archives."),
+    max_archives: int = typer.Option(8, min=0, max=50, help="Most SEC archive files to read."),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -5281,23 +5288,49 @@ def filings(
     Use a ticker or CIK followed by ten digits.
     EDGAR includes cik, items, accession, period_end and accepted_at (UTC) when available.
 
+    The default list is the recent window of about 1,000 filings. Use --archives,
+    --since, --until or --accession for older filings. Then check gaps and
+    unsearched_ranges in metadata.submissions_coverage.
+
     EXAMPLES
       ofclient filings AAPL
       ofclient filings AAPL --form 10-K --limit 5 --format table
+      ofclient filings JPM --form 10-K --since 2025-01-01 --until 2025-03-31
+      ofclient filings NVDA --form 10-K --limit 15 --archives
     """
     try:
         client = _make_client(config)
-        from onefinance.core.filing_history import filing_history
+        from onefinance.core.filing_history import archive_history, filing_history
 
         with capture_cache_activity() as activity:
-            result = client.get_sec_filings(
-                symbol, form=form, limit=limit, no_cache=no_cache, provider=provider
-            )
+            if archives or since or until or accession:
+                if provider not in (None, "edgar"):
+                    raise InvalidArgumentError("SEC archives require the edgar provider.")
+                wanted = None if accession else limit
+                found = client.get_sec_filing_history(
+                    symbol,
+                    form=form,
+                    since=since,
+                    until=until,
+                    accession=accession,
+                    limit=wanted,
+                    max_archives=max_archives,
+                    no_cache=no_cache,
+                )
+                result, history = (
+                    found.filings,
+                    (archive_history(found, form, None if since else wanted)),
+                )
+            else:
+                result = client.get_sec_filings(
+                    symbol, form=form, limit=limit, no_cache=no_cache, provider=provider
+                )
+                history = filing_history(result, form, limit)
         data = [f.model_dump(mode="json") for f in result]
         source = result[0].source if result else "none"
         meta = {"source": source, "symbol": symbol.upper(), "count": len(data)}
         meta.update(activity.metadata)
-        meta.update(filing_history(result, form, limit))
+        meta.update(history)
         _emit(make_envelope("filings", data, meta), fmt)
     except FinanceError as exc:
         _error_exit("filings", exc)

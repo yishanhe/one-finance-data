@@ -11,7 +11,13 @@ import httpx
 import pytest
 
 from onefinance.core.client import OneFinanceClient
-from onefinance.core.errors import NotSupportedError, ProviderError
+from onefinance.core.errors import (
+    InsufficientDataError,
+    InvalidArgumentError,
+    NotSupportedError,
+    ProviderError,
+    RateLimitError,
+)
 from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
@@ -21,7 +27,7 @@ from onefinance.core.models import (
 )
 from onefinance.core.quality import statement_quality
 from onefinance.providers._utils import utc_now
-from onefinance.providers.edgar import SecEdgarProvider
+from onefinance.providers.edgar import SecEdgarProvider, reuse_statement_documents
 from tests.unit.test_cli_cache_metadata import invoke
 
 _TICKERS = {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}}
@@ -1110,3 +1116,180 @@ def test_quality_bridges_use_discrete_cited_adjustments(tmp_path: Path) -> None:
         assert uses.debt_scope == ["long_term", "short_term"]
         assert uses.metrics["observed_net_repayment"] == 6
         assert uses.metrics["net_share_change"] is None
+
+
+def _jpm_archive_root() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    base = "https://data.sec.gov/submissions/"
+    arch_name = "CIK0000019617-submissions-001.json"
+    root = {
+        "cik": "0000019617",
+        "filings": {
+            "recent": {
+                "accessionNumber": ["0001628280-26-008131"],
+                "filingDate": ["2026-02-13"],
+                "reportDate": ["2025-12-31"],
+                "acceptanceDateTime": ["2026-02-13T21:10:00.000Z"],
+                "form": ["10-K"],
+                "primaryDocument": ["jpm-20251231.htm"],
+                "primaryDocDescription": ["10-K"],
+                "items": [""],
+            },
+            "files": [
+                {
+                    "name": arch_name,
+                    "filingCount": 1,
+                    "filingFrom": "2025-01-01",
+                    "filingTo": "2025-12-31",
+                }
+            ],
+        },
+    }
+    archive = {
+        "accessionNumber": ["0000019617-25-000270"],
+        "filingDate": ["2025-02-14"],
+        "reportDate": ["2024-12-31"],
+        "acceptanceDateTime": ["2025-02-14T21:17:07.000Z"],
+        "form": ["10-K"],
+        "primaryDocument": ["jpm-20241231.htm"],
+        "primaryDocDescription": ["10-K"],
+        "items": [""],
+    }
+    return root, {f"{base}{arch_name}": archive}
+
+
+def test_default_recent_only_cost_unchanged_and_cik_verified(provider: SecEdgarProvider) -> None:
+    root, archives = _jpm_archive_root()
+    calls: list[str] = []
+
+    def fake(url: str) -> Any:
+        calls.append(url)
+        return root if url.endswith("CIK0000019617.json") else archives[url]
+
+    with patch.object(provider, "_get_json", side_effect=fake):
+        filings = provider.get_sec_filings("CIK0000019617")
+        result = provider.get_sec_submissions("CIK0000019617")
+    assert len(filings) == 1 and len(result.filings) == 1
+    assert calls == [
+        "https://data.sec.gov/submissions/CIK0000019617.json",
+        "https://data.sec.gov/submissions/CIK0000019617.json",
+    ]
+    assert result.coverage.scope == "recent_only"
+    assert result.coverage.unsearched_ranges[0].reason == "archives_not_queried"
+
+    bad = {**root, "cik": "0000320193"}
+    with patch.object(provider, "_get_json", return_value=bad):
+        with pytest.raises(ProviderError, match="CIK mismatch"):
+            provider.get_sec_filings("CIK0000019617")
+
+
+def test_submissions_propagates_rate_limit_and_reuses_documents(provider: SecEdgarProvider) -> None:
+    root, archives = _jpm_archive_root()
+
+    def limited(url: str) -> Any:
+        if url.endswith("CIK0000019617.json"):
+            return root
+        raise RateLimitError(
+            provider="edgar", message="429", retry_after_seconds=2, http_status=429
+        )
+
+    with patch.object(provider, "_get_json", side_effect=limited):
+        with pytest.raises(RateLimitError):
+            provider.get_sec_submissions("CIK0000019617", include_archives=True)
+
+    calls: list[str] = []
+
+    def ok(url: str) -> Any:
+        calls.append(url)
+        return root if url.endswith("CIK0000019617.json") else archives[url]
+
+    with patch.object(provider, "_get_json", side_effect=ok), reuse_statement_documents():
+        first = provider.get_sec_submissions("CIK0000019617", forms=("10-K",), min_matches=2)
+        second = provider.get_sec_submissions(
+            "CIK0000019617", forms=("10-K",), since=date(2025, 1, 1)
+        )
+    assert len(first.filings) == 2 and len(second.filings) == 2
+    assert len(calls) == 2
+
+
+def test_request_pacing_sleeps_only_when_too_fast() -> None:
+    provider = SecEdgarProvider(min_request_interval_s=0.5)
+    url = "https://data.sec.gov/submissions/CIK0000019617.json"
+    resp = httpx.Response(200, json={}, request=httpx.Request("GET", url))
+    with (
+        patch("onefinance.providers.edgar.time_mod.monotonic", side_effect=[10.0, 10.2, 11.5]),
+        patch("onefinance.providers.edgar.time_mod.sleep") as sleep,
+        patch.object(provider._client, "get", return_value=resp),
+    ):
+        provider._request("GET", url)
+        provider._request("GET", url)
+        provider._request("GET", url)
+    sleep.assert_called_once()
+    assert sleep.call_args.args[0] == pytest.approx(0.3)
+
+
+def test_archived_filings_reach_cli_cache_and_sections(tmp_path: Path) -> None:
+    root, archives = _jpm_archive_root()
+    calls: list[str] = []
+    fail = True
+
+    def fake(_: SecEdgarProvider, url: str) -> Any:
+        calls.append(url)
+        if url.endswith("CIK0000019617.json"):
+            return root
+        if fail:
+            raise ProviderError("NETWORK_ERROR", "down", provider="edgar", http_status=503)
+        return archives[url]
+
+    window = ["filings", "CIK0000019617", "--form", "10-K", "--since", "2025-01-01"]
+    window += ["--until", "2025-12-31"]
+    old = "0000019617-25-000270"
+    with (
+        patch.object(SecEdgarProvider, "_get_json", fake),
+        patch("onefinance.core.client._FAILED_ARCHIVE_TTL_S", 0),
+    ):
+        with OneFinanceClient(cache_dir=tmp_path, audit=False) as client:
+            broken = invoke(client, window)
+            fail = False
+            # The failed read is not kept, so the same query recovers.
+            fixed = invoke(client, window)
+        assert broken["data"] == [] and broken["metadata"]["data_quality"] == "partial"
+        assert broken["metadata"]["submissions_coverage"]["gaps"] == ["archive_fetch_failed"]
+        assert [r["accession"] for r in fixed["data"]] == [old]
+        assert fixed["metadata"]["submissions_coverage"]["request_satisfied"]
+        assert "data_quality" not in fixed["metadata"]
+
+        calls.clear()
+        # A new client reads the stored result from disk.
+        with OneFinanceClient(cache_dir=tmp_path, audit=False) as client:
+            again = invoke(client, window)
+            assert again["data"] == fixed["data"] and calls == []
+            recent = client.get_sec_filings("CIK0000019617", form="10-K")
+            assert [f.accession for f in recent] == ["0001628280-26-008131"]
+            assert len(calls) == 1
+            filled = client.get_sec_filing_history("CIK0000019617", form="10-K", limit=2)
+            assert [f.filing_date.year for f in filled.filings] == [2026, 2025]
+            everything = client.get_sec_filing_history("CIK0000019617")
+            assert everything.coverage.history_complete and len(everything.filings) == 2
+
+            def text(_: SecEdgarProvider, filing: SecFiling) -> SecFilingDocument:
+                return SecFilingDocument(
+                    symbol=filing.symbol,
+                    form_type=filing.form_type,
+                    filing_date=filing.filing_date,
+                    url=filing.url or "",
+                    text="Annual report",
+                    source="edgar",
+                    fetched_at=utc_now(),
+                )
+
+            with patch.object(SecEdgarProvider, "get_sec_filing_text", text):
+                section = client.get_sec_filing_section("CIK0000019617", "full", accession=old)
+            assert section.accession == old and section.filing_date == date(2025, 2, 14)
+            fail = True
+            # An unread archive is not proof that the accession does not exist.
+            with pytest.raises(InsufficientDataError, match="archive_fetch_failed"):
+                client.get_sec_filing_section(
+                    "CIK0000019617", "full", accession="0000019617-25-000999"
+                )
+            with pytest.raises(InvalidArgumentError, match="ISO"):
+                client.get_sec_filing_history("CIK0000019617", since="soon")

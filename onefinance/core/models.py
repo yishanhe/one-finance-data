@@ -663,6 +663,9 @@ class AnalystData(FinanceModel):
     target_low: float | None = None
     target_mean: float | None = None
     target_median: float | None = None
+    # Reported aggregate analyst count for targets; distinct from rating_* counts.
+    # Never proves individual coverage or target freshness.
+    target_analyst_count: Annotated[int, Field(ge=0)] | None = None
     # Reference quote published alongside the targets, not their vintage.
     reference_unit: str | None = None
     reference_price: float | None = None
@@ -682,13 +685,20 @@ class RatingChange(FinanceModel):
     """One analyst rating action (upgrade, downgrade, initiation, ...)."""
 
     symbol: Symbol
+    # Per-target metadata set only when explicitly published by the provider.
+    target_published_date: date | None = None
     date: date
+    graded_at: datetime | None = None  # Rating action timestamp (UTC), not target publication.
     firm: str
     to_grade: str | None = None
     from_grade: str | None = None
     action: str | None = None  # provider wording: up, down, main, init, reit, ...
+    price_target_action: str | None = None  # Raises, Lowers, Maintains, Announces, Adjusts, ...
     price_target: float | None = None
     prior_price_target: float | None = None
+    price_target_unit: str | None = None
+    price_target_split_basis: Literal["as_reported", "split_adjusted"] | None = None
+    in_consensus: bool | None = None
     source: str
     fetched_at: datetime
 
@@ -1020,6 +1030,66 @@ class SecFiling(FinanceModel):
     url: str | None = None
     source: str
     fetched_at: datetime
+
+
+UnsearchedReason = Literal[
+    "request_cap",
+    "archive_missing",
+    "archive_fetch_failed",
+    "archive_malformed",
+    "archive_incomplete",
+    "untrusted_archive_path",
+    "unverified_cik",
+    "manifest_missing",
+    "archives_not_queried",
+    "target_satisfied",
+    "outside_accession_year",
+]
+
+
+class UnsearchedRange(FinanceModel):
+    """Date interval (or undated archive set) not completely searched."""
+
+    start: date | None = None
+    end: date | None = None
+    reason: UnsearchedReason
+    archive_count: int = Field(default=0, ge=0)
+    archives: list[str] = Field(default_factory=list)
+
+
+class SecSubmissionsCoverage(FinanceModel):
+    """Coverage accounting for a recent-only or archive-backed submissions query."""
+
+    cik: str
+    cik_verified: bool
+    scope: Literal["recent_only", "recent_and_archives"]
+    recent_from: date | None = None
+    recent_to: date | None = None
+    searched_from: date | None = None
+    searched_to: date | None = None
+    manifest_earliest: date | None = None
+    manifest_latest: date | None = None
+    archives_total: int = 0
+    archives_candidate: int = 0
+    archives_fetched: int = 0
+    archives_failed: int = 0
+    max_archive_requests: int
+    request_capped: bool = False
+    duplicate_accessions: int = 0
+    skipped_rows: int = 0
+    request_satisfied: bool = True
+    history_complete: bool = False
+    gaps: list[str] = Field(default_factory=list)
+    unsearched_ranges: list[UnsearchedRange] = Field(default_factory=list)
+
+
+class SecSubmissionsResult(FinanceModel):
+    """Deduplicated SEC filings and coverage evidence for a submissions query."""
+
+    symbol: str
+    cik: str
+    filings: list[SecFiling]
+    coverage: SecSubmissionsCoverage
 
 
 class SecFilingDocument(FinanceModel):

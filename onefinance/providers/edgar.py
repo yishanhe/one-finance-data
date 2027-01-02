@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterator
+import threading
+import time as time_mod
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time, timedelta
@@ -40,13 +42,14 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from onefinance.core.errors import NotSupportedError, ProviderError
+from onefinance.core.errors import InvalidArgumentError, NotSupportedError, ProviderError
 from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
     IncomeStatement,
     SecFiling,
     SecFilingDocument,
+    SecSubmissionsResult,
     StatementCitation,
 )
 from onefinance.core.units import Statement
@@ -60,6 +63,15 @@ from onefinance.providers._statements import EDGAR_SIGNED_OUTFLOWS, derive_cash_
 from onefinance.providers._utils import _safe_float, normalize_symbol, parse_iso_date, utc_now
 from onefinance.providers._xbrl import CAPITAL_TAGS
 from onefinance.providers.base import BaseProvider
+from onefinance.providers.edgar_submissions import (
+    ARCHIVE_PREFIX,
+    DEFAULT_MAX_ARCHIVE_REQUESTS,
+    SUBMISSIONS_ROOT_URL,
+    collect_submissions,
+    parse_submission_table,
+    validate_submissions_query,
+    verify_payload_cik,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,10 +91,10 @@ def reuse_statement_documents() -> Iterator[None]:
 
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
-_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
-_ARCHIVE_PREFIX = "https://www.sec.gov/Archives/edgar/data/"
-_ARCHIVE_URL = _ARCHIVE_PREFIX + "{cik}/{accession}/{document}"
+_SUBMISSIONS_URL = SUBMISSIONS_ROOT_URL
+_ARCHIVE_PREFIX = ARCHIVE_PREFIX
 _DEFAULT_UA = "onefinance (https://pypi.org/project/onefinance; contact via project page)"
+_MIN_REQUEST_INTERVAL_S = 0.11
 
 # XBRL us-gaap tag fallbacks per normalised field. First tag with data for a
 # period wins. Anchor field (first key) gates whether a period is emitted.
@@ -342,10 +354,41 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
         timeout: int = 15,
         http_client: httpx.Client | None = None,
         user_agent: str | None = None,
+        *,
+        min_request_interval_s: float = _MIN_REQUEST_INTERVAL_S,
     ) -> None:
+        if isinstance(min_request_interval_s, bool) or min_request_interval_s < 0:
+            raise InvalidArgumentError("min_request_interval_s must be non-negative.")
         self._user_agent = user_agent or os.environ.get("EDGAR_USER_AGENT") or _DEFAULT_UA
         self._cik_cache: dict[str, int] | None = None
+        self._min_request_interval_s = float(min_request_interval_s)
+        self._pace_lock = threading.Lock()
+        self._next_request_at = 0.0
         super().__init__(timeout=float(timeout), http_client=http_client)
+
+    def _pace_request(self) -> None:
+        if self._min_request_interval_s <= 0:
+            return
+        with self._pace_lock:
+            now = time_mod.monotonic()
+            wait = self._next_request_at - now
+            if wait > 0:
+                self._next_request_at += self._min_request_interval_s
+            else:
+                self._next_request_at = now + self._min_request_interval_s
+        if wait > 0:
+            time_mod.sleep(wait)
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        self._pace_request()
+        return super()._request(method, url, params=params, headers=headers)
 
     # -------------------------------------------------------------------
     # Rate-limit interface
@@ -413,8 +456,22 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             documents[url] = self._get_json(url)
         return documents[url]
 
+    def _resolve_cik(self, symbol: str, endpoint: str = "sec_filings") -> tuple[str, int]:
+        sym = normalize_symbol(symbol)
+        if (
+            sym.startswith("CIK")
+            and len(sym) == 13
+            and sym[3:].isascii()
+            and sym[3:].isdigit()
+            and int(sym[3:])
+        ):
+            return sym, int(sym[3:])
+        return sym, self._cik_for(sym, endpoint)
+
     def _recent_submissions(self, cik: int) -> dict[str, Any]:
         data = self._statement_document(_SUBMISSIONS_URL.format(cik=cik))
+        if isinstance(data, dict):
+            verify_payload_cik(data, cik, source=self.name)
         filings = data.get("filings") if isinstance(data, dict) else None
         recent = filings.get("recent") if isinstance(filings, dict) else None
         return recent if isinstance(recent, dict) else {}
@@ -422,51 +479,51 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
     def get_sec_filings(self, symbol: str) -> list[SecFiling]:
         """Fetch recent filings (up to ~1,000) from the EDGAR submissions API."""
         now = utc_now()
-        sym = normalize_symbol(symbol)
-        if sym.startswith("CIK") and len(sym) == 13 and sym[3:].isdigit() and int(sym[3:]):
-            cik = int(sym[3:])
-        else:
-            cik = self._cik_for(sym, "sec_filings")
+        sym, cik = self._resolve_cik(symbol, "sec_filings")
         recent = self._recent_submissions(cik)
+        return parse_submission_table(
+            recent, symbol=sym, cik=cik, fetched_at=now, source=_SOURCE
+        ).filings
 
-        # "recent" is column-oriented: parallel arrays, one entry per filing.
-        columns = ("accessionNumber", "filingDate", "form", "primaryDocument")
-        descriptions = recent.get("primaryDocDescription") or []
-        results: list[SecFiling] = []
-        for i, (accession, filed, form, document) in enumerate(
-            zip(*(recent.get(c) or [] for c in columns), strict=False)
-        ):
-            try:
-                url = (
-                    _ARCHIVE_URL.format(
-                        cik=cik, accession=accession.replace("-", ""), document=document
-                    )
-                    if document
-                    else None
-                )
-                results.append(
-                    SecFiling(
-                        symbol=sym,
-                        filing_date=parse_iso_date(filed),
-                        period_end=optional_date(_column(recent, "reportDate", i)),
-                        accepted_at=acceptance(_column(recent, "acceptanceDateTime", i)),
-                        accession=accession or None,
-                        cik=f"{cik:010d}",
-                        items=[
-                            v.strip()
-                            for v in (_column(recent, "items", i) or "").split(",")
-                            if v.strip()
-                        ],
-                        form_type=form,
-                        description=(descriptions[i] if i < len(descriptions) else None) or None,
-                        url=url,
-                        source=_SOURCE,
-                        fetched_at=now,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("Skipping EDGAR filing %s for %s: %s", accession, sym, exc)
-        return results
+    def get_sec_submissions(
+        self,
+        symbol: str,
+        *,
+        forms: Collection[str] | None = None,
+        since: date | None = None,
+        until: date | None = None,
+        accession: str | None = None,
+        min_matches: int | None = None,
+        include_archives: bool | None = None,
+        max_archive_requests: int = DEFAULT_MAX_ARCHIVE_REQUESTS,
+    ) -> SecSubmissionsResult:
+        """Fetch recent SEC submissions and, when required, bounded archived slices."""
+        validate_submissions_query(
+            forms=forms,
+            since=since,
+            until=until,
+            accession=accession,
+            min_matches=min_matches,
+            include_archives=include_archives,
+            max_archive_requests=max_archive_requests,
+        )
+        sym, cik = self._resolve_cik(symbol, "sec_filings")
+        root_payload = self._statement_document(_SUBMISSIONS_URL.format(cik=cik))
+        return collect_submissions(
+            sym,
+            cik,
+            root_payload,
+            self._statement_document,
+            forms=forms,
+            since=since,
+            until=until,
+            accession=accession,
+            min_matches=min_matches,
+            include_archives=include_archives,
+            max_archive_requests=max_archive_requests,
+            fetched_at=utc_now(),
+            source=_SOURCE,
+        )
 
     def get_sec_filing_text(self, filing: SecFiling) -> SecFilingDocument:
         """Download *filing*'s primary document from the SEC archive as plain text.

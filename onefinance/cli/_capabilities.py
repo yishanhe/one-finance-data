@@ -244,7 +244,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "filing-section": [
         "ofclient filing-section AAPL --section financial_statements --max-chars 2000"
     ],
-    "filings": ["ofclient filings AAPL --form 10-K,10-Q"],
+    "filings": [
+        "ofclient filings AAPL --form 10-K,10-Q",
+        "ofclient filings JPM --form 10-K --since 2025-01-01 --until 2025-03-31",
+        "ofclient filings NVDA --form 10-K --limit 15 --archives",
+    ],
     "fund-holdings": ["ofclient fund-holdings SPY"],
     "gex": ["ofclient gex AAPL"],
     "holders": ["ofclient holders AAPL"],
@@ -1584,6 +1588,12 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["change_fields"] = describe(PassageChange)["fields"]
             base["passage_fields"] = describe(Passage)["fields"]
             base["source_fields"] = describe(SectionSource)["fields"]
+        if name == "filings":
+            base.update(
+                archive_python_method="get_sec_filing_history",
+                coverage_fields=describe(m.SecSubmissionsCoverage)["fields"],
+                unsearched_range_fields=describe(m.UnsearchedRange)["fields"],
+            )
         if name == "insiders":
             from onefinance.core.insider_activity import (
                 FormRow,

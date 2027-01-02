@@ -119,11 +119,14 @@ def select_filing(
     rows = client.get_sec_filings(
         normalize_symbol(symbol), form=form, provider="edgar", no_cache=no_cache
     )
+    rows = client._with_archived(rows, symbol, form, accession, no_cache)
     if item:
         rows = [r for r in rows if item in r.items]
     filing, _ = _pick_filing(rows, accession)
     if not filing or not filing.url or not filing.accession:
-        raise InsufficientDataError("No matching EDGAR filing in recent submissions.")
+        raise InsufficientDataError(
+            "No matching EDGAR filing. Pass accession to search older SEC archives."
+        )
     return filing
 
 

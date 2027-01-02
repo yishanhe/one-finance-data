@@ -128,6 +128,7 @@ def test_conflicting_or_unmatched_release_inputs(tmp_path: Path) -> None:
     with (
         research_client(tmp_path) as c,
         patch.object(c, "get_sec_filings", return_value=[FILING]) as rows,
+        patch.object(c, "get_sec_filing_history", return_value=Mock(filings=[])),
         patch("onefinance.core.exhibits.document", side_effect=[INDEX, RELEASE]) as read,
     ):
         with pytest.raises(InvalidArgumentError):

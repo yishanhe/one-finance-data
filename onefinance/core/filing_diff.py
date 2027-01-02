@@ -133,27 +133,32 @@ def build_filing_diff(
             "Provide an earlier accession and a 1-10 digit nonzero before_cik."
         )
     symbol = normalize_symbol(symbol)
-    filings = [
-        f
-        for f in client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
-        if f.form_type == form and f.accession and f.url
-    ]
+    recent = client.get_sec_filings(symbol, form=form, provider="edgar", no_cache=no_cache)
+    recent = client._with_archived(recent, symbol, form, after, no_cache)
+    if not before_cik:
+        recent = client._with_archived(recent, symbol, form, before, no_cache)
+    filings = [f for f in recent if f.form_type == form and f.accession and f.url]
     newer, _ = _pick_filing(filings, after)
     if not newer:
-        raise InsufficientDataError("No matching later report in recent submissions.")
+        raise InsufficientDataError(
+            "No matching later report. Pass after to search older SEC archives."
+        )
     candidates = filings if before is not None else filings[filings.index(newer) + 1 :]
     if before_cik:
         cik = before_cik.zfill(10)
+        earlier = client.get_sec_filings(
+            "CIK" + cik, form=form, provider="edgar", no_cache=no_cache
+        )
         candidates = [
             f
-            for f in client.get_sec_filings(
-                "CIK" + cik, form=form, provider="edgar", no_cache=no_cache
-            )
+            for f in client._with_archived(earlier, "CIK" + cik, form, before, no_cache)
             if f.cik == cik and f.accession and f.url and f.form_type == form
         ]
     older, _ = _pick_filing(candidates, before)
     if not older:
-        raise InsufficientDataError("No matching earlier report in recent submissions.")
+        raise InsufficientDataError(
+            "No matching earlier report. Pass before to search older SEC archives."
+        )
     if older.accession == newer.accession or older.filing_date >= newer.filing_date:
         raise InvalidArgumentError("Choose distinct reports with before filed earlier than after.")
     first, left = _source(client, older, section, no_cache)

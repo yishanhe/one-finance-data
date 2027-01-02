@@ -1713,13 +1713,40 @@ def build_server(
 
     @tool
     def get_sec_filings(
-        symbol: str, form: str | None = None, limit: int | None = 20
+        symbol: str,
+        form: str | None = None,
+        limit: int | None = 20,
+        archives: bool = False,
+        since: str | None = None,
+        until: str | None = None,
+        accession: str | None = None,
+        max_archives: int = 8,
     ) -> dict[str, Any]:
         """SEC filings by ticker or CIK plus ten digits. Comma-separated forms, e.g. "10-K,10-Q".
 
         EDGAR includes items, accession, period_end and accepted_at (UTC) when available.
+        The default list is the recent window of about 1,000 filings. Set archives
+        to fill limit from older SEC archives, or pass since, until (YYYY-MM-DD) or
+        accession. Then check metadata.submissions_coverage for gaps and raise
+        max_archives (up to 50) if request_capped.
         """
-        from onefinance.core.filing_history import filing_history
+        from onefinance.core.filing_history import archive_history, filing_history
+
+        if archives or since or until or accession:
+            return _call(
+                "filings",
+                lambda: c().get_sec_filing_history(
+                    symbol,
+                    form=form,
+                    since=since,
+                    until=until,
+                    accession=accession,
+                    limit=None if accession else limit,
+                    max_archives=max_archives,
+                ),
+                quality=lambda r: archive_history(r, form, None if accession or since else limit),
+                serialize=lambda r: _dump(r.filings),
+            )
 
         return _call(
             "filings",

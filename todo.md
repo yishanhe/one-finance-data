@@ -544,7 +544,7 @@ existing ofclient commands and sharing inputs across analyses.
     is unavailable when an older quarter is the newest usable result.
     Identify a comparable prior draft before using a first half absent from
     the final prospectus. Preserve both vintages and any restatements.
-- [ ] R132 **Archived SEC submissions** (History)
+- [x] R132 **Archived SEC submissions** (History)
   When the recent submissions window cannot cover an earlier accession or
   requested period, query the dated SEC submission archives for that CIK.
   Bound requests, deduplicate accessions and disclose unsearched ranges.

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 type UnavailabilityReason = Literal["provider_failure", "missing_document", "parse_failure"]
 type _SliceKey = tuple[date, date, str, str, float]
 type _Group = Literal["noncash", "working_capital"]
+type _Namespace = Literal["extension", "us-gaap"]
 
 _DAY = timedelta(days=1)
 _REASON_PRIORITY: dict[UnavailabilityReason, int] = {
@@ -75,6 +76,17 @@ class ResolutionResult:
 
 
 @dataclass(frozen=True, slots=True)
+class _Rule:
+    key: str
+    group: _Group
+    namespace: _Namespace
+    tag_pattern: re.Pattern[str]
+    label_pattern: re.Pattern[str]
+    overlaps: tuple[str, ...] = ()
+    blocked_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class _ExtractedLine:
     key: str
     group: _Group
@@ -82,6 +94,7 @@ class _ExtractedLine:
     sign_factor: int
     citation: StatementCitation
     overlaps: tuple[str, ...]
+    blocked_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,10 +112,11 @@ class _AccessionEvidence:
     unavailability: UnavailabilityReason | None = None
 
 
-_RULES: tuple[tuple[str, _Group, re.Pattern[str], re.Pattern[str], tuple[str, ...]], ...] = (
-    (
+_RULES: tuple[_Rule, ...] = (
+    _Rule(
         "depreciation_amortization_and_other",
         "noncash",
+        "extension",
         re.compile(r"Depreciation(?:Depletion)?(?:And)?AmortizationAndOther"),
         re.compile(r"depreciation,?\s+(?:depletion,?\s+)?amortization,?\s+and\s+other", re.I),
         (
@@ -111,9 +125,10 @@ _RULES: tuple[tuple[str, _Group, re.Pattern[str], re.Pattern[str], tuple[str, ..
             "other_noncash_income",
         ),
     ),
-    (
+    _Rule(
         "investment_and_derivative_gain_loss",
         "noncash",
+        "extension",
         re.compile(
             r"(?:Net|Recognized|Realized)?"
             r"(?:GainLoss|LossGain|GainsLosses|LossesGains)"
@@ -128,24 +143,131 @@ _RULES: tuple[tuple[str, _Group, re.Pattern[str], re.Pattern[str], tuple[str, ..
         ),
         ("investment_gain_loss",),
     ),
+    _Rule(
+        "unrealized_equity_investment_gain_loss",
+        "noncash",
+        "extension",
+        re.compile(
+            r"Unrealized(?:GainLoss|LossGain|GainsLosses|LossesGains)"
+            r"On(?:MarketableAndNonmarketable)?Equity(?:Investments|Securities)"
+        ),
+        re.compile(
+            r"unrealized\s+(?:loss(?:es)?\s*(?:and\s+)?\(gains?\)|\(loss(?:es)?\)\s*(?:and\s+)?gains?|"
+            r"gains?\s*(?:and\s+)?\(loss(?:es)?\)|\(gains?\)\s*(?:and\s+)?loss(?:es)?|"
+            r"loss(?:es)?\s+and\s+gains?|gains?\s+and\s+loss(?:es)?|gains?|loss(?:es)?)"
+            r"\s+on\s+equity\s+(?:investments|securities)",
+            re.I,
+        ),
+        blocked_by=("investment_gain_loss",),
+    ),
+    _Rule(
+        "depreciation_of_ppe",
+        "noncash",
+        "us-gaap",
+        re.compile(r"Depreciation"),
+        re.compile(r"depreciation(?:\s+of\s+property(?:,?\s+plant)?\s+and\s+equipment)?", re.I),
+        blocked_by=("depreciation_and_amortization", "depreciation_amortization_accretion"),
+    ),
+    _Rule(
+        "debt_and_equity_securities_gain_loss",
+        "noncash",
+        "us-gaap",
+        re.compile(r"DebtAndEquitySecuritiesGainLoss"),
+        re.compile(
+            r"(?:net\s+)?(?:loss(?:es)?\s*\(gains?\)|\(loss(?:es)?\)\s*gains?|"
+            r"gains?\s*\(loss(?:es)?\)|\(gains?\)\s*loss(?:es)?|"
+            r"loss(?:es)?\s+and\s+gains?|gains?\s+and\s+loss(?:es)?|gains?|loss(?:es)?)"
+            r"\s+on\s+(?:debt\s+and\s+equity|equity\s+and\s+debt)"
+            r"\s+securities(?:,\s*net)?",
+            re.I,
+        ),
+        blocked_by=("investment_gain_loss",),
+    ),
+    _Rule(
+        "long_lived_asset_impairment",
+        "noncash",
+        "us-gaap",
+        re.compile(r"ImpairmentOfLongLivedAssetsHeldForUse"),
+        re.compile(
+            r"impairment(?:\s+charges?)?\s+"
+            r"(?:of\s+long[- ]lived\s+assets|for\s+facilities\s+consolidation)",
+            re.I,
+        ),
+    ),
+    _Rule(
+        "increase_in_prepaid_and_other_assets",
+        "working_capital",
+        "us-gaap",
+        re.compile(r"IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets"),
+        re.compile(r"prepaid\s+expenses?\s+and\s+other(?:\s+current)?\s+assets", re.I),
+        overlaps=("increase_in_other_current_assets",),
+        blocked_by=("increase_in_other_operating_assets",),
+    ),
+    _Rule(
+        "increase_in_accrued_and_other_operating_liabilities",
+        "working_capital",
+        "us-gaap",
+        re.compile(r"IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities"),
+        re.compile(
+            r"accrued(?:\s+(?:expenses?|liabilities))?\s+and\s+"
+            r"other(?:\s+(?:current|operating))?\s+liabilities",
+            re.I,
+        ),
+        overlaps=(
+            "increase_in_accrued_liabilities",
+            "increase_in_other_operating_liabilities",
+            "increase_in_other_current_liabilities",
+        ),
+    ),
+    _Rule(
+        "increase_in_accounts_payable_trade",
+        "working_capital",
+        "us-gaap",
+        re.compile(r"IncreaseDecreaseInAccountsPayableTrade"),
+        re.compile(r"accounts?\s+payable(?:,?\s+trade)?", re.I),
+        blocked_by=("increase_in_payables",),
+    ),
+    _Rule(
+        "increase_in_income_taxes",
+        "working_capital",
+        "us-gaap",
+        re.compile(r"IncreaseDecreaseInIncomeTaxes"),
+        re.compile(r"(?:accrued\s+)?income\s+taxes(?:,\s*net)?", re.I),
+        overlaps=("increase_in_accrued_taxes", "increase_in_accrued_income_taxes"),
+    ),
+    _Rule(
+        "increase_in_accrued_revenue_share",
+        "working_capital",
+        "extension",
+        re.compile(r"IncreaseDecreaseInAccruedRevenueShare"),
+        re.compile(r"accrued\s+revenue\s+share", re.I),
+        blocked_by=("increase_in_accrued_liabilities",),
+    ),
 )
 
 
-FILING_CASH_EFFECTS = tuple(rule[0] for rule in _RULES)
+FILING_CASH_EFFECTS = tuple(rule.key for rule in _RULES)
 
 
-def _match_rule(
-    tag: str, label: str, section: str
-) -> tuple[str, _Group, re.Pattern[str], re.Pattern[str], tuple[str, ...]] | None:
+def _match_rule(tag: str, label: str, section: str) -> _Rule | None:
     match = _TAG_RE.fullmatch(tag)
-    if match is None or match[1].lower() in _STANDARD_PREFIXES:
+    if match is None:
         return None
+    prefix, local = match[1].lower(), match[2]
+    is_us_gaap = prefix == "us-gaap"
+    is_extension = prefix not in _STANDARD_PREFIXES
     clean = " ".join(label.split()).strip().rstrip(":")
     return next(
         (
             r
             for r in _RULES
-            if r[1] == section and r[2].fullmatch(match[2]) and r[3].fullmatch(clean)
+            if r.group == section
+            and (
+                (r.namespace == "us-gaap" and is_us_gaap)
+                or (r.namespace == "extension" and is_extension)
+            )
+            and r.tag_pattern.fullmatch(local)
+            and r.label_pattern.fullmatch(clean)
         ),
         None,
     )
@@ -319,7 +441,12 @@ def _extract_candidate(
         rule = _match_rule(tag, label, section)
         if rule is None:
             continue
-        rule_key, group, _tag_re, _label_re, overlaps = rule
+        rule_key, group, overlaps, blocked_by = (
+            rule.key,
+            rule.group,
+            rule.overlaps,
+            rule.blocked_by,
+        )
         if rule_key in adjustments or rule_key in ambiguous:
             ambiguous.add(rule_key)
             continue
@@ -349,7 +476,7 @@ def _extract_candidate(
             ),
         )
         adjustments[rule_key] = _ExtractedLine(
-            rule_key, group, effect, sign_factor, citation, overlaps
+            rule_key, group, effect, sign_factor, citation, overlaps, blocked_by
         )
 
     if fsum([cfo_disp, -ni_disp, *(-e for e in line_effects)]) != 0.0:
@@ -430,11 +557,23 @@ def _component_tags(ref: StatementCitation | None) -> tuple[str, str] | None:
 
 def _overlap_replaces(
     overlaps: tuple[str, ...],
+    blocked_by: tuple[str, ...],
     flow: CashFlow,
     existing_effects: Mapping[str, float],
     cur_tags: frozenset[str],
     prev_tags: frozenset[str] | None = None,
 ) -> tuple[str, ...] | None:
+    for blocker in blocked_by:
+        if blocker not in existing_effects:
+            continue
+        if prev_tags is None:
+            blocker_ref = flow.citations.get(blocker)
+            if blocker_ref is None or not blocker_ref.tag or blocker_ref.tag not in cur_tags:
+                return None
+        else:
+            tags = _component_tags(flow.citations.get(blocker))
+            if tags is None or tags[0] not in cur_tags or tags[1] not in prev_tags:
+                return None
     replaces: list[str] = []
     for part in overlaps:
         if part not in existing_effects:
@@ -547,11 +686,19 @@ class FilingCashAdjustmentResolver:
             return ResolutionResult(unavailability=error)
         if op is None or op.net_income != earnings or op.cfo != cfo:
             return ResolutionResult()
+        used_tags = {
+            ref.tag
+            for k in existing_effects
+            if (ref := flow.citations.get(k)) is not None and ref.tag
+        }
         results = [
             FilingCashAdjustment(a.key, a.group, a.effect, a.citation, replaces)
             for a in op.adjustments.values()
-            if (
-                replaces := _overlap_replaces(a.overlaps, flow, existing_effects, op.statement_tags)
+            if a.citation.tag not in used_tags
+            and (
+                replaces := _overlap_replaces(
+                    a.overlaps, a.blocked_by, flow, existing_effects, op.statement_tags
+                )
             )
             is not None
         ]
@@ -614,12 +761,20 @@ class FilingCashAdjustmentResolver:
             or cur_op.cfo - prev_op.cfo != cfo
         ):
             return ResolutionResult()
+        used_cur_tags: set[str] = set()
+        used_prev_tags: set[str] = set()
+        for k in existing_effects:
+            if (tags := _component_tags(flow.citations.get(k))) is not None:
+                used_cur_tags.add(tags[0])
+                used_prev_tags.add(tags[1])
         results: list[FilingCashAdjustment] = []
         for name, a_cur in cur_op.adjustments.items():
             a_prev = prev_op.adjustments.get(name)
             if (
                 a_prev is None
                 or a_cur.citation.tag != a_prev.citation.tag
+                or a_cur.citation.tag in used_cur_tags
+                or a_prev.citation.tag in used_prev_tags
                 or a_cur.group != a_prev.group
                 or (
                     a_cur.sign_factor
@@ -630,6 +785,7 @@ class FilingCashAdjustmentResolver:
                 continue
             replaces = _overlap_replaces(
                 a_cur.overlaps,
+                a_cur.blocked_by,
                 flow,
                 existing_effects,
                 cur_op.statement_tags,

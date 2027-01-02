@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -515,3 +515,555 @@ def test_programming_errors_not_masked() -> None:
     with patch("onefinance.core.filing_cash_adjustments.grids", side_effect=RuntimeError("bug")):
         with pytest.raises(RuntimeError, match="bug"):
             _run([_income(_FY, 100e6)], [_flow(_FY, 128e6, 10e6, 4e6)], client)
+
+
+type _RowVal = int | tuple[int, int] | Literal["zero_dash"]
+type _RowSpec = tuple[str, str] | tuple[str, str, list[_RowVal]]
+
+
+def _generic_ixbrl(
+    filing: SecFiling,
+    cols: list[tuple[tuple[date, date], str]],
+    rows: list[_RowSpec],
+) -> SecFilingDocument:
+    ctxs = "".join(
+        f'<xbrli:context id="C{i}"><xbrli:entity><xbrli:identifier '
+        f'scheme="http://www.sec.gov/CIK">{filing.cik}</xbrli:identifier></xbrli:entity>'
+        f"<xbrli:period><xbrli:startdate>{span[0]}</xbrli:startdate>"
+        f"<xbrli:enddate>{span[1]}</xbrli:enddate></xbrli:period></xbrli:context>"
+        for i, (span, _) in enumerate(cols)
+    )
+
+    def render_cell(i: int, tag: str, val: _RowVal) -> str:
+        if val == "zero_dash":
+            return (
+                f'<td><ix:nonFraction name="{tag}" contextRef="C{i}" unitRef="U0" '
+                f'format="ixt:fixed-zero" scale="6">—</ix:nonFraction></td>'
+            )
+        raw_v, disp_v = val if isinstance(val, tuple) else (val, val)
+        sign_attr = ' sign="-"' if raw_v < 0 else ""
+        ix = (
+            f'<ix:nonFraction name="{tag}" contextRef="C{i}" unitRef="U0" '
+            f'format="ixt:num-dot-decimal" scale="6"{sign_attr}>{abs(raw_v):,}</ix:nonFraction>'
+        )
+        return f"<td>({ix})</td>" if disp_v < 0 else f"<td>{ix}</td>"
+
+    body_rows = []
+    for spec in rows:
+        if len(spec) == 2:
+            body_rows.append(f"<tr><td>{spec[1]}</td></tr>")
+        else:
+            tag, label, vals = spec
+            cells = "".join(render_cell(i, tag, v) for i, v in enumerate(vals))
+            body_rows.append(f"<tr><td>{label}</td>{cells}</tr>")
+    headers = "".join(f"<th>{hdr}</th>" for _, hdr in cols)
+    html = (
+        f'<html><body><ix:header><ix:resources>{ctxs}<xbrli:unit id="U0">'
+        f"<xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit></ix:resources></ix:header>"
+        f"<p>CONSOLIDATED STATEMENTS OF CASH FLOWS</p>"
+        f"<table><tr><td>(In millions)</td>{headers}</tr>{''.join(body_rows)}</table></body></html>"
+    )
+    assert filing.url
+    return doc(filing.url, html, "cash flows").model_copy(
+        update={"symbol": _SYM, "fetched_at": _NOW}
+    )
+
+
+def _generic_flow(
+    span: tuple[date, date],
+    cfo: float,
+    *,
+    period_kind: str = "annual",
+    accession: str = _ACC_10K,
+    effects: dict[str, tuple[str, float]] | None = None,
+    derived: tuple[tuple[date, date], date, float, float] | None = None,
+    derived_effects: dict[str, tuple[str, float, float]] | None = None,
+) -> CashFlow:
+    base = row_fixture().cashflow
+    assert base is not None
+    cleared: dict[str, Any] = {
+        k: None
+        for k in (
+            "capital_expenditure",
+            "depreciation_and_amortization",
+            "depreciation_amortization_accretion",
+            "stock_based_compensation",
+            "deferred_tax_adjustment",
+            "deferred_tax_expense",
+            "other_noncash_income",
+            "investment_gain_loss",
+            "increase_in_receivables",
+            "increase_in_inventory",
+            "increase_in_other_operating_assets",
+            "increase_in_payables",
+            "increase_in_accrued_liabilities",
+        )
+    }
+    citations: dict[str, StatementCitation] = {}
+
+    def make_derived_cite(tag: str, cur_v: float, prev_v: float) -> StatementCitation:
+        assert derived is not None
+        prev_span, prev_filed, _, _ = derived
+        cur_span = (prev_span[0], span[1])
+        return StatementCitation(
+            unit="USD",
+            cik=_CIK,
+            start=span[0],
+            end=span[1],
+            formula="current - previous",
+            inputs=("current", "previous"),
+            components={
+                "current": StatementFact(
+                    unit="USD",
+                    cik=_CIK,
+                    tag=tag,
+                    accession=_ACC_10K,
+                    start=cur_span[0],
+                    end=cur_span[1],
+                    filed=_F10K.filing_date,
+                    raw_value=cur_v,
+                ),
+                "previous": StatementFact(
+                    unit="USD",
+                    cik=_CIK,
+                    tag=tag,
+                    accession=_ACC_9M,
+                    start=prev_span[0],
+                    end=prev_span[1],
+                    filed=prev_filed,
+                    raw_value=prev_v,
+                ),
+            },
+        )
+
+    cfo_tag = "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+    if derived is None:
+        citations["operating_cash_flow"] = StatementCitation(
+            unit="USD",
+            cik=_CIK,
+            source_field="operating_cash_flow",
+            raw_value=cfo,
+            start=span[0],
+            end=span[1],
+            tag=cfo_tag,
+            accession=accession,
+        )
+        for field_name, (tag, val) in (effects or {}).items():
+            cleared[field_name] = val
+            citations[field_name] = StatementCitation(
+                unit="USD",
+                cik=_CIK,
+                source_field=field_name,
+                raw_value=val,
+                start=span[0],
+                end=span[1],
+                tag=tag,
+                accession=accession,
+            )
+    else:
+        citations["operating_cash_flow"] = make_derived_cite(cfo_tag, derived[2], derived[3])
+        for field_name, (tag, cur_v, prev_v) in (derived_effects or {}).items():
+            cleared[field_name] = cur_v - prev_v
+            citations[field_name] = make_derived_cite(tag, cur_v, prev_v)
+
+    return base.model_copy(
+        update=dict(
+            symbol=_SYM,
+            source="edgar",
+            period_kind=period_kind,
+            fiscal_start=span[0],
+            fiscal_date=span[1],
+            currency="USD",
+            currency_confirmed=True,
+            operating_cash_flow=cfo,
+            citations=citations,
+            **cleared,
+        )
+    )
+
+
+def test_working_capital_and_partial_derived_quarter() -> None:
+    fy_doc = _generic_ixbrl(
+        _F10K,
+        [(_FY, "FY26")],
+        [
+            ("us-gaap:NetIncomeLoss", "Net income", [100]),
+            ("heading", "Changes in operating assets and liabilities:"),
+            (
+                "us-gaap:IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+                "Prepaid expenses and other assets",
+                [(-577, 577)],
+            ),
+            (
+                "us-gaap:IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities",
+                "Accrued and other current liabilities",
+                [5257],
+            ),
+            ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "Operating cash", [5934]),
+        ],
+    )
+    p_fy = _run(
+        [_income(_FY, 100e6)],
+        [_generic_flow(_FY, 5934e6)],
+        _client([_F10K], {_F10K_URL: fy_doc}),
+    ).periods[0]
+    assert p_fy.net_to_cash.status == "balanced" and p_fy.net_to_cash.residual == 0.0
+    assert p_fy.metrics["working_capital_observed_cash_effect"] == 5834e6
+    prepaid = p_fy.inputs["increase_in_prepaid_and_other_assets"].citation
+    accrued = p_fy.inputs["increase_in_accrued_and_other_operating_liabilities"].citation
+    assert prepaid.raw_value == -577e6 and prepaid.formula == "-raw_value"
+    assert prepaid.cell is not None and prepaid.cell.displayed == "577"
+    assert accrued.raw_value == 5257e6 and accrued.formula is None
+    assert accrued.cell is not None and accrued.cell.displayed == "5,257"
+
+    m9_doc = _generic_ixbrl(
+        _F10K,
+        [(_FY, "9M")],
+        [
+            ("us-gaap:NetIncomeLoss", "Net income", [1000]),
+            (
+                "us-gaap:UnrealizedGainLossOnDerivatives",
+                "Losses from derivatives, net",
+                [(-829, 829)],
+            ),
+            ("heading", "Changes in operating assets and liabilities:"),
+            (
+                "us-gaap:IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+                "Prepaid expenses and other assets",
+                [(7846, -7846)],
+            ),
+            (
+                "us-gaap:IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities",
+                "Accrued and other current liabilities",
+                [9666],
+            ),
+            ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "Operating cash", [3649]),
+        ],
+    )
+    m6_doc = _generic_ixbrl(
+        _F9M,
+        [(_M9, "6M")],
+        [
+            ("us-gaap:NetIncomeLoss", "Net income", [700]),
+            ("heading", "Changes in operating assets and liabilities:"),
+            (
+                "us-gaap:IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+                "Prepaid expenses and other assets",
+                [(6480, -6480)],
+            ),
+            (
+                "us-gaap:IncreaseDecreaseInAccruedLiabilitiesAndOtherOperatingLiabilities",
+                "Accrued and other current liabilities",
+                [8015],
+            ),
+            ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "Operating cash", [2235]),
+        ],
+    )
+    p_q3 = _run(
+        [_income(_Q4, 300e6, "quarterly")],
+        [
+            _generic_flow(
+                _Q4,
+                1414e6,
+                period_kind="quarterly",
+                derived=(_M9, _F9M.filing_date, 3649e6, 2235e6),
+            )
+        ],
+        _client([_F10K, _F9M], {_F10K_URL: m9_doc, _F9M_URL: m6_doc}),
+    ).periods[0]
+    assert p_q3.net_to_cash.status == "unexplained" and p_q3.net_to_cash.residual == 829e6
+    assert p_q3.net_to_cash.effects["increase_in_prepaid_and_other_assets"] == -1366e6
+    assert p_q3.net_to_cash.effects["increase_in_accrued_and_other_operating_liabilities"] == 1651e6
+    assert (
+        p_q3.inputs["increase_in_prepaid_and_other_assets"].citation.formula == "previous - current"
+    )
+    assert (
+        p_q3.inputs["increase_in_accrued_and_other_operating_liabilities"].citation.formula
+        == "current - previous"
+    )
+
+
+@pytest.mark.parametrize("case", ["meta", "googl"])
+def test_meta_and_googl_operating_adjustments(case: str) -> None:
+    if case == "meta":
+        ix_doc = _generic_ixbrl(
+            _F10K,
+            [(_FY, "2025"), (_FY25, "2024")],
+            [
+                ("us-gaap:NetIncomeLoss", "Net income", [100, 80]),
+                (
+                    "us-gaap:ImpairmentOfLongLivedAssetsHeldForUse",
+                    "Impairment charges for facilities consolidation",
+                    ["zero_dash", 383],
+                ),
+                (
+                    "meta:UnrealizedGainLossOnMarketableAndNonmarketableEquityInvestments",
+                    "Unrealized (gain) and loss on equity investments",
+                    [(50, -50), (-20, 20)],
+                ),
+                ("heading", "Changes in operating assets and liabilities:"),
+                (
+                    "us-gaap:IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+                    "Prepaid expenses and other current assets",
+                    [(30, -30), (-15, 15)],
+                ),
+                (
+                    "us-gaap:IncreaseDecreaseInOtherOperatingAssets",
+                    "Other assets",
+                    [(10, -10), (5, -5)],
+                ),
+                (
+                    "us-gaap:IncreaseDecreaseInAccountsPayableTrade",
+                    "Accounts payable",
+                    [40, -10],
+                ),
+                ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "Operating cash", [50, 483]),
+            ],
+        )
+        q = _run(
+            [_income(_FY, 100e6), _income(_FY25, 80e6)],
+            [
+                _generic_flow(
+                    _FY,
+                    50e6,
+                    effects={
+                        "increase_in_other_operating_assets": (
+                            "us-gaap:IncreaseDecreaseInOtherOperatingAssets",
+                            10e6,
+                        )
+                    },
+                ),
+                _generic_flow(
+                    _FY25,
+                    483e6,
+                    effects={
+                        "increase_in_other_operating_assets": (
+                            "us-gaap:IncreaseDecreaseInOtherOperatingAssets",
+                            5e6,
+                        )
+                    },
+                ),
+            ],
+            _client([_F10K], {_F10K_URL: ix_doc}),
+        )
+        p25, p24 = q.periods
+        assert p25.net_to_cash.status == "balanced" and p25.net_to_cash.residual == 0.0
+        assert p24.net_to_cash.status == "balanced" and p24.net_to_cash.residual == 0.0
+        imp25 = p25.inputs["long_lived_asset_impairment"].citation
+        assert imp25.raw_value == 0.0 and imp25.cell is not None and imp25.cell.displayed == "—"
+        assert p24.net_to_cash.effects["long_lived_asset_impairment"] == 383e6
+        assert p25.net_to_cash.effects["unrealized_equity_investment_gain_loss"] == -50e6
+        assert p24.net_to_cash.effects["unrealized_equity_investment_gain_loss"] == 20e6
+        assert p25.net_to_cash.effects["increase_in_prepaid_and_other_assets"] == -30e6
+        assert p25.net_to_cash.effects["increase_in_accounts_payable_trade"] == 40e6
+    else:
+        ix_doc = _generic_ixbrl(
+            _F10K,
+            [(_FY, "2025")],
+            [
+                ("us-gaap:NetIncomeLoss", "Net income", [100]),
+                ("us-gaap:Depreciation", "Depreciation of property and equipment", [200]),
+                (
+                    "us-gaap:DebtAndEquitySecuritiesGainLoss",
+                    "Loss (gain) on debt and equity securities, net",
+                    [(50, -50)],
+                ),
+                ("heading", "Changes in operating assets and liabilities:"),
+                ("us-gaap:IncreaseDecreaseInIncomeTaxes", "Income taxes, net", [(-3226, -3226)]),
+                (
+                    "us-gaap:IncreaseDecreaseInAccruedLiabilities",
+                    "Accrued expenses and other liabilities",
+                    [150],
+                ),
+                (
+                    "goog:IncreaseDecreaseInAccruedRevenueShare",
+                    "Accrued revenue share",
+                    [90],
+                ),
+                (
+                    "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+                    "Operating cash",
+                    [-2736],
+                ),
+            ],
+        )
+        p = _run(
+            [_income(_FY, 100e6)],
+            [
+                _generic_flow(
+                    _FY,
+                    -2736e6,
+                    effects={
+                        "increase_in_accrued_liabilities": (
+                            "us-gaap:IncreaseDecreaseInAccruedLiabilities",
+                            150e6,
+                        )
+                    },
+                )
+            ],
+            _client([_F10K], {_F10K_URL: ix_doc}),
+        ).periods[0]
+        assert p.net_to_cash.status == "balanced" and p.net_to_cash.residual == 0.0
+        assert p.net_to_cash.effects["depreciation_of_ppe"] == 200e6
+        sec = p.inputs["debt_and_equity_securities_gain_loss"].citation
+        assert sec.raw_value == 50e6 and sec.formula == "-raw_value"
+        tax = p.inputs["increase_in_income_taxes"].citation
+        assert tax.raw_value == -3226e6 and tax.formula is None
+        assert tax.cell is not None and tax.cell.displayed == "(3,226)"
+        assert p.net_to_cash.effects["increase_in_accrued_revenue_share"] == 90e6
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_status", "expected_residual", "forbidden_keys"),
+    [
+        ("wrong_ns_depreciation", "unexplained", 200e6, {"depreciation_of_ppe"}),
+        ("wrong_ns_rev_share", "unexplained", 90e6, {"increase_in_accrued_revenue_share"}),
+        ("wrong_section_prepaid", "unexplained", -30e6, {"increase_in_prepaid_and_other_assets"}),
+        ("wrong_section_depreciation", "unexplained", 200e6, {"depreciation_of_ppe"}),
+        ("mismatched_label", "unexplained", 200e6, {"depreciation_of_ppe"}),
+        ("blocked_off_statement_da", "unexplained", 150e6, {"depreciation_of_ppe"}),
+        (
+            "blocked_off_statement_inv",
+            "unexplained",
+            -60e6,
+            {"debt_and_equity_securities_gain_loss", "unrealized_equity_investment_gain_loss"},
+        ),
+        ("blocked_off_statement_ap", "unexplained", 30e6, {"increase_in_accounts_payable_trade"}),
+        ("same_tag_dedup_direct", "balanced", 0.0, {"increase_in_accounts_payable_trade"}),
+        ("same_tag_dedup_derived", "balanced", 0.0, {"increase_in_accounts_payable_trade"}),
+    ],
+)
+def test_r149_guardrails_prevent_double_counting_and_scope_errors(
+    mode: str, expected_status: str, expected_residual: float, forbidden_keys: set[str]
+) -> None:
+    ni_row: _RowSpec = ("us-gaap:NetIncomeLoss", "Net income", [100])
+    wc_hdr: _RowSpec = ("heading", "Changes in operating assets and liabilities:")
+    effects: dict[str, tuple[str, float]] = {}
+
+    if mode == "same_tag_dedup_derived":
+        docs = {
+            _F10K_URL: _generic_ixbrl(
+                _F10K,
+                [(_FY, "FY")],
+                [
+                    ni_row,
+                    wc_hdr,
+                    ("us-gaap:IncreaseDecreaseInAccountsPayableTrade", "Accounts payable", [100]),
+                    ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "CFO", [200]),
+                ],
+            ),
+            _F9M_URL: _generic_ixbrl(
+                _F9M,
+                [(_M9, "9M")],
+                [
+                    ("us-gaap:NetIncomeLoss", "Net income", [75]),
+                    wc_hdr,
+                    ("us-gaap:IncreaseDecreaseInAccountsPayableTrade", "Accounts payable", [60]),
+                    ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "CFO", [135]),
+                ],
+            ),
+        }
+        p = _run(
+            [_income(_Q4, 25e6, "quarterly")],
+            [
+                _generic_flow(
+                    _Q4,
+                    65e6,
+                    period_kind="quarterly",
+                    derived=(_M9, _F9M.filing_date, 200e6, 135e6),
+                    derived_effects={
+                        "increase_in_payables": (
+                            "us-gaap:IncreaseDecreaseInAccountsPayableTrade",
+                            100e6,
+                            60e6,
+                        )
+                    },
+                )
+            ],
+            _client([_F10K, _F9M], docs),
+        ).periods[0]
+        assert p.net_to_cash.status == expected_status
+        assert p.net_to_cash.residual == expected_residual
+        assert not (forbidden_keys & p.net_to_cash.effects.keys())
+        return
+
+    if mode == "wrong_ns_depreciation":
+        rows: list[_RowSpec] = [
+            ni_row,
+            ("xyz:Depreciation", "Depreciation of property and equipment", [200]),
+        ]
+        cfo = 300
+    elif mode == "wrong_ns_rev_share":
+        rows = [
+            ni_row,
+            wc_hdr,
+            ("us-gaap:IncreaseDecreaseInAccruedRevenueShare", "Accrued revenue share", [90]),
+        ]
+        cfo = 190
+    elif mode == "wrong_section_prepaid":
+        rows = [
+            ni_row,
+            (
+                "us-gaap:IncreaseDecreaseInPrepaidDeferredExpenseAndOtherAssets",
+                "Prepaid expenses and other assets",
+                [(30, -30)],
+            ),
+            wc_hdr,
+        ]
+        cfo = 70
+    elif mode == "wrong_section_depreciation":
+        rows = [
+            ni_row,
+            wc_hdr,
+            ("us-gaap:Depreciation", "Depreciation of property and equipment", [200]),
+        ]
+        cfo = 300
+    elif mode == "mismatched_label":
+        rows = [ni_row, ("us-gaap:Depreciation", "Amortization", [200])]
+        cfo = 300
+    elif mode == "blocked_off_statement_da":
+        rows = [ni_row, ("us-gaap:Depreciation", "Depreciation of property and equipment", [200])]
+        cfo = 300
+        effects["depreciation_and_amortization"] = ("us-gaap:DepreciationAndAmortization", 50e6)
+    elif mode == "blocked_off_statement_inv":
+        rows = [
+            ni_row,
+            (
+                "us-gaap:DebtAndEquitySecuritiesGainLoss",
+                "Loss (gain) on debt and equity securities, net",
+                [(50, -50)],
+            ),
+            (
+                "meta:UnrealizedGainLossOnMarketableAndNonmarketableEquityInvestments",
+                "Unrealized gain on equity investments",
+                [(20, -20)],
+            ),
+        ]
+        cfo = 30
+        effects["investment_gain_loss"] = ("us-gaap:GainLossOnInvestments", 10e6)
+    elif mode == "blocked_off_statement_ap":
+        rows = [
+            ni_row,
+            wc_hdr,
+            ("us-gaap:IncreaseDecreaseInAccountsPayableTrade", "Accounts payable", [40]),
+        ]
+        cfo = 140
+        effects["increase_in_payables"] = ("us-gaap:IncreaseDecreaseInAccountsPayable", 10e6)
+    else:
+        rows = [
+            ni_row,
+            wc_hdr,
+            ("us-gaap:IncreaseDecreaseInAccountsPayableTrade", "Accounts payable", [40]),
+        ]
+        cfo = 140
+        effects["increase_in_payables"] = ("us-gaap:IncreaseDecreaseInAccountsPayableTrade", 40e6)
+
+    rows.append(("us-gaap:NetCashProvidedByUsedInOperatingActivities", "CFO", [cfo]))
+    p = _run(
+        [_income(_FY, 100e6)],
+        [_generic_flow(_FY, cfo * 1e6, effects=effects)],
+        _client([_F10K], {_F10K_URL: _generic_ixbrl(_F10K, [(_FY, "FY")], rows)}),
+    ).periods[0]
+    assert p.net_to_cash.status == expected_status
+    assert p.net_to_cash.residual == expected_residual
+    assert not (forbidden_keys & p.net_to_cash.effects.keys())

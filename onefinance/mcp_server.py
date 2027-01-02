@@ -486,7 +486,7 @@ def build_server(
 
         Inspect annual roic_debt for opening and closing debt evidence or exclusions.
         Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
-        This may fetch SEC filings to verify combined operating cash adjustments.
+        This may fetch SEC filings to verify operating cash adjustments.
         Set allocation=true for payouts, reinvestment and debt reduction versus positive FCF.
         Quarterly share changes across filings require verified split history
         and a same-filing comparison. Inspect share_basis for evidence or exclusions.

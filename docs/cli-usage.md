@@ -1710,13 +1710,17 @@ derived quarters. Check `exclusions` for absent or incompatible evidence.
   Combined balances take precedence over overlapping components. A cash
   flow deferred tax adjustment takes precedence over deferred tax expense.
   If company facts leave a difference, the client can fetch the cited
-  EDGAR filings to verify two combined lines, `depreciation_amortization_and_other`
-  and `investment_and_derivative_gain_loss`. The displayed cash flow signs
-  determine their effects. Each statement must reconcile from net income
-  to operating cash. Derived quarters require matching year-to-date lines
-  in both filings. See `inputs` for the original cells and `exclusions`
-  for overlapping contributions removed from the sum.
-  Unverified lines leave the partial sum and residual visible.
+  EDGAR filings to verify the rows listed under `filing_cash_adjustments`
+  in `capabilities`. They cover combined depreciation, investment gains,
+  impairment, prepaid assets, accrued liabilities, trade payables, income
+  taxes and revenue share. The displayed cash flow signs determine their
+  effects. Each statement must reconcile from net income to operating
+  cash. Derived quarters require matching year-to-date lines in both
+  filings. See `inputs` for the original cells and `exclusions` for
+  overlapping contributions removed from the sum.
+  Unverified lines leave the partial sum and residual visible. A verified
+  row can increase the residual when other rows remain unmatched, because
+  the missing amounts no longer offset each other.
   `exclusions.filing_cash_adjustments` reports `missing_document`,
   `provider_failure` or `parse_failure` when evidence cannot be retrieved
   or parsed.

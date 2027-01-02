@@ -453,7 +453,7 @@ existing ofclient commands and sharing inputs across analyses.
   commercial paper exhausts short borrowings or an issuer explicitly
   discloses no other borrowings. Preserve separate finance lease amounts
   and identify overlaps before offering lease-inclusive ROIC.
-- [ ] R149 **Unexplained operating cash movements** (Adapter)
+- [x] R149 **Unexplained operating cash movements** (Adapter)
   Compare NVDA's residual with its filed operating cash flow rows. Check
   other issuers for unmapped working capital and noncash adjustments.
   Extend R144 only where the displayed label, sign and scope reconcile.

@@ -12,6 +12,11 @@ def test_source_range() -> None:
     bad = breadth(0, 2, -1, 1.9)
     assert bad.issue == "inverted_range" and bad.dispersion is None and bad.contributors is None
     assert breadth(5, 1, 3, 1).issue == "center_outside_range"
+    # A reported standard deviation is kept apart from the range.
+    sd = breadth(2, 1, 3, 9, reported_stddev=0.4)
+    assert sd.reported_stddev == 0.4 and sd.dispersion == 2
+    assert breadth(2, 1, 3, 9).reported_stddev is None
+    assert breadth(2, 1, 3, 9, reported_stddev=-0.4).reported_stddev is None
 
 
 def test_av_breadth() -> None:
@@ -49,12 +54,18 @@ def test_fmp_and_finnhub() -> None:
                 ebitdaAvg=7,
                 ebitdaHigh=8,
                 ebitdaLow=6,
+                sgaExpenseAvg=5,
+                sgaExpenseHigh=6,
+                sgaExpenseLow=4,
             )
         ],
     ):
         row = fmp.get_forward_estimates("abc")[0]
     assert row.consensus["eps"].contributors == 9 and row.consensus["revenue"].mean == 12
     assert row.consensus["ebitda"].dispersion == 2 and row.consensus["ebitda"].contributors is None
+    # FMP dates SG&A expense estimates but reports no contributor count for them.
+    assert row.consensus["sga_expense"].mean == 5
+    assert row.consensus["sga_expense"].contributors is None
     fh = FinnhubProvider(api_key="test")
     with patch.object(
         fh,

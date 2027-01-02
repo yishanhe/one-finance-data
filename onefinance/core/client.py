@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.consensus_sources import ConsensusSources
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -3350,6 +3351,28 @@ class OneFinanceClient:
 
         return build_social(symbol, inputs)
 
+    def get_consensus_sources(
+        self,
+        symbol: str,
+        *,
+        inputs: list[dict[str, Any]] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> ConsensusSources:
+        """Dated consensus per source, incl. caller DPS/margin/segment rows.
+
+        Provider rows keep their definition and unit when stated. Caller
+        rows require fiscal_date, frequency, metric, as_of, source,
+        definition and unit; contributor rows carry contributor and value.
+        Reported standard deviation, computed standard deviation and range
+        width stay separate, and missing categories are disclosed.
+        """
+        from onefinance.core.consensus_sources import build_consensus_sources
+
+        return build_consensus_sources(
+            self, symbol, inputs=inputs, provider=provider, no_cache=no_cache
+        )
+
     def get_market_sentiment(
         self,
         *,
@@ -3779,7 +3802,7 @@ class OneFinanceClient:
             ttl=ttl,
             no_cache=no_cache,
             provider=provider,
-            key_params={"provider": provider, "breadth": 1},
+            key_params={"provider": provider, "breadth": 2},
             fetch_fn=lambda p, sym: _require_rows(
                 [
                     row

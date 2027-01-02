@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
+    from onefinance.core.consensus_sources import ConsensusSources
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -1697,6 +1698,23 @@ class AsyncOneFinanceClient:
 
     async def get_social_discussion(self, symbol: str, *, inputs: dict[str, Any]) -> SocialReport:
         return await asyncio.to_thread(self._client.get_social_discussion, symbol, inputs=inputs)
+
+    async def get_consensus_sources(
+        self,
+        symbol: str,
+        *,
+        inputs: list[dict[str, Any]] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> ConsensusSources:
+        """Dated consensus per source, incl. caller DPS/margin/segment rows."""
+        return await asyncio.to_thread(
+            self._client.get_consensus_sources,
+            symbol,
+            inputs=inputs,
+            provider=provider,
+            no_cache=no_cache,
+        )
 
     async def get_market_sentiment(
         self,

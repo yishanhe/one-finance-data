@@ -2246,6 +2246,31 @@ def build_server(
         )
 
     @tool
+    def get_consensus_sources(
+        symbol: str,
+        inputs: list[dict[str, Any]] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Dated consensus per source and definition, with coverage disclosure.
+
+        Provider estimates are merged with optional caller rows for metrics
+        no provider reports (dps, gross/operating/net margin, segment
+        revenue/operating income, contributor-level values). Caller rows
+        require fiscal_date, frequency, metric, as_of with offset, source,
+        definition and unit; contributor rows carry contributor and value.
+        reported_stddev, computed_stddev and range_width are separate and
+        never derived from each other. Absent categories say so in coverage.
+        """
+        return _call(
+            "consensus-sources",
+            lambda: c().get_consensus_sources(
+                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_market_sentiment() -> dict[str, Any]:
         """Market-wide put/call ratios (equity, index, total) from Cboe."""
         return _call("sentiment", lambda: c().get_market_sentiment())

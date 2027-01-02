@@ -4952,6 +4952,64 @@ def social(
     )
 
 
+@app.command("consensus-sources")
+def consensus_sources(
+    symbol: str = typer.Argument(..., help="Ticker symbol."),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON array of caller dated estimate rows (DPS, margin, segment, "
+        "contributor-level). Use - for stdin.",
+    ),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    no_cache: bool = no_cache_option(),
+    fields: str | None = fields_option(),
+    fmt: str = output_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Dated consensus per source and definition, with coverage disclosure.
+
+    Provider rows merge with caller rows for metrics no provider reports.
+    Caller rows require fiscal_date, frequency, metric, as_of with offset,
+    source, definition and unit; contributor rows carry contributor and
+    value. reported_stddev, computed_stddev and range_width are separate
+    and never derived from each other. Absent categories say so.
+
+    EXAMPLES
+      ofclient consensus-sources MSFT --provider fmp
+      ofclient consensus-sources MSFT --inputs estimates.json --fields coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) else raw
+            if not isinstance(inputs, list):
+                raise InvalidArgumentError("Expected an array of caller estimate rows.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_consensus_sources(
+                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "consensus-sources",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("consensus-sources", exc)
+
+
 @app.command()
 def sentiment(
     no_cache: bool = no_cache_option(),

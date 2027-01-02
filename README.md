@@ -1731,9 +1731,32 @@ or `get_forward_estimates("MSFT", provider="alpha_vantage")` returns dated
 quarterly and annual rows, including old periods. Yahoo, Finnhub and FMP
 also expose per-metric `consensus`. The existing EPS and revenue estimates
 remain means. Each metric carries its own contributor count, low, high,
-mean, reported median, range (`dispersion` = high − low) and consistency
-issue. Unreported fields stay null. FMP can also supply EBITDA, EBIT and
-net income. No DPS, segment or margin forecasts are inferred from totals.
+mean, reported median, range (`dispersion` = high − low), a source-reported
+standard deviation (`reported_stddev`, never derived from the range) and
+consistency issue. Unreported fields stay null. FMP can also supply EBITDA,
+EBIT, net income and SG&A expense. No DPS, segment or margin forecasts are
+inferred from totals.
+
+**Additional consensus sources.** `ofclient consensus-sources MSFT --provider fmp`
+or `get_consensus_sources("MSFT", provider="fmp")` lists dated consensus per
+source and definition, with a `coverage` block for dated, DPS, margin,
+segment, contributor-level and reported-stddev categories. A live check on
+2027-01-02 found no configured provider reporting dated DPS, margin or
+segment estimates, contributor-level values or a standard deviation (FMP
+dates annual EPS/revenue/EBITDA/EBIT/net income/SG&A; Alpha Vantage dates
+EPS/revenue; Yahoo gives horizon labels only; Finnhub estimates answer 403
+on the free plan; Twelve Data has none), so those arrive as caller rows:
+`ofclient consensus-sources MSFT --inputs estimates.json` takes an array of
+rows with `fiscal_date`, `frequency`, `metric` (`dps`, `gross_margin`,
+`operating_margin`, `net_margin`, `segment_revenue`,
+`segment_operating_income`, or a provider metric), `segment` for segment
+metrics, offset-aware `as_of`, `source`, verbatim `definition` and `unit`.
+Aggregate rows carry mean/median/low/high/`reported_stddev`/`contributors`;
+contributor rows carry `contributor` and `value` and are aggregated with a
+sample `computed_stddev`. `reported_stddev`, `computed_stddev` and
+`range_width` are separate fields and are never derived from each other;
+values are never rescaled between units, and absent categories are
+disclosed in `coverage` instead of filled.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

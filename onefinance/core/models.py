@@ -487,7 +487,12 @@ class EarningsRecord(_FiscalRecord):
 
 
 class ConsensusMetric(FinanceModel):
-    """Dispersion is the high minus low in source units."""
+    """Dispersion is the high minus low in source units.
+
+    ``reported_stddev`` is a standard deviation the source itself published.
+    It is never derived from the range, and the range is never derived from
+    it; either may be present without the other.
+    """
 
     mean: float | None = None
     median: float | None = None
@@ -495,6 +500,7 @@ class ConsensusMetric(FinanceModel):
     high: float | None = None
     contributors: int | None = None
     dispersion: float | None = None
+    reported_stddev: float | None = None
     issue: str | None = None
 
 

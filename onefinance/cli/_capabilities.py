@@ -59,6 +59,7 @@ _FRESHNESS: dict[str, str] = {
     "treasury": "A",
     "earnings-date": "A",
     "estimates": "A",
+    "consensus-sources": "A",
     "quote": "B",
     "quotes": "B",
     "options": "B",
@@ -323,6 +324,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "dcf-model": [
         "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
         "--wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120"
+    ],
+    "consensus-sources": [
+        "ofclient consensus-sources MSFT --provider fmp",
+        "ofclient consensus-sources MSFT --inputs estimates.json --fields coverage",
     ],
     "social": [
         "ofclient social ABC --input posts.json",
@@ -1205,6 +1210,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
+    from onefinance.core.consensus_sources import ConsensusSources
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.evidence import (
@@ -1282,6 +1288,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "short-interest": m.ShortInterest,
         "sentiment": m.MarketSentiment,
         "social": SocialReport,
+        "consensus-sources": ConsensusSources,
         "sector": m.SectorInfo,
         "analyst": m.AnalystData,
         "dcf": m.DCFValuation,
@@ -1432,6 +1439,24 @@ def _output_contract(name: str) -> dict[str, Any]:
                 mcp_tool="get_volatility",
                 sessions=WINDOWS,
                 window_fields=describe(RealizedWindow)["fields"],
+            )
+        if name == "consensus-sources":
+            from onefinance.core.consensus_sources import (
+                CallerEstimate,
+                ConsensusEntry,
+                Coverage,
+            )
+
+            base.update(
+                python_method="get_consensus_sources",
+                mcp_tool="get_consensus_sources",
+                input_schema=CallerEstimate.model_json_schema(),
+                entry_fields=describe(ConsensusEntry)["fields"],
+                coverage_fields=describe(Coverage)["fields"],
+                coverage="Dated provider rows plus caller DPS/margin/segment/"
+                "contributor rows; absent categories are disclosed, and "
+                "reported_stddev, computed_stddev and range_width are "
+                "separate fields, never derived from each other.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

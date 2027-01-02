@@ -576,7 +576,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.
   Require explicit FX and listing conversions for cross-border comparisons.
-- [ ] R108 **Additional consensus sources** (Source)
+- [x] R108 **Additional consensus sources** (Source)
   Find dated DPS, margin, segment and contributor-level estimates. Preserve
   source definitions and distinguish reported standard deviation from range.
 - [ ] R107 **Historical enterprise value bands** (History)

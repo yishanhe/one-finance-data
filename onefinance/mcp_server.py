@@ -259,6 +259,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_performance",
         "get_action_history",
         "get_statement_check",
+        "get_trends",
         "get_financials",
         "get_ratios",
         "get_earnings_preview",
@@ -458,7 +459,8 @@ def build_server(
         Inspect annual roic_debt for opening and closing debt evidence or exclusions.
         Set quality=true for cited earnings and cash bridges, accruals and the cash cycle.
         Set allocation=true for payouts, reinvestment and debt reduction versus positive FCF.
-        Net share changes require counts on the same filing basis.
+        Quarterly share changes across filings require verified split history
+        and a same-filing comparison. Inspect share_basis for evidence or exclusions.
         Use limit=4 for four consecutive quarterly observations, subject to coverage.
         """
         return _call(

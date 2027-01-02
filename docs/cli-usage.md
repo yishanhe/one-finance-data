@@ -1512,6 +1512,7 @@ about whether the expense recurred.
 
 ```bash
 ofclient trends AAPL --allocation --fields allocation.0.metrics
+ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis
 ofclient trends MSFT --quality --allocation --limit 4 --fields allocation.0.to_fcf
 ```
 
@@ -1527,10 +1528,18 @@ asset outlay can give `cash_after_productive_asset_purchases` separately.
   are reported, `buybacks_less_issuance_proceeds` shows the net cash outlay.
 - `net_share_change` is closing less opening common shares outstanding.
   `net_share_change_pct` uses opening shares. A positive change indicates
-  net issuance on the reported basis. The two counts must share a filing
-  accession and split basis. If filings differ, inspect the reported
-  counts and exclusion. Some quarterly filings lack a comparable opening
-  count. Weighted shares and repurchase dollars cannot fill that gap.
+  net issuance on a comparable share basis. Check `share_basis.method`.
+  A pair from one filing takes priority. For quarterly counts from separate
+  filings, the client checks EDGAR filing dates and revisions, share class
+  and treasury share evidence. It requests one shared Yahoo split history
+  for the relevant dates. A conversion needs complete split coverage and
+  agreement with counts observed together in a filing.
+- Inspect `share_basis.reconciliation` for the control comparison,
+  `splits_applied` for conversion events and `inputs` for the raw counts.
+  Incomplete or conflicting evidence leaves the change null and records
+  the reason in `exclusions.net_share_change`. Later filings can supply
+  evidence, so these comparisons describe the latest available record.
+  They cannot establish what was known at the quarter end.
 - SBC, R&D, capex and business purchases net of acquired cash are separate
   comparisons. SBC is noncash. R&D runs through earnings. FCF already
   deducts capex. Do not add these fractions as a spending breakdown.

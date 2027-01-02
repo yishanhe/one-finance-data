@@ -867,6 +867,7 @@ class OneFinanceClient:
     ) -> TrendHistory:
         """Measure growth and profitability. Set quality for earnings bridges or allocation
         for distributions, reinvestment, financing flows and changes in outstanding shares.
+        Cross-filing quarterly comparisons use EDGAR vintages and Yahoo split history.
         """
         from onefinance.core.trends import build_trends
 

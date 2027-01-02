@@ -657,6 +657,7 @@ async def test_documented_agent_workflows(server: MCPServer) -> None:
     assert {
         "get_financials",
         "get_earnings_review",
+        "get_trends",
         "get_sec_filing_section",
         "get_exhibits",
         "get_guidance",

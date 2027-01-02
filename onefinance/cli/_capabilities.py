@@ -301,6 +301,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient trends AAPL --limit 1 --fields periods.0.roic_debt",
         "ofclient trends AAPL --quality --limit 4 --fields quality.quarters",
         "ofclient trends AAPL --allocation --fields allocation.0.metrics",
+        "ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis",
     ],
     "wacc": ["ofclient wacc MSFT --equity-premium 0.05"],
     "dcf-model": [
@@ -1358,6 +1359,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["guidance_fields"] = describe(GuidanceHistory)["fields"]
         if name == "trends":
             from onefinance.core.allocation import AllocationPeriod
+            from onefinance.core.allocation_shares import ShareBasis, ShareReconciliation
             from onefinance.core.earnings_quality import (
                 Bridge,
                 EarningsQuality,
@@ -1371,6 +1373,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["period_fields"] = describe(TrendPeriod)["fields"]
             base["quality_fields"] = describe(EarningsQuality)["fields"]
             base["allocation_fields"] = describe(AllocationPeriod)["fields"]
+            base["share_basis_fields"] = describe(ShareBasis)["fields"]
+            base["share_reconciliation_fields"] = describe(ShareReconciliation)["fields"]
             base["quality_period_fields"] = describe(QualityPeriod)["fields"]
             base["bridge_fields"] = describe(Bridge)["fields"]
             base["quarter_run_fields"] = describe(QuarterRun)["fields"]

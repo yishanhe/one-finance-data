@@ -418,7 +418,7 @@ existing ofclient commands and sharing inputs across analyses.
   Extend R070 with verified successor exchanges, conversion ratios, settlement
   dates and cash proceeds. Keep realized losses and unavailable exits distinct.
   Test a cash acquisition, a ticker change and an unpaid delisting.
-- [ ] R145 **Quarterly share counts across filings** (History)
+- [x] R145 **Quarterly share counts across filings** (History)
   Extend R063 where the opening and closing share counts come from separate
   filings. Require verified split coverage from R122 and account for later
   restatements, share classes and treasury shares. Compare any converted

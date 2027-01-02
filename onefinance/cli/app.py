@@ -869,7 +869,7 @@ def trends(
     allocation: bool = typer.Option(
         False,
         "--allocation",
-        help="Compare distributions, reinvestment and debt flows to FCF. Check net share changes.",
+        help="Compare cash uses to FCF. Check net share changes and split evidence.",
     ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
@@ -884,7 +884,7 @@ def trends(
       ofclient trends MSFT --limit 1
       ofclient trends AAPL --limit 1 --fields periods.0.roic_debt
       ofclient trends AAPL --quality --limit 4 --fields quality.quarters
-      ofclient trends AAPL --allocation --fields allocation.0.metrics
+      ofclient trends AAPL --allocation --limit 1 --fields allocation.-1.share_basis
     """
     try:
         client = _make_client(config)

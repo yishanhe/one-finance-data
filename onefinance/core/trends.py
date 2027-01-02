@@ -6,7 +6,9 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from onefinance.core._symbols import normalize_symbol
+from onefinance.core.action_history import ActionHistory
 from onefinance.core.allocation import AllocationPeriod, allocation_period
+from onefinance.core.allocation_shares import action_history_window
 from onefinance.core.earnings_quality import EarningsQuality, build_quality
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
@@ -299,6 +301,7 @@ def build_trends(
     periods: list[TrendPeriod] = []
     incomes: list[IncomeStatement] = []
     uses: list[AllocationPeriod] = []
+    allocation_targets: list[tuple[TrendPeriod, IncomeStatement, CashFlow | None]] = []
     quarter_by_end = {r.fiscal_date: r for r in quarter_flows}
     for rows, kind in ((annual, "annual"), (quarters, "quarterly")):
         regular = [
@@ -314,18 +317,41 @@ def build_trends(
             periods.append(t)
             if allocation:
                 cash = flows if kind == "annual" else quarter_by_end
-                uses.append(allocation_period(t, row, cash.get(t.fiscal_date), sheets))
+                allocation_targets.append((t, row, cash.get(t.fiscal_date)))
     if not periods:
         raise InsufficientDataError("No regular EDGAR income periods.")
+    action_history: ActionHistory | None = None
+    action_error: str | None = None
+    if allocation:
+        window = action_history_window(symbol, periods, sheets)
+        if window is not None:
+            start_d, end_d = window
+            try:
+                action_history = client.get_action_history(
+                    symbol, start_d.isoformat(), end_d.isoformat(), no_cache=no_cache
+                )
+            except FinanceError as exc:
+                action_error = exc.effective_code
+                errors["action_history"] = action_error
+        uses = [
+            allocation_period(
+                t, row, cf, sheets, action_history=action_history, action_error=action_error
+            )
+            for t, row, cf in allocation_targets
+        ]
+    sources = sorted({"edgar", action_history.source}) if action_history is not None else ["edgar"]
+    stamps = [
+        r.fetched_at
+        for r in [*annual, *quarters, *sheets.values(), *flows.values(), *quarter_flows]
+    ]
+    if action_history is not None and action_history.fetched_at is not None:
+        stamps.append(action_history.fetched_at)
     return TrendHistory(
         symbol=symbol,
         periods=periods,
         errors=errors,
-        sources=["edgar"],
-        fetched_at=min(
-            r.fetched_at
-            for r in [*annual, *quarters, *sheets.values(), *flows.values(), *quarter_flows]
-        ),
+        sources=sources,
+        fetched_at=min(stamps),
         quality=build_quality(periods, incomes, sheets, [*flows.values(), *quarter_flows])
         if quality
         else None,

@@ -3027,6 +3027,30 @@ def build_server(
         )
 
     @tool
+    def get_bond_futures_basis(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Bond futures basis, cheapest-to-deliver and implied repo.
+
+        inputs.basket is caller-supplied (bond terms, conversion
+        factors with source preserved, never invented; labelled
+        6%-yield formula approximation only when selected, not the
+        official CME factor). Futures price caller-supplied or
+        fetch_futures_price with futures_symbol (delayed continuous
+        ZN=F/ZB=F, timestamp stated). Gross basis always; net basis
+        and implied repo only with a sourced repo rate, otherwise
+        null and CTD is a provisional lowest-gross ranking. Caller
+        history gives basis history/CTD switches; delivery option
+        disclosed, not modelled. No investment conclusion.
+        """
+        return _call(
+            "bond-futures-basis",
+            lambda: c().get_bond_futures_basis(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

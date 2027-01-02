@@ -7912,6 +7912,88 @@ def swap_curve(
         )
 
 
+@app.command("bond-futures-basis")
+def bond_futures_basis(
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON caller delivery basket, delivery date and prices. Use - for stdin.",
+    ),
+    symbol: str | None = typer.Option(
+        None,
+        "--symbol",
+        help="Fetch a delayed continuous futures quote, e.g. ZN=F or ZB=F.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Bond futures basis, cheapest-to-deliver and implied repo.
+    --inputs supplies the caller delivery basket: bond terms
+    (priced by the bond engine), conversion factors with their
+    source preserved and never invented (a labelled 6%-yield
+    formula approximation only when explicitly selected, not the
+    official CME factor), repo rates with source, valuation and
+    delivery dates, and optional caller basis history. The futures
+    price is caller-supplied in the inputs or fetched with
+    --symbol as a delayed continuous quote (ZN=F/ZB=F) with
+    timestamp and underlying contract stated; a continuous series
+    rolls and is not a single contract's settlement. Gross basis
+    per 100 face always computes; net basis and implied repo only
+    with a sourced repo rate (carry is coupon income to delivery
+    minus ACT/360 financing), otherwise they stay null with the
+    reason and cheapest-to-deliver is a provisional lowest-gross
+    ranking. History reports basis levels and CTD switches with
+    conversion factors held constant. The delivery option is
+    disclosed, not modelled. Caller data is not sent to providers
+    or cached in the shared layer. No investment conclusion.
+
+    EXAMPLES
+      ofclient bond-futures-basis --inputs basket.json
+      ofclient bond-futures-basis --inputs basket.json --symbol ZN=F
+    """
+    from pathlib import Path
+
+    try:
+        if not path:
+            raise InvalidArgumentError("Supply --inputs with the caller delivery basket.")
+        raw = json.loads(
+            sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        )
+        inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+        if not isinstance(inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        if symbol:
+            inputs = {
+                **inputs,
+                "futures_symbol": symbol,
+                "fetch_futures_price": True,
+            }
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_bond_futures_basis(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "bond-futures-basis",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("bond-futures-basis", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "bond-futures-basis",
+            InvalidArgumentError("Cannot read bond-futures-basis JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

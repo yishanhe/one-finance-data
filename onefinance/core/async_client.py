@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_futures_basis import BondFuturesBasisReport
     from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
@@ -2196,6 +2197,17 @@ class AsyncOneFinanceClient:
     ) -> SwapCurveReport:
         """Swap par/forward curve, spreads, carry, roll and DV01."""
         return await asyncio.to_thread(self._client.get_swap_curve, inputs, no_cache=no_cache)
+
+    async def get_bond_futures_basis(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> BondFuturesBasisReport:
+        """Bond futures basis, cheapest-to-deliver and implied repo."""
+        return await asyncio.to_thread(
+            self._client.get_bond_futures_basis, inputs, no_cache=no_cache
+        )
 
     async def get_treasury_curve(
         self,

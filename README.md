@@ -58,6 +58,7 @@ These are computed locally from free data, so they work with no API key:
 | `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
 | `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
 | `swap-curve` / `get_swap_curve` | Caller par swap curve (source/date/licensing, supplements labelled) or discontinued FRED ICE DSWP history: single-curve bootstrap, forward par swaps, Treasury swap spreads on matched dates, carry/roll under stated assumptions, annuity DV01, explicit conventions; no extrapolation. |
+| `bond-futures-basis` / `get_bond_futures_basis` | Caller delivery basket (conversion factors sourced, never invented) vs caller or fetched ZN=F/ZB=F price: gross/net basis, carry, implied repo, cheapest-to-deliver, invoice and hedge ratios, caller basis history; net/implied null without sourced repo. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -576,6 +577,7 @@ ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # privat
 ofclient bond-relative-value --tenor-years 10 # constructed Treasury par reference bond
 ofclient fixed-income-portfolio --inputs portfolio.json # bond portfolio ladder/mix/stress
 ofclient swap-curve --inputs swap.json # par/forward swaps, spreads, carry/roll, DV01
+ofclient bond-futures-basis --inputs basket.json --symbol ZN=F # basis/CTD/implied repo
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2359,6 +2361,34 @@ tenor-grid fractions with no holiday calendar, disclosed as a
 simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
+
+**Bond futures basis.** `ofclient bond-futures-basis --inputs
+basket.json [--symbol ZN=F]` or `get_bond_futures_basis(inputs)`
+computes delivery-basket basis from caller inputs. No licensed CME
+basket or conversion-factor feed is connected, so bond terms are
+caller-supplied (priced by the bond engine above) and conversion
+factors carry their source, never invented; only when explicitly
+selected, a labelled formula approximation (clean price at a 6%
+semiannual yield per 100) stands in, disclosed as not the official
+CME factor. The futures price is caller-supplied or a fetched
+delayed continuous quote (ZN=F/ZB=F, verified live 2027-01-02) with
+timestamp and underlying contract stated — a continuous series
+rolls and is not a single contract's settlement. Gross basis per
+100 face (clean minus futures price times conversion factor) always
+computes; net basis and implied repo are reported only with a
+sourced repo rate, where carry is coupon income to delivery minus
+ACT/360 financing of the dirty price and coupons are not
+reinvested. Without a repo rate they stay null with the reason and
+cheapest-to-deliver is a provisional lowest-gross-basis ranking
+instead of lowest net basis. Invoice price, DV01 hedge ratios
+(futures DV01 approximated as CTD DV01 over CTD factor), and caller
+basis history with CTD switches and gross-basis ranges (conversion
+factors held constant, so levels across a contract roll are not
+directly comparable) are included. The delivery option is disclosed,
+not modelled, so net basis is not option-adjusted. Caller data is
+not sent to providers or written to the shared cache,
+`illustrative: true` labels non-actual baskets, and no investment
+conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

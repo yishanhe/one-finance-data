@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_futures_basis import BondFuturesBasisReport
     from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
@@ -4698,6 +4699,35 @@ class OneFinanceClient:
         from onefinance.core.swap_curve import build_swap_curve
 
         return build_swap_curve(self, inputs, no_cache=no_cache)
+
+    def get_bond_futures_basis(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> BondFuturesBasisReport:
+        """Bond futures basis, cheapest-to-deliver and implied repo.
+
+        The delivery basket is caller-supplied (bond terms priced
+        by the bond engine, conversion factors with source
+        preserved, never invented; a labelled 6%-yield formula
+        approximation only when explicitly selected, not the
+        official CME factor). The futures price is caller-supplied
+        or a fetched delayed continuous quote (e.g. ZN=F) with
+        timestamp and underlying contract stated. Gross basis per
+        100 face always computes from clean price, futures price
+        and factor; net basis and implied repo only with a sourced
+        repo rate (carry is coupon income to delivery minus
+        ACT/360 financing), otherwise null with the reason and
+        cheapest-to-deliver is a provisional lowest-gross ranking.
+        Caller history gives basis history and CTD switches with
+        factors held constant; the delivery option is disclosed,
+        not modelled. Caller data is not sent to providers or
+        cached in the shared layer. No investment conclusion.
+        """
+        from onefinance.core.bond_futures_basis import build_bond_futures_basis
+
+        return build_bond_futures_basis(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

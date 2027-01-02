@@ -713,7 +713,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R092 **Swap curves** (Source)
   Add par and forward swaps, swap spreads, carry, roll and DV01 under explicit
   conventions and sourced curves.
-- [ ] R093 **Bond futures basis** (Source)
+- [x] R093 **Bond futures basis** (Source)
   Source delivery baskets, conversion factors, repo and settlement to compute
   cheapest-to-deliver, implied repo and basis history.
 - [ ] R094 **FX carry** (Source)

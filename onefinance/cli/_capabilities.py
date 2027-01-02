@@ -65,6 +65,7 @@ _FRESHNESS: dict[str, str] = {
     "bond-relative-value": "A",
     "fixed-income-portfolio": "A",
     "swap-curve": "A",
+    "bond-futures-basis": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -332,6 +333,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "swap-curve": [
         "ofclient swap-curve --inputs swap.json",
         "ofclient swap-curve --fred-dswp --fields curve,pillars",
+    ],
+    "bond-futures-basis": [
+        "ofclient bond-futures-basis --inputs basket.json",
+        "ofclient bond-futures-basis --inputs basket.json --symbol ZN=F "
+        "--fields basket,cheapest_to_deliver",
     ],
     "treasury": [
         "ofclient treasury",
@@ -1393,6 +1399,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_futures_basis import BondFuturesBasisReport
     from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
@@ -1561,6 +1568,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "bond-relative-value": BondRelativeValue,
         "fixed-income-portfolio": FixedIncomePortfolio,
         "swap-curve": SwapCurveReport,
+        "bond-futures-basis": BondFuturesBasisReport,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2385,6 +2393,38 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "roll-down, annuity DV01, explicit fixed/floating "
                 "conventions. Caller points are not sent to providers or "
                 "cached in the shared layer; no investment conclusion.",
+            )
+        if name == "bond-futures-basis":
+            from onefinance.core.bond_futures_basis import (
+                BasketRow,
+                BondFuturesInputs,
+                FuturesInfo,
+                HistoryRowOut,
+            )
+
+            base.update(
+                python_method="get_bond_futures_basis",
+                mcp_tool="get_bond_futures_basis",
+                input_schema=BondFuturesInputs.model_json_schema(),
+                futures_fields=describe(FuturesInfo)["fields"],
+                basket_fields=describe(BasketRow)["fields"],
+                history_fields=describe(HistoryRowOut)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller delivery basket (bond terms priced by the "
+                "bond engine, conversion factors with source preserved, "
+                "never invented; labelled 6%-yield formula approximation "
+                "only when selected, not the official CME factor). "
+                "Futures price caller-supplied or fetched delayed "
+                "continuous ZN=F/ZB=F with timestamp/underlying stated. "
+                "Gross basis per 100 face always; net basis and implied "
+                "repo only with a sourced repo rate (carry = coupon "
+                "income to delivery minus ACT/360 financing), otherwise "
+                "null with reason and CTD is a provisional lowest-gross "
+                "ranking. Caller history gives basis history and CTD "
+                "switches with factors held constant; delivery option "
+                "disclosed, not modelled. Caller data is not sent to "
+                "providers or cached in the shared layer; no investment "
+                "conclusion.",
             )
         if name == "private-benchmark":
             from onefinance.core.private_benchmark import (

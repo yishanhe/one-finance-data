@@ -2695,6 +2695,34 @@ simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
 
+**Bond futures basis.** `ofclient bond-futures-basis --inputs
+basket.json [--symbol ZN=F]` or `get_bond_futures_basis(inputs)`
+computes delivery-basket basis from caller inputs. No licensed CME
+basket or conversion-factor feed is connected, so bond terms are
+caller-supplied (priced by the bond engine above) and conversion
+factors carry their source, never invented; only when explicitly
+selected, a labelled formula approximation (clean price at a 6%
+semiannual yield per 100) stands in, disclosed as not the official
+CME factor. The futures price is caller-supplied or a fetched
+delayed continuous quote (ZN=F/ZB=F, verified live 2027-01-02) with
+timestamp and underlying contract stated — a continuous series
+rolls and is not a single contract's settlement. Gross basis per
+100 face (clean minus futures price times conversion factor) always
+computes; net basis and implied repo are reported only with a
+sourced repo rate, where carry is coupon income to delivery minus
+ACT/360 financing of the dirty price and coupons are not
+reinvested. Without a repo rate they stay null with the reason and
+cheapest-to-deliver is a provisional lowest-gross-basis ranking
+instead of lowest net basis. Invoice price, DV01 hedge ratios
+(futures DV01 approximated as CTD DV01 over CTD factor), and caller
+basis history with CTD switches and gross-basis ranges (conversion
+factors held constant, so levels across a contract roll are not
+directly comparable) are included. The delivery option is disclosed,
+not modelled, so net basis is not option-adjusted. Caller data is
+not sent to providers or written to the shared cache,
+`illustrative: true` labels non-actual baskets, and no investment
+conclusion is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

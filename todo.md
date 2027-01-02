@@ -524,10 +524,14 @@ existing ofclient commands and sharing inputs across analyses.
   windows and refills Finnhub dates. Report gaps, limits, revisions,
   overlap and issuer tags. Keep provider event types and unit-bearing
   impact separate from article counts and unverified issuer events.
-- [ ] R123 **Article evidence by ID** (Source)
-  Resolve R118 IDs to authorized detail with source URL, related listings,
-  dated figures, attributed quotes and explicit missing fields. Retain the
-  publisher link and coverage limits when only metadata is available.
+- [x] R123 **Article evidence by ID** (Source)
+  Resolve R118 IDs within the matching feed. Retain publisher links,
+  missing fields and coverage. Bind caller-authorized listings, dated
+  figures and attributed quotes to the observed link and revision.
+- [ ] R152 **Morning brief archive counts** (Reuse)
+  Use all observed R134 articles for R068 weekly comparisons. The previous
+  1,000-row page can omit older articles in the prior week. Keep gaps
+  visible and include the revision for R123 lookups.
 - [ ] R128 **Social discussion evidence** (Source)
   Accept authorized feeds or user-supplied posts with source, time and
   issuer attribution. Show daily mention counts, unique contributors,
@@ -685,6 +689,11 @@ existing ofclient commands and sharing inputs across analyses.
   missing inputs.
 
 ### P3 · Additional markets and feeds
+
+- [ ] R153 **Provider article detail** (Source)
+  When a licensed detail feed is available, resolve provider article IDs
+  to that feed's versioned evidence. Keep it separate from R123 caller
+  extracts and flag revisions unavailable from the publisher.
 
 - [ ] R090 **Bond relative value** (Source)
   Support identifier resolution, cash flows, clean and dirty prices, accrued

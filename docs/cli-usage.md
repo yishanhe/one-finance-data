@@ -2386,6 +2386,44 @@ and stops on a malformed or repeated continuation.
 Multi-row tables show publication time, publisher and title by default.
 Use JSON for pagination and the full record.
 
+### Article evidence
+
+Copy `article_id` from a news result. Keep the original symbol, provider
+and search window. Omit `--cursor`. The lookup searches the filtered feed
+before local pagination. It returns zero or one article in `data`. An ID
+can leave the recent feed or fall outside a bounded archive.
+
+```bash
+ofclient news AAPL --article-id "$ARTICLE_ID"
+ofclient news AAPL --article-id "$ARTICLE_ID" --evidence-file extract.json
+```
+
+Inspect `metadata.article_evidence.status`. A miss yields
+`not_found_in_feed`. A hit returns `metadata_only` with `missing_fields`
+unless you attach a `caller_extract`. The publisher link stays in
+`data[0].link`. The command never follows that link. For Python and MCP,
+pass `article_id=` and optional `evidence=` to `get_news`. Python exposes
+`page.article_evidence`.
+
+For a caller extract copy the exact `link` and `revision` from the row.
+Supply at least one related symbol, dated figure or attributed quote
+you are authorized to use. This synthetic example shows the JSON shape.
+
+```json
+{
+  "link": "https://example.org/story",
+  "revision": "0123456789abcdef0123456789abcdef",
+  "related_symbols": ["ABC"],
+  "figures": [{"label":"Revenue","value":12,"unit":"USD million","as_of":"2026-09-30"}],
+  "quotes": [{"speaker":"CFO","text":"The plant opened in September."}]
+}
+```
+
+A missing article or mismatched link or revision rejects the attachment.
+The revision identifies the provider record, which can differ from the
+publisher's latest text. The caller remains responsible for verifying the
+extract. It appears only under `metadata.article_evidence.supplied`.
+
 ## Reusing comparison inputs
 
 Use `ofclient comps AAPL --peers MSFT --include-research` to return the

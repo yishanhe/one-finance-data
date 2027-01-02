@@ -2699,6 +2699,14 @@ def news(
     cursor: str | None = typer.Option(
         None, "--cursor", help="Use metadata.next_cursor with the same filters."
     ),
+    article_id: str | None = typer.Option(
+        None, "--article-id", help="Find one article_id in the matching feed before pagination."
+    ),
+    evidence_file: str | None = typer.Option(
+        None,
+        "--evidence-file",
+        help="Authorized JSON extract for this article ID, link and revision.",
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2712,7 +2720,8 @@ def news(
     Recent queries search one cached feed. --history queries provider dates
     with Finnhub (ticker only), Massive or Alpha Vantage. See metadata.archive
     for gaps and request limits. Repeat filters with --cursor to continue.
-    Restart if the articles change.
+    Restart if the articles change. Use --article-id without a cursor to
+    inspect metadata.article_evidence and any missing fields.
 
     EXAMPLES
       ofclient news --keyword earnings
@@ -2721,9 +2730,30 @@ def news(
     from onefinance.core.news import NewsQuery, news_metadata
 
     try:
+        evidence = None
+        if evidence_file is not None:
+            from pathlib import Path
+
+            try:
+                evidence = json.loads(Path(evidence_file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InvalidArgumentError("Cannot read article evidence JSON.") from exc
+            if not isinstance(evidence, dict):
+                raise InvalidArgumentError("Supply a JSON object for article evidence.")
         client = _make_client(config)
         if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
-            query = NewsQuery.parse(symbol, since, until, keyword, history, provider, limit, cursor)
+            query = NewsQuery.parse(
+                symbol,
+                since,
+                until,
+                keyword,
+                history,
+                provider,
+                limit,
+                cursor,
+                article_id,
+                evidence,
+            )
             _dry_run_response("news", query.key(provider), client, no_cache=no_cache)
             return
         with capture_cache_activity() as activity:
@@ -2735,6 +2765,8 @@ def news(
                 keyword=keyword,
                 history=history,
                 cursor=cursor,
+                article_id=article_id,
+                evidence=evidence,
                 no_cache=no_cache,
                 provider=provider,
             )

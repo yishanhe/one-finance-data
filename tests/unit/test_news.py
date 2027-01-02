@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -162,6 +163,9 @@ def test_archive_isolation_and_exact_window(tmp_path: Path) -> None:
         {"history": True, "since": "2024-01-01"},
         {"keyword": "  "},
         {"cursor": "unknown"},
+        {"article_id": "not-an-id"},
+        {"article_id": "url_" + "b" * 32, "cursor": "next"},
+        {"evidence": {}},
         {"provider": "yfinance"},
         {
             "provider": "nasdaq",
@@ -315,3 +319,56 @@ def test_finnhub_unfinished_refill(
         else:
             assert len(page) == 2 and "request_limit" in last["issues"]
             assert page.archive["unresolved_until"].startswith("2024-01-01")
+
+
+@pytest.mark.asyncio
+async def test_article_lookup_pins_caller_evidence_to_one_version(tmp_path: Path) -> None:
+    from onefinance.mcp_server import build_server
+    from onefinance.providers.alpha_vantage import AlphaVantageProvider
+    from tests.unit.test_alpha_vantage_provider import _NEWS_PAYLOAD
+
+    provider = AlphaVantageProvider(api_key="test")
+    with (
+        patch.object(provider, "_get", return_value=_NEWS_PAYLOAD),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as c,
+    ):
+        article = c.get_news()[1]
+        assert article.article_id
+        args = ["news", "--limit", "1", "--article-id", article.article_id]
+        lookup = invoke(c, args)
+        assert lookup["data"] == [article.model_dump(mode="json")]
+        meta = lookup["metadata"]["article_evidence"]
+        assert meta["status"] == "metadata_only"
+        assert set(meta["missing_fields"]) == {"figures", "quotes", "related_symbols"}
+        extract = dict(
+            link=article.link,
+            revision=article.revision,
+            related_symbols=["ABC"],
+            figures=[dict(label="sales", value=0, unit="USD", as_of="2023-12-31")],
+            quotes=[dict(speaker="CFO", text="No change.")],
+        )
+        file = tmp_path / "extract.json"
+        file.write_text(json.dumps(extract))
+        response = invoke(c, [*args, "--evidence-file", str(file)])
+        evidence = response["metadata"]["article_evidence"]
+        assert evidence["status"] == "caller_extract" and evidence["missing_fields"] == []
+        assert evidence["supplied"] == extract and response["data"] == lookup["data"]
+        result = await build_server(c).call_tool(
+            "get_news", dict(article_id=article.article_id, evidence=extract)
+        )
+        assert hasattr(result, "structured_content") and result.structured_content
+        assert result.structured_content["metadata"]["article_evidence"] == evidence
+        # The shared feed must never retain caller data.
+        assert c.get_news(article_id=article.article_id).article_evidence == meta
+        missing = c.get_news(article_id=article.article_id, keyword="absent")
+        assert not missing and missing.article_evidence
+        assert missing.article_evidence["status"] == "not_found_in_feed"
+        invalid: list[dict[str, Any]] = [
+            dict(revision="a" * 32),
+            dict(link="https://example.org/other"),
+            dict(figures=[dict(label="sales", value=True, unit="USD", as_of="2024-01-01")]),
+            dict(quotes=[dict(speaker=" ", text="No change.")]),
+        ]
+        for change in invalid:
+            with pytest.raises(InvalidArgumentError):
+                c.get_news(article_id=article.article_id, evidence=extract | change)

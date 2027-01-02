@@ -259,6 +259,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "news": [
         "ofclient news AAPL",
         "ofclient news --keyword earnings",
+        'ofclient news AAPL --article-id "$ARTICLE_ID"',
         "ofclient news AAPL --history --since 2026-12-23 --until 2026-12-30",
     ],
     "options-analytics": ["ofclient options-analytics AAPL"],
@@ -1437,6 +1438,13 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["change_fields"] = describe(Change)["fields"]
             base["snapshot_fields"] = describe(EstimateSnapshot)["fields"]
         if name == "news":
+            from onefinance.core.news_evidence import ArticleExtract
+
+            base["article_evidence"] = dict(
+                input_schema=ArticleExtract.model_json_schema(),
+                status_values=["metadata_only", "caller_extract", "not_found_in_feed"],
+                metadata_path="metadata.article_evidence",
+            )
             base["archive_window_fields"] = describe(m.NewsWindow)["fields"]
             base["archive"] = (
                 "metadata.archive includes windows, request_limit, requests, unobserved_dates, "

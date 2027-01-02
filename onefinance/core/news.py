@@ -14,6 +14,7 @@ from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.models import NewsArchive, NewsArticle
+from onefinance.core.news_evidence import ArticleExtract, article_evidence, parse_extract
 
 
 def news_key(
@@ -146,6 +147,8 @@ class NewsQuery:
     offset: int
     fingerprint: str
     snapshot: str | None
+    article_id: str | None
+    extract: ArticleExtract | None
 
     @classmethod
     def parse(
@@ -158,7 +161,17 @@ class NewsQuery:
         provider: str | None,
         limit: int,
         cursor: str | None,
+        article_id: str | None = None,
+        evidence: dict[str, Any] | None = None,
     ) -> NewsQuery:
+        if article_id is not None:
+            if not re.fullmatch(r"(url|source|content)_[0-9a-f]{32}", article_id):
+                raise InvalidArgumentError("Supply an article_id returned by news.")
+            if cursor is not None:
+                raise InvalidArgumentError("Article lookup searches the full feed. Omit cursor.")
+        elif evidence is not None:
+            raise InvalidArgumentError("Article evidence requires article_id.")
+        extract = parse_extract(evidence) if evidence is not None else None
         sym = normalize_symbol(symbol) if symbol is not None else None
         start, stop = publication_window(since, until)
         if limit < 1:
@@ -193,7 +206,18 @@ class NewsQuery:
                 raise InvalidArgumentError("Invalid news cursor or changed query filters.")
             offset, snapshot = int(match[3]), match[2]
         return cls(
-            sym, start, stop, keyword, history, provider, limit, offset, fingerprint, snapshot
+            sym,
+            start,
+            stop,
+            keyword,
+            history,
+            provider,
+            limit,
+            offset,
+            fingerprint,
+            snapshot,
+            article_id,
+            extract,
         )
 
     def key(self, provider: str | None) -> str:
@@ -258,6 +282,13 @@ class NewsPage(list[NewsArticle]):
                 self.duplicates += 1
                 continue
             unique.append(article)
+        self.article_evidence = None
+        if query.article_id:
+            unique = [a for a in unique if a.article_id == query.article_id]
+            self.article_evidence = article_evidence(
+                query.article_id, unique[0] if unique else None, query.extract
+            )
+            self.filtered = True
         self.matched_rows = len(unique)
         self.tag_counts = {
             tag: sum(a.issuer_tag == tag for a in unique)
@@ -299,6 +330,8 @@ def news_metadata(rows: list[NewsArticle]) -> dict[str, Any]:
             matched_rows=rows.matched_rows,
             next_cursor=rows.next_cursor,
         )
+        if rows.article_evidence is not None:
+            meta["article_evidence"] = rows.article_evidence
         if rows.archive is not None:
             meta["archive"] = rows.archive
         if rows.filtered:

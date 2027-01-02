@@ -2323,6 +2323,8 @@ class OneFinanceClient:
         keyword: str | None = None,
         history: bool = False,
         cursor: str | None = None,
+        article_id: str | None = None,
+        evidence: dict[str, Any] | None = None,
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
@@ -2331,11 +2333,15 @@ class OneFinanceClient:
 
         Dates and offset-aware timestamps are inclusive. Use history=True with
         both bounds for up to eight provider queries. Inspect page.archive
-        for gaps and limits. No feed guarantees completeness.
+        for gaps and limits. No feed guarantees completeness. Use article_id
+        without cursor for page.article_evidence. Optional caller evidence
+        must match the observed link and revision.
         """
         from onefinance.core.news import NewsQuery, ordered_feed
 
-        query = NewsQuery.parse(symbol, since, until, keyword, history, provider, limit, cursor)
+        query = NewsQuery.parse(
+            symbol, since, until, keyword, history, provider, limit, cursor, article_id, evidence
+        )
         sym = query.symbol
 
         def fetch_news(current_provider: BaseProvider) -> list[NewsArticle] | NewsArchive:

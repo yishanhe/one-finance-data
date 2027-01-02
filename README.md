@@ -2746,6 +2746,13 @@ matches cannot establish that nothing happened. See
 [publication windows](docs/cli-usage.md#publication-windows) for provenance,
 deduplication and coverage.
 
+Use `ofclient news AAPL --article-id "$ARTICLE_ID"` with the original feed
+filters to look up a story across local pages. Inspect
+`metadata.article_evidence` for missing fields. Supply authorized dated
+figures or attributed quotes with [`--evidence-file`](docs/cli-usage.md#article-evidence).
+The extract must match the observed link and revision. It stays separate
+from provider fields and out of the shared news cache.
+
 Keyless sources: Nasdaq serves news from its RSS feed (ticker queries require a matching tag). The US Treasury serves the daily yield curve. yfinance serves the macro calendar. Cboe serves put/call ratios from its daily statistics file (the latest published trading day; see `as_of_date`).
 
 The screener returns US listings by default. Add `country=all` to include foreign listings (prices in local currency). Massive cannot filter by sector or by numbers, so it answers only `exchange`, `search`, and `limit` queries; other filters go to the next provider.

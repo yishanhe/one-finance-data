@@ -101,6 +101,25 @@ def summarize(command: str, data: Row) -> Row:
         out.update(_pick(data, "method poc vah val total_volume value_area_pct covered_pct"))
     elif command == "breadth":
         out["current"] = data["current"]
+    elif command == "market-top":
+        out.update(_pick(data, "cohort thresholds composite history status"))
+        out["components"] = {
+            name: _pick(
+                comp,
+                "available evaluable flag_count evaluable_checks flag_rate "
+                "distance_from_high_pct new_high_252 near_high_context advances "
+                "declines advance_decline_ratio median_excess_63_pp "
+                "positive_excess_63_share_pct phases failed_recent "
+                "breakout_holding_recent failed_share_pct ftd_state",
+            )
+            for name, comp in data["components"].items()
+        }
+        if "distribution_pressure" in data["components"].get("distribution", {}):
+            out["components"]["distribution"]["distribution_pressure"] = {
+                k: v
+                for k, v in data["components"]["distribution"]["distribution_pressure"].items()
+                if k != "events"
+            }
     elif command == "regime":
         for view in ("ftd", "breadth", "rotation"):
             out[view] = summarize(view, data[view])

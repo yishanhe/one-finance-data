@@ -630,7 +630,7 @@ existing ofclient commands and sharing inputs across analyses.
   Add spin-offs, lockups, shareholder votes, investor days, regulatory
   decisions, conferences and restructurings. Require actual terms or a labeled
   estimate for each date.
-- [ ] R072 **Market-top evidence** (Reuse)
+- [x] R072 **Market-top evidence** (Reuse)
   Compare benchmark highs with breadth, leadership returns, failed breakouts and
   distribution counts. Version the chosen cohort and thresholds. Show components
   before any composite. Build on existing ftd and regime distribution counts.

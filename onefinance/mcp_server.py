@@ -1147,6 +1147,44 @@ def build_server(
         )
 
     @tool
+    def get_market_top(
+        symbols: list[str] | None = None,
+        benchmark: str = "SPY",
+        cohort_label: str | None = None,
+        thresholds: dict[str, Any] | None = None,
+        history_lags: list[int] | None = None,
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Market-top evidence: highs vs breadth, leadership, failures, distribution.
+
+        Omit symbols for the versioned 11 sector-ETF cohort. Components
+        come before the composite, which is an equal-weighted flag-rate
+        mean reported only when all components are evaluable and the
+        cohort is complete; it counts evidence, never calls a top.
+        Threshold overrides are labeled caller_override. history_lags
+        replay point-in-time snapshots (default 21,63 sessions).
+        """
+        return _technical(
+            "market-top",
+            lambda: c().get_market_top(
+                symbols,
+                benchmark=benchmark,
+                cohort_label=cohort_label,
+                thresholds=thresholds,
+                history_lags=history_lags,
+                max_workers=max_workers,
+                min_interval_ms=min_interval_ms,
+                as_of=as_of,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+        )
+
+    @tool
     def get_matrix(
         symbols: list[str],
         benchmark: str = "SPY",

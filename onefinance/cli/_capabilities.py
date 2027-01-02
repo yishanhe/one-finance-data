@@ -24,6 +24,7 @@ _FRESHNESS: dict[str, str] = {
     "rank": "A",
     "breadth": "A",
     "regime": "A",
+    "market-top": "A",
     "matrix": "A",
     "profile": "A",
     "frames": "A",
@@ -162,6 +163,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "rank": ["ofclient rank NVDA AMD MU --benchmark SPY"],
     "breadth": ["ofclient breadth NVDA AMD MU"],
     "regime": ["ofclient regime XLK XLF XLE --benchmark SPY"],
+    "market-top": [
+        "ofclient market-top --benchmark SPY",
+        "ofclient market-top XLK XLF XLE --benchmark QQQ --as-of 2026-12-29",
+    ],
     "matrix": ["ofclient matrix QQQ SMH XLF --benchmark SPY", "ofclient matrix AAPL MSFT --strict"],
     "profile": ["ofclient profile AAPL --window 60 --bins 24 --value-area 70"],
     "frames": ["ofclient frames AAPL --as-of 2026-06-30"],
@@ -711,7 +716,7 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         )
     if name in {"patterns", "stage"}:
         capability["examples"].append(f"ofclient {name} NVDA --batch --summary")
-    if name in {"scan", "rank", "breadth", "regime", "matrix", "rotation"}:
+    if name in {"scan", "rank", "breadth", "regime", "market-top", "matrix", "rotation"}:
         capability["universe_metadata"] = ["requested", "covered", "partial", "by_symbol"]
         for arg in capability["arguments"]:
             if arg["name"] == "--max-workers":
@@ -914,6 +919,22 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "profile",
     }:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
+    if name == "market-top":
+        capability["python_method"] = capability["mcp_tool"] = "get_market_top"
+        capability["cohort_version"] = "sector-etfs-v1"
+        capability["thresholds_version"] = "market-top-thresholds-v1"
+        capability["components"] = [
+            "benchmark",
+            "breadth",
+            "leadership",
+            "failed_breakouts",
+            "distribution",
+        ]
+        capability["composite"] = (
+            "equal-weighted mean of component flag rates; null unless every "
+            "component is evaluable and the cohort fetched completely; "
+            "evidence count only, no top call"
+        )
     if name == "stage":
         from onefinance.indicators.stage import (
             MAX_TRANSITION_WEEKS,
@@ -2256,6 +2277,10 @@ def _output_contract(name: str) -> dict[str, Any]:
         "rank": "as_of errors benchmark results ranked ranked_21_ago",
         "breadth": "as_of errors current previous changes_pp",
         "regime": "as_of errors benchmark ftd breadth rotation universe",
+        "market-top": (
+            "as_of errors benchmark cohort thresholds components composite "
+            "history status limitations"
+        ),
         "matrix": "as_of errors benchmark symbols pairs price_basis sources strict",
         "profile": "symbol as_of method bars_used bins poc vah val total_volume "
         + "value_area_pct covered_pct",
@@ -2331,6 +2356,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "rank",
             "breadth",
             "regime",
+            "market-top",
             "matrix",
             "profile",
             "frames",

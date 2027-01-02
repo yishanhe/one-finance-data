@@ -474,6 +474,7 @@ ofclient structure AAPL --benchmark SPY
 ofclient stage NVDA --history
 ofclient stage AAPL NVDA --to-stage 2 --within 8 --vcp
 ofclient ftd SPY
+ofclient market-top --benchmark SPY   # top evidence components, no top call
 ofclient vcp NVDA
 ofclient patterns NVDA --include breakout,triangle,rsi-divergence
 ofclient patterns NVDA --category reversal --within 5 --matched-only
@@ -4168,6 +4169,34 @@ ftd applies the standard 1.25% gain and rally days 4–10 to the benchmark,
 including distribution_pressure. breadth and rotation use the same cutoff
 and member pool. Check errors and metadata.partial before comparing dates.
 No combined trading score is assigned.
+
+## Market-top evidence
+
+```bash
+ofclient market-top --benchmark SPY
+ofclient market-top XLK XLF XLE --benchmark QQQ --as-of 2026-12-29
+```
+
+`get_market_top` compares benchmark highs with five components, shown
+before any composite: benchmark distance from its 252-session high and
+new-high confirmation, breadth (% above MA50/MA200, advances/declines,
+252-session new highs/lows), leadership (63-session excess returns and
+rotation phases), failed 20-session breakouts in the last 21 sessions,
+and distribution-day counts in the ftd/regime definition (close down at
+least 0.2% on higher volume, active until a 5% recovery). Omit tickers
+for the versioned 11 sector-ETF cohort (`sector-etfs-v1`); a supplied
+list is labeled `caller-supplied` unless `--cohort-label` names it.
+Thresholds default to `market-top-thresholds-v1`;
+`--thresholds '{"near_high_pct": 3}'` overrides individual values
+and is labeled `caller_override`. Each component lists its checks with
+actual values and thresholds. The composite is an equal-weighted mean
+of the component flag rates (weights disclosed), reported only when
+every component is evaluable and the cohort fetched completely;
+otherwise it is null with a reason and the status is `partial`. It
+counts deterioration evidence near benchmark highs and never asserts
+a top; the conclusion stays with the caller. `--history-lags 21,63`
+(default) replays point-in-time snapshots by truncating every history,
+so no later bar enters a snapshot.
 
 ## Pairwise strength matrix
 

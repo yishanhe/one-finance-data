@@ -2098,6 +2098,35 @@ class AsyncOneFinanceClient:
             explain=explain,
         )
 
+    async def get_market_top(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        cohort_label: str | None = None,
+        thresholds: dict[str, Any] | None = None,
+        history_lags: list[int] | None = None,
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Market-top evidence components before any composite. See sync client."""
+        return await asyncio.to_thread(
+            self._client.get_market_top,
+            symbols,
+            benchmark=benchmark,
+            cohort_label=cohort_label,
+            thresholds=thresholds,
+            history_lags=history_lags,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
     async def get_matrix(
         self,
         symbols: list[str],

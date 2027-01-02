@@ -3707,6 +3707,93 @@ def regime(
     )
 
 
+@app.command("market-top")
+def market_top(
+    symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),
+    watchlist: str | None = typer.Option(None, help="Include a local named ticker group."),
+    max_workers: int = typer.Option(2, help="Concurrent histories (1–8)."),
+    min_interval_ms: int = typer.Option(
+        0, help="Minimum spacing between history starts in ms (0–60000)."
+    ),
+    symbols_file: str | None = typer.Option(
+        None, help="UTF-8 tickers separated by commas or whitespace."
+    ),
+    benchmark: str = typer.Option("SPY", help="Benchmark for highs and relative returns."),
+    cohort_label: str | None = typer.Option(
+        None, help="Version label for a caller-supplied cohort."
+    ),
+    thresholds: str | None = typer.Option(
+        None,
+        "--thresholds",
+        help='JSON object overriding market-top-thresholds-v1, e.g. {"near_high_pct": 3}.',
+    ),
+    history_lags: str | None = typer.Option(
+        None,
+        help="Comma-separated lag sessions for point-in-time snapshots (0-252; default 21,63).",
+    ),
+    as_of: str | None = typer.Option(None, help="Cutoff YYYY-MM-DD, last completed US session."),
+    provider: str | None = typer.Option(None, help=_HELP_PROVIDER),
+    no_cache: bool = no_cache_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+    fields: str | None = fields_option(),
+    summary: bool = summary_option(),
+    fmt: str = output_option(),
+) -> None:
+    """Market-top evidence components before any composite; no top call.
+
+    Omit tickers for the versioned 11 sector-ETF cohort
+    (sector-etfs-v1); a supplied list, --watchlist or --symbols-file
+    replaces it and is labeled caller-supplied unless --cohort-label
+    names it. Components: benchmark distance from its 252-session
+    high and new-high confirmation, breadth (% above MA50/MA200,
+    advances/declines, new highs/lows), leadership excess returns,
+    failed breakouts in 21 sessions, and ftd/regime distribution
+    counts. Thresholds are market-top-thresholds-v1 unless
+    --thresholds overrides them (labeled caller_override). The
+    composite is an equal-weighted flag-rate mean, null unless every
+    component is evaluable and the cohort fetched completely.
+    --history-lags replays point-in-time snapshots.
+    Python and MCP: get_market_top.
+
+    Example: ofclient market-top --benchmark SPY
+    Example: ofclient market-top XLK XLF XLE --benchmark QQQ --as-of 2026-12-29
+    """
+    from onefinance.indicators.universe import read_symbols
+
+    try:
+        parsed_thresholds = json.loads(thresholds) if thresholds else None
+        lags = (
+            [int(part) for part in history_lags.split(",") if part.strip()]
+            if history_lags
+            else None
+        )
+    except ValueError:
+        raise InvalidArgumentError(
+            "Use a JSON object for --thresholds and comma-separated integers for --history-lags."
+        ) from None
+    if parsed_thresholds is not None and not isinstance(parsed_thresholds, dict):
+        raise InvalidArgumentError("--thresholds must be a JSON object.")
+    tickers = members(symbols, watchlist, optional=True)
+    result = _make_client(config).get_market_top(
+        read_symbols(tickers, symbols_file) if tickers or symbols_file is not None else None,
+        benchmark=benchmark,
+        cohort_label=cohort_label,
+        thresholds=parsed_thresholds,
+        history_lags=lags,
+        max_workers=max_workers,
+        min_interval_ms=min_interval_ms,
+        as_of=as_of,
+        provider=provider,
+        no_cache=no_cache,
+    )
+    _emit(
+        make_envelope("market-top", result["data"], result["metadata"]),
+        fmt,
+        summary=summary,
+        fields=fields,
+    )
+
+
 @app.command()
 def matrix(
     symbols: list[str] | None = typer.Argument(None, help="US tickers, separated by spaces."),

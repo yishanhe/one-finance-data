@@ -1845,6 +1845,55 @@ class OneFinanceClient:
             result["metadata"]["explain"] = True
         return result
 
+    def get_market_top(
+        self,
+        symbols: list[str] | None = None,
+        *,
+        benchmark: str = "SPY",
+        cohort_label: str | None = None,
+        thresholds: dict[str, Any] | None = None,
+        history_lags: list[int] | None = None,
+        max_workers: int = 2,
+        min_interval_ms: int = 0,
+        as_of: str | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Market-top evidence components before any composite.
+
+        Omit symbols for the versioned 11 sector-ETF cohort
+        (sector-etfs-v1); a supplied list is labeled caller-supplied
+        unless cohort_label names it. Components: benchmark distance
+        from its 252-session high and new-high confirmation, breadth
+        (% above MA50/MA200, advances/declines, 252-session new
+        highs/lows), leadership (63-session excess returns and
+        rotation phases), failed 20-session breakouts in the last 21
+        sessions, and distribution-day counts in the ftd/regime
+        definition. Thresholds default to market-top-thresholds-v1;
+        caller overrides are labeled. The composite is an
+        equal-weighted mean of component flag rates, reported only
+        when every component is evaluable and the cohort fetched
+        completely; otherwise it is null with a reason. It counts
+        evidence and never asserts a top. history_lags (default
+        21,63) replay point-in-time snapshots by truncating every
+        history, so no later bar enters a snapshot.
+        """
+        from onefinance.indicators.market_top import build_market_top
+
+        return build_market_top(
+            self,
+            symbols,
+            benchmark=benchmark,
+            cohort_label=cohort_label,
+            thresholds=thresholds,
+            history_lags=history_lags,
+            max_workers=max_workers,
+            min_interval_ms=min_interval_ms,
+            as_of=as_of,
+            provider=provider,
+            no_cache=no_cache,
+        )
+
     def get_matrix(
         self,
         symbols: list[str],

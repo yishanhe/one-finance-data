@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from onefinance._clock import get_clock
-from onefinance.cache.manager import _xnys_sessions
+from onefinance.cache.manager import _calendar_covers, _is_trading_day
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import (
@@ -81,12 +81,16 @@ class EarningsPreview(FinanceModel):
 
 
 def _reaction_date(day: date, session: str | None) -> date | None:
-    first, last, sessions = _xnys_sessions()
-    if not first <= day <= last:
+    if not _calendar_covers(day, day):
         return None
-    if session in ("bmo", "dmh") and day in sessions:
+    if session in ("bmo", "dmh") and _is_trading_day(day):
         return day
-    return min((d for d in sessions if d > day), default=None)
+    probe = day + timedelta(days=1)
+    while probe <= day + timedelta(days=14):
+        if _is_trading_day(probe):
+            return probe
+        probe += timedelta(days=1)
+    return None
 
 
 def event_risk(

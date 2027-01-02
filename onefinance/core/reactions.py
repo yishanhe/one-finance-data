@@ -8,7 +8,7 @@ from statistics import median
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from onefinance.cache.manager import _XNYS_START, _xnys_sessions, completed_sessions
+from onefinance.cache.manager import _is_trading_day, completed_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import EarningsRecord, FinanceModel, PriceBar
@@ -75,7 +75,7 @@ def _alignment(
         return None, None, "outside_calendar"
     if sessions[idx] != day:
         return "closed", idx, None
-    cal = xc.get_calendar("XNYS", start=_XNYS_START)
+    cal = xc.get_calendar("XNYS", start=f"{day.year - 1}-01-01", end=f"{day.year + 1}-12-31")
     if stamp < cal.session_open(day):
         return "bmo", idx, None
     if stamp >= cal.session_close(day):
@@ -173,7 +173,15 @@ def build_reactions(
     )[:limit]
     if not reports:
         raise InsufficientDataError("No dated earnings prints.")
-    sessions = sorted(_xnys_sessions()[2])
+    # Only sessions around the reports are indexed; scan a padded window
+    # instead of building the full 1885- calendar.
+    window_start = min(r.report_date for r in reports if r.report_date) - timedelta(days=60)
+    window_end = through + timedelta(days=60)
+    sessions = [
+        d
+        for i in range((window_end - window_start).days + 1)
+        if _is_trading_day(d := window_start + timedelta(days=i))
+    ]
     start = min(r.report_date for r in reports if r.report_date) - timedelta(days=14)
     errors = {}
 

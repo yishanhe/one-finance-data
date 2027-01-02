@@ -92,17 +92,112 @@ _MARKET_OPEN = time(9, 30)
 _MARKET_CLOSE = time(16, 0)
 _ET = ZoneInfo("America/New_York")
 
-# NYSE session calendar: exchange_calendars' XNYS, which includes every
-# historical holiday and unscheduled closure (e.g. 2018-12-05, 2012-10-29/30).
-# It is built on first use (about 0.2 s) and covers 1885 through one year ahead.
+# NYSE session calendar. The hot path (quote/price TTLs in a one-shot CLI
+# process) must not import exchange_calendars: it pulls pandas and building
+# the 1885- calendar cost ~0.47 s of a 0.70 s cache-hit quote. Recent years
+# therefore use the builtin NYSE holiday rules below (no imports); older
+# dates fall back to exchange_calendars built for a narrow window, so
+# historical holidays and unscheduled closures (2012-10-29/30, 2001-09-11)
+# stay exact. When NYSE announces a new closure, add it to _BUILTIN_CLOSURES
+# and upgrade exchange_calendars.
 _XNYS_START = "1885-01-01"
+_XNYS_FIRST_SESSION = date(1885, 1, 2)
+_BUILTIN_FIRST_YEAR = 2015
+# Unscheduled closures inside the builtin window; rule holidays are computed.
+_BUILTIN_CLOSURES = frozenset(
+    {
+        date(2018, 12, 5),  # President G. H. W. Bush national day of mourning
+        date(2025, 1, 9),  # President Carter national day of mourning
+    }
+)
+
+
+def _builtin_last_year() -> int:
+    """Last year the builtin rules answer for (two years past the ET year)."""
+    return get_clock().now().astimezone(_ET).year + 2
+
+
+def _observed(d: date) -> date:
+    """NYSE observed date for a fixed-date holiday (Fri/Mon shift)."""
+    if d.weekday() == 5:
+        return d - timedelta(days=1)
+    if d.weekday() == 6:
+        return d + timedelta(days=1)
+    return d
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    nxt = date(year + (month == 12), month % 12 + 1, 1)
+    last = nxt - timedelta(days=1)
+    return last - timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _good_friday(year: int) -> date:
+    # Anonymous Gregorian computus for Easter Sunday, minus two days.
+    a, b, c = year % 19, year // 100, year % 100
+    d, e, f = b // 4, b % 4, (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7  # noqa: E741
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = (h + l - 7 * m + 114) % 31 + 1
+    return date(year, month, day) - timedelta(days=2)
+
+
+@functools.cache
+def _builtin_holidays(year: int) -> frozenset[date]:
+    """Rule-based NYSE holidays falling in *year* (observed dates)."""
+    holidays = {
+        # New Year's Day: Sunday shifts to Monday, but a Saturday Jan 1
+        # leaves the preceding Dec 31 open (unlike the federal observed day).
+        date(year, 1, 1) + timedelta(days=1)
+        if date(year, 1, 1).weekday() == 6
+        else date(year, 1, 1),
+        _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
+        _nth_weekday(year, 2, 0, 3),  # Presidents' Day
+        _good_friday(year),
+        _last_weekday(year, 5, 0),  # Memorial Day
+        _observed(date(year, 7, 4)),  # Independence Day
+        _nth_weekday(year, 9, 0, 1),  # Labor Day
+        _nth_weekday(year, 11, 3, 4),  # Thanksgiving
+        _observed(date(year, 12, 25)),  # Christmas
+    }
+    if year >= 2022:  # Juneteenth (NYSE stayed open in 2021)
+        holidays.add(_observed(date(year, 6, 19)))
+    return frozenset(d for d in holidays if d.year == year)
+
+
+def _builtin_is_session(d: date) -> bool:
+    return d.weekday() < 5 and d not in _BUILTIN_CLOSURES and d not in _builtin_holidays(d.year)
+
+
+@functools.cache
+def _xc_decade_sessions(decade: int) -> frozenset[date]:
+    """XNYS sessions for a decade window, built on demand (historical dates)."""
+    # pandas-heavy; import only when needed
+    import exchange_calendars as xc  # type: ignore[import-untyped]
+
+    start = max(decade - 1, 1885)
+    cal = xc.get_calendar("XNYS", start=f"{start}-01-01", end=f"{decade + 10}-12-31")
+    return frozenset(ts.date() for ts in cal.sessions)
 
 
 @functools.cache
 def _xnys_sessions() -> tuple[date, date, frozenset[date]]:
-    """First session, last session and every session date of the XNYS calendar."""
+    """First session, last session and every session date of the XNYS calendar.
+
+    Expensive (imports exchange_calendars, builds from 1885); prefer
+    ``_is_trading_day`` unless the full session list is really needed.
+    """
     # pandas-heavy; import only when needed
-    import exchange_calendars as xc  # type: ignore[import-untyped]
+    import exchange_calendars as xc
 
     cal = xc.get_calendar("XNYS", start=_XNYS_START)
     sessions = frozenset(ts.date() for ts in cal.sessions)
@@ -110,9 +205,14 @@ def _xnys_sessions() -> tuple[date, date, frozenset[date]]:
 
 
 def _calendar_covers(first: date, last: date) -> bool:
-    """Return True if the XNYS calendar knows every day in ``[first, last]``."""
-    cal_first, cal_last, _ = _xnys_sessions()
-    return cal_first <= first and last <= cal_last
+    """Return True if every day in ``[first, last]`` is known exactly.
+
+    Exact from the first XNYS session through the builtin rule window
+    (two years past the current ET year); older dates resolve through the
+    exchange_calendars fallback, so only pre-1885 or far-future ranges are
+    unknown.
+    """
+    return _XNYS_FIRST_SESSION <= first and last <= date(_builtin_last_year(), 12, 31)
 
 
 # Default cache directory and size
@@ -171,10 +271,11 @@ def _is_trading_day(d: date) -> bool:
     Outside the calendar's range only weekends count as closed; callers that
     report completeness check ``_calendar_covers`` first.
     """
-    first, last, sessions = _xnys_sessions()
-    if first <= d <= last:
-        return d in sessions
-    return d.weekday() < 5
+    if _BUILTIN_FIRST_YEAR <= d.year <= _builtin_last_year():
+        return _builtin_is_session(d)
+    if d < _XNYS_FIRST_SESSION or d.year > _builtin_last_year():
+        return d.weekday() < 5
+    return d in _xc_decade_sessions(d.year // 10 * 10)
 
 
 def _has_trading_days_in_gap(after: date, up_to: date) -> bool:

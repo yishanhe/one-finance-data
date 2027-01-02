@@ -746,6 +746,50 @@ class TestNYSEHolidays:
         bars = [b for b in bars if b.date != date(2018, 12, 6)]  # drop a real session
         assert missing_sessions(bars) == [date(2018, 12, 6)]  # 12-05 closure not flagged
 
+    def test_builtin_rules_match_exchange_calendars(self) -> None:
+        # The builtin holiday rules must agree with XNYS for every day of
+        # the builtin window that exchange_calendars can confirm.
+        from onefinance.cache.manager import _is_trading_day, _xnys_sessions
+
+        _, last, sessions = _xnys_sessions()
+        day = date(2015, 1, 1)
+        while day <= min(last, date(2027, 12, 31)):
+            assert _is_trading_day(day) == (day in sessions), day
+            day += timedelta(days=1)
+
+    def test_dec31_before_saturday_new_year_is_open(self) -> None:
+        from onefinance.cache.manager import _is_trading_day
+
+        assert _is_trading_day(date(2021, 12, 31))  # Jan 1 2022 was a Saturday
+        assert not _is_trading_day(date(2022, 1, 17))  # MLK Day
+
+    def test_unscheduled_closures_inside_builtin_window(self) -> None:
+        from onefinance.cache.manager import _is_trading_day
+
+        assert not _is_trading_day(date(2025, 1, 9))  # Carter mourning
+        assert _is_trading_day(date(2021, 6, 18))  # Juneteenth: NYSE open in 2021
+        assert not _is_trading_day(date(2022, 6, 20))  # observed from 2022
+
+    def test_recent_dates_do_not_import_exchange_calendars(self) -> None:
+        # The quote/TTL hot path must stay free of the pandas-heavy import.
+        import subprocess
+        import sys
+
+        code = (
+            "import sys; from datetime import date;"
+            "from onefinance.cache.manager import _is_trading_day;"
+            "assert _is_trading_day(date(2026, 12, 31));"
+            "assert 'exchange_calendars' not in sys.modules"
+        )
+        subprocess.run([sys.executable, "-c", code], check=True)
+
+    def test_calendar_covers_bounds(self) -> None:
+        from onefinance.cache.manager import _calendar_covers
+
+        assert _calendar_covers(date(2012, 10, 29), date(2026, 1, 1))
+        assert not _calendar_covers(date(1880, 1, 1), date(1880, 2, 1))
+        assert not _calendar_covers(date(2040, 1, 1), date(2040, 2, 1))
+
     def test_series_outside_calendar_range_is_unknown(self) -> None:
         from onefinance.cache.manager import missing_sessions
 

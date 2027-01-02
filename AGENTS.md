@@ -50,8 +50,10 @@ Python 3.12+ (3.14 in `.python-version`). CI runs `scripts/check.sh` on 3.12–3
   runs. Independent cross-checks use `price_reference` keys.
 - Session settlement uses the 16:00 US/Eastern close for every symbol. The US/
   Eastern date, not the UTC date, is the trading date: UTC rolls over at 20:00 ET.
-- NYSE sessions come from `exchange_calendars` (XNYS). Upgrade it when the NYSE
-  announces a new closure.
+- NYSE sessions: builtin holiday rules for 2015 onward (the hot path must not
+  import pandas-heavy `exchange_calendars`), XNYS fallback for older dates.
+  When NYSE announces a new closure, add it to `_BUILTIN_CLOSURES` in
+  `cache/manager.py` and upgrade `exchange_calendars`.
 - Put one-off and experimental scripts in `scripts/`.
 - `README.md` is the user documentation, including the provider capability
   matrix. Update it when behavior, output fields or provider coverage change.

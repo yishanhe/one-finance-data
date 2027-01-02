@@ -58,6 +58,7 @@ These are computed locally from free data, so they work with no API key:
 | `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
 | `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
 | `swap-curve` / `get_swap_curve` | Caller par swap curve (source/date/licensing, supplements labelled) or discontinued FRED ICE DSWP history: single-curve bootstrap, forward par swaps, Treasury swap spreads on matched dates, carry/roll under stated assumptions, annuity DV01, explicit conventions; no extrapolation. |
+| `fx-carry` / `get_fx_carry` | FX carry for a pair/tenor: official H.10 noon fixing (FRED DEX) kept separate from Yahoo market close, caller forward points/rate or CIP-implied forward (labelled, with CIP deviation), tenor-bucketed FRED short-rate differential, hedged vs unhedged carry with spot scenarios, carry-to-vol. |
 | `bond-futures-basis` / `get_bond_futures_basis` | Caller delivery basket (conversion factors sourced, never invented) vs caller or fetched ZN=F/ZB=F price: gross/net basis, carry, implied repo, cheapest-to-deliver, invoice and hedge ratios, caller basis history; net/implied null without sourced repo. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
@@ -578,6 +579,8 @@ ofclient bond-relative-value --tenor-years 10 # constructed Treasury par referen
 ofclient fixed-income-portfolio --inputs portfolio.json # bond portfolio ladder/mix/stress
 ofclient swap-curve --inputs swap.json # par/forward swaps, spreads, carry/roll, DV01
 ofclient bond-futures-basis --inputs basket.json --symbol ZN=F # basis/CTD/implied repo
+ofclient fx-carry USDJPY               # FX carry: H.10 fixing vs market close, CIP forward
+ofclient fx-carry EUR/USD --tenor-days 30
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2361,6 +2364,39 @@ tenor-grid fractions with no holiday calendar, disclosed as a
 simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
+
+**FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
+[--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a
+long-base / funded-in-quote position. Spot is shown on two labelled
+bases that are never averaged: the official reference is the Federal
+Reserve H.10 daily noon buying fixing via FRED `DEX*` series (JPY,
+EUR, GBP, CHF, CAD, AUD, NZD, MXN, CNY, INR, KRW, TWD, NOK, DKK,
+SEK, ZAR vs USD, verified live 2027-01-02) with fixing date and
+coverage stated and publication date null, because the keyless FRED
+CSV carries no publication timestamp; the market close is a Yahoo
+currency quote (`JPY=X`, `EURUSD=X`) with timestamp, last price only
+(Yahoo bid/ask fields can be stale). Cross pairs derive from the two
+USD fixing legs with both dates shown. Forward points (pips, scaling
+stated: JPY-quote pip 0.01, otherwise 0.0001) or a forward rate are
+caller-supplied with source; without either, the forward is
+covered-interest-parity implied from the rate differential and
+labelled `cip_implied`, never a market forward, and a caller forward
+also yields the CIP deviation in bp. Short rates are tenor-bucketed
+FRED series (overnight/policy up to 31 days — SOFR, ECB deposit
+facility, SONIA — and 3-month beyond) with code, label, frequency and
+observation date preserved; a series whose latest observation is
+over 180 days old is rejected as discontinued (euro-area/UK OECD
+3-month interbank end 2026-01) and the fallback's tenor mismatch is
+disclosed. Unhedged carry is the annualized rate differential plus a
+separate spot-move scenario table and breakeven spot move; hedged
+carry locks the forward premium/discount, so its excess over funding
+is zero under CIP by construction. Option volatility is
+caller-supplied only (no FX option feed is connected);
+carry-to-vol otherwise uses realized volatility from the fixing
+history, labelled realized. Quote convention is explicit (spot =
+quote per one base) and a caller spot near the reciprocal of the
+reference is rejected as inverted (USDJPY vs JPYUSD). Unknowns stay
+null, never zero, and no investment conclusion is made.
 
 **Bond futures basis.** `ofclient bond-futures-basis --inputs
 basket.json [--symbol ZN=F]` or `get_bond_futures_basis(inputs)`

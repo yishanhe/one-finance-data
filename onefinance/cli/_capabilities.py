@@ -66,6 +66,7 @@ _FRESHNESS: dict[str, str] = {
     "fixed-income-portfolio": "A",
     "swap-curve": "A",
     "bond-futures-basis": "A",
+    "fx-carry": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -338,6 +339,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient bond-futures-basis --inputs basket.json",
         "ofclient bond-futures-basis --inputs basket.json --symbol ZN=F "
         "--fields basket,cheapest_to_deliver",
+    ],
+    "fx-carry": [
+        "ofclient fx-carry USDJPY",
+        "ofclient fx-carry EUR/USD --tenor-days 30",
+        "ofclient fx-carry USDJPY --inputs fx.json",
     ],
     "treasury": [
         "ofclient treasury",
@@ -1422,6 +1428,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
     from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
+    from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.lbo_scenarios import LboScenarios
@@ -1569,6 +1576,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "fixed-income-portfolio": FixedIncomePortfolio,
         "swap-curve": SwapCurveReport,
         "bond-futures-basis": BondFuturesBasisReport,
+        "fx-carry": FxCarryReport,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2425,6 +2433,28 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "disclosed, not modelled. Caller data is not sent to "
                 "providers or cached in the shared layer; no investment "
                 "conclusion.",
+            )
+        if name == "fx-carry":
+            from onefinance.core.fx_carry import FxCarryInputs, RateQuote, SpotQuote
+
+            base.update(
+                python_method="get_fx_carry",
+                mcp_tool="get_fx_carry",
+                input_schema=FxCarryInputs.model_json_schema(),
+                spot_fields=describe(SpotQuote)["fields"],
+                rate_fields=describe(RateQuote)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Official H.10 noon buying fixing via FRED DEX "
+                "(fixing date/coverage, publication date null) separate "
+                "from Yahoo market close; crosses derived from USD legs. "
+                "Caller forward points/rate with source, else CIP-implied "
+                "forward labelled implied with CIP deviation for caller "
+                "forwards. Tenor-bucketed FRED short rates, discontinued "
+                "series rejected, tenor mismatch disclosed. Unhedged "
+                "carry = differential + spot scenarios; hedged locks "
+                "forward premium. Option vol caller-only, else realized "
+                "fixing vol. Convention explicit, inverted caller spot "
+                "rejected; no investment conclusion.",
             )
         if name == "private-benchmark":
             from onefinance.core.private_benchmark import (

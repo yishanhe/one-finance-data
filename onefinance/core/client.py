@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from onefinance.core.filing_tables import FilingTables
     from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
+    from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
@@ -4728,6 +4729,39 @@ class OneFinanceClient:
         from onefinance.core.bond_futures_basis import build_bond_futures_basis
 
         return build_bond_futures_basis(self, inputs, no_cache=no_cache)
+
+    def get_fx_carry(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FxCarryReport:
+        """FX carry: spot, forward points, rate differential, hedged/unhedged.
+
+        inputs.pair (e.g. USDJPY, EUR/USD) and tenor_days select the
+        carry. Official reference spot is the Federal Reserve H.10
+        noon buying fixing via FRED DEX series (fixing date and
+        coverage stated, publication date null — the keyless CSV
+        gives none); the Yahoo market close is reported separately
+        and never averaged with the fixing. Cross pairs derive from
+        the two USD fixing legs. Forward points/rate are
+        caller-supplied with source, or the forward is CIP-implied
+        from the FRED short-rate differential and labelled implied,
+        never a market forward; a caller forward also gives the CIP
+        deviation. Short rates are tenor-bucketed FRED series
+        (overnight/policy or 3-month) with code/date preserved and
+        discontinued series rejected. Unhedged carry (long base,
+        funded in quote) is the rate differential plus a separate
+        spot-scenario table; hedged carry locks the forward
+        premium/discount. Option vol is caller-only; carry-to-vol
+        otherwise uses realized fixing volatility, labelled.
+        Convention is explicit (spot = quote per base, pip size
+        stated) and an inverted caller spot is rejected. Unknowns
+        stay null. No investment conclusion.
+        """
+        from onefinance.core.fx_carry import build_fx_carry
+
+        return build_fx_carry(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

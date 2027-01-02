@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from onefinance.core.filing_tables import FilingTables
     from onefinance.core.fund_lookthrough import LookthroughReport
     from onefinance.core.futures import FuturesReport
+    from onefinance.core.fx_carry import FxCarryReport
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
@@ -2208,6 +2209,15 @@ class AsyncOneFinanceClient:
         return await asyncio.to_thread(
             self._client.get_bond_futures_basis, inputs, no_cache=no_cache
         )
+
+    async def get_fx_carry(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FxCarryReport:
+        """FX carry with official fixing vs market close, CIP forward, hedged/unhedged."""
+        return await asyncio.to_thread(self._client.get_fx_carry, inputs, no_cache=no_cache)
 
     async def get_treasury_curve(
         self,

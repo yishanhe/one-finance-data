@@ -3051,6 +3051,30 @@ def build_server(
         )
 
     @tool
+    def get_fx_carry(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """FX carry: spot, forward points, differential, hedged/unhedged.
+
+        inputs.pair/tenor_days; official H.10 noon fixing via FRED
+        DEX (fixing date/coverage, publication date null) kept
+        separate from the Yahoo market close. Caller forward
+        points/rate with source, else CIP-implied forward labelled
+        implied (not a market forward) plus CIP deviation when a
+        caller forward exists. Tenor-bucketed FRED short rates,
+        discontinued series rejected. Unhedged = differential +
+        spot scenarios; hedged locks forward premium. Option vol
+        caller-only, else realized fixing vol labelled. Convention
+        explicit, inverted caller spot rejected. No conclusion.
+        """
+        return _call(
+            "fx-carry",
+            lambda: c().get_fx_carry(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

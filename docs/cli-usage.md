@@ -2695,6 +2695,39 @@ simplification. Caller points are not sent to providers or written
 to the shared cache, `illustrative: true` labels non-market curves,
 and no investment conclusion is made.
 
+**FX carry.** `ofclient fx-carry USDJPY [--tenor-days 90]
+[--inputs fx.json]` or `get_fx_carry(inputs)` reports carry for a
+long-base / funded-in-quote position. Spot is shown on two labelled
+bases that are never averaged: the official reference is the Federal
+Reserve H.10 daily noon buying fixing via FRED `DEX*` series (JPY,
+EUR, GBP, CHF, CAD, AUD, NZD, MXN, CNY, INR, KRW, TWD, NOK, DKK,
+SEK, ZAR vs USD, verified live 2027-01-02) with fixing date and
+coverage stated and publication date null, because the keyless FRED
+CSV carries no publication timestamp; the market close is a Yahoo
+currency quote (`JPY=X`, `EURUSD=X`) with timestamp, last price only
+(Yahoo bid/ask fields can be stale). Cross pairs derive from the two
+USD fixing legs with both dates shown. Forward points (pips, scaling
+stated: JPY-quote pip 0.01, otherwise 0.0001) or a forward rate are
+caller-supplied with source; without either, the forward is
+covered-interest-parity implied from the rate differential and
+labelled `cip_implied`, never a market forward, and a caller forward
+also yields the CIP deviation in bp. Short rates are tenor-bucketed
+FRED series (overnight/policy up to 31 days — SOFR, ECB deposit
+facility, SONIA — and 3-month beyond) with code, label, frequency and
+observation date preserved; a series whose latest observation is
+over 180 days old is rejected as discontinued (euro-area/UK OECD
+3-month interbank end 2026-01) and the fallback's tenor mismatch is
+disclosed. Unhedged carry is the annualized rate differential plus a
+separate spot-move scenario table and breakeven spot move; hedged
+carry locks the forward premium/discount, so its excess over funding
+is zero under CIP by construction. Option volatility is
+caller-supplied only (no FX option feed is connected);
+carry-to-vol otherwise uses realized volatility from the fixing
+history, labelled realized. Quote convention is explicit (spot =
+quote per one base) and a caller spot near the reciprocal of the
+reference is rejected as inverted (USDJPY vs JPYUSD). Unknowns stay
+null, never zero, and no investment conclusion is made.
+
 **Bond futures basis.** `ofclient bond-futures-basis --inputs
 basket.json [--symbol ZN=F]` or `get_bond_futures_basis(inputs)`
 computes delivery-basket basis from caller inputs. No licensed CME

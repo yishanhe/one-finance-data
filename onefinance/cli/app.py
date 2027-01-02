@@ -7994,6 +7994,76 @@ def bond_futures_basis(
         )
 
 
+@app.command("fx-carry")
+def fx_carry(
+    pair: str = typer.Argument(..., help="Currency pair, e.g. USDJPY or EUR/USD."),
+    tenor_days: int = typer.Option(90, "--tenor-days", min=1, max=1825, help="Carry tenor days."),
+    inputs_path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="Optional JSON caller inputs (forward points, rates, vol). Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    FX carry: spot, forward points, rate differential, hedged/unhedged.
+    Official reference spot is the Federal Reserve H.10 noon buying
+    fixing via FRED DEX series (fixing date and coverage stated,
+    publication date null); the Yahoo market close is separate and
+    never averaged with the fixing. --inputs may supply forward
+    points (pips, scaling stated) or a forward rate with source,
+    caller rates, option vol and spot scenarios; without a caller
+    forward the forward is CIP-implied from the tenor-bucketed FRED
+    short-rate differential and labelled implied, not a market
+    forward. Unhedged carry (long base, funded in quote) is the
+    differential plus spot scenarios; hedged carry locks the
+    forward premium/discount. Convention is explicit (spot = quote
+    per base) and an inverted caller spot is rejected. Unknowns
+    stay null. No investment conclusion.
+
+    EXAMPLES
+      ofclient fx-carry USDJPY
+      ofclient fx-carry EUR/USD --tenor-days 30
+      ofclient fx-carry USDJPY --inputs fx.json
+    """
+    from pathlib import Path
+
+    try:
+        inputs: dict[str, Any] = {}
+        if inputs_path:
+            raw = json.loads(
+                sys.stdin.read()
+                if inputs_path == "-"
+                else Path(inputs_path).read_text(encoding="utf-8")
+            )
+            parsed_inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(parsed_inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+            inputs = parsed_inputs
+        inputs = {**inputs, "pair": pair, "tenor_days": tenor_days}
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_fx_carry(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "fx-carry",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("fx-carry", exc)
+    except (OSError, ValueError):
+        _error_exit("fx-carry", InvalidArgumentError("Cannot read fx-carry JSON."))
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

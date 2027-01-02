@@ -716,7 +716,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R093 **Bond futures basis** (Source)
   Source delivery baskets, conversion factors, repo and settlement to compute
   cheapest-to-deliver, implied repo and basis history.
-- [ ] R094 **FX carry** (Source)
+- [x] R094 **FX carry** (Source)
   Combine current spot with forward points, rate differentials, currency
   conventions and option volatility. Report hedged and unhedged carry
   separately. Distinguish official reference rates from market closes and

@@ -119,6 +119,7 @@ _FRESHNESS: dict[str, str] = {
     "merger-analysis": "A",
     "lbo-scenarios": "A",
     "private-benchmark": "A",
+    "article-detail": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -535,6 +536,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient private-benchmark --inputs private.json",
         "ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json "
         "--fields private_metrics,statistics,covenants",
+    ],
+    "article-detail": [
+        'ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL',
+        "ofclient article-detail licensed-wire wire-1 --inputs feed.json "
+        "--fields status,article,versions,flags",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1368,6 +1374,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.accounting_events import AccountingEvents
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod, RepeatedAdjustment
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
+    from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
@@ -1532,6 +1539,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "merger-analysis": MergerAnalysis,
         "lbo-scenarios": LboScenarios,
         "private-benchmark": PrivateBenchmark,
+        "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
 
@@ -2291,6 +2299,40 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "exclusions, missing inputs listed never zero-filled. "
                 "Private data is not sent to providers or cached in "
                 "the shared layer; no investment conclusion.",
+            )
+        if name == "article-detail":
+            from onefinance.core.article_detail import (
+                PROVIDER_FEEDS,
+                ArticleVersion,
+                CallerFeedInputs,
+                FeedArticleRow,
+            )
+
+            base.update(
+                python_method="get_article_detail",
+                mcp_tool="get_article_detail",
+                input_schema=CallerFeedInputs.model_json_schema(),
+                article_fields=describe(FeedArticleRow)["fields"],
+                version_fields=describe(ArticleVersion)["fields"],
+                provider_feeds=list(PROVIDER_FEEDS),
+                statuses=[
+                    "resolved_versioned",
+                    "resolved_without_revisions",
+                    "metadata_only_revisions_unavailable",
+                    "not_found_in_feed",
+                    "feed_unavailable",
+                ],
+                coverage="Feed-native article IDs resolve only within "
+                "their own feed; cross-feed IDs and R123 article IDs "
+                "are rejected and R123 caller extracts stay separate. "
+                "No current provider has a licensed detail endpoint "
+                "(Massive/Finnhub/Alpha Vantage/FMP/Nasdaq/Yahoo news "
+                "are list/summary), so provider feeds return metadata "
+                "flagged revisions_unavailable_from_publisher with "
+                "license terms unavailable. Caller-authorized feed "
+                "rows (source and license required) carry versioned "
+                "evidence with revision, published/updated timestamps "
+                "and publisher.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

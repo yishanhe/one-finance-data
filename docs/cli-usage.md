@@ -3392,6 +3392,39 @@ The revision identifies the provider record, which can differ from the
 publisher's latest text. The caller remains responsible for verifying the
 extract. It appears only under `metadata.article_evidence.supplied`.
 
+**Provider article detail.** `ofclient article-detail FEED
+"$PROVIDER_ID" --symbol AAPL` or `get_article_detail(feed,
+article_id)` resolves a feed-native provider article ID strictly
+within its own feed; cross-feed IDs and R123 `article_id` hashes
+are rejected, and R123 caller extracts stay separate evidence.
+No current provider offers a licensed article-detail endpoint —
+Massive, Finnhub, Alpha Vantage, FMP, Nasdaq and Yahoo news are
+list/summary feeds (checked 2027-01-02) — so a provider feed
+returns metadata only, flagged
+`revisions_unavailable_from_publisher` with license terms
+unavailable, never presented as versioned detail. Supplying
+`--inputs feed.json` with a caller-authorized licensed feed
+(`feed_id`, `source` and `license` required; rows carry
+revision/version, published/updated timestamps, publisher and
+body) returns that feed's versioned evidence with its license
+terms and full version list.
+
+```bash
+ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL
+ofclient article-detail licensed-wire wire-1 --inputs feed.json
+```
+
+Statuses are `resolved_versioned`, `resolved_without_revisions`,
+`metadata_only_revisions_unavailable`, `not_found_in_feed` and
+`feed_unavailable`. A caller feed JSON declares `feed_id`,
+`source`, `license`, optional `license_url` and
+`revisions_available`, plus `rows` of article versions
+(`article_id`, `revision`/`version`, `published_at`,
+`updated_at`, `publisher`, `title`, `link`, optional `summary`,
+`body`, `related_symbols`). Extract fields such as `figures` or
+`quotes` are rejected here; they belong to the R123 evidence
+file above.
+
 ## Social discussion
 
 Use a sample you are authorized to analyze. Save this synthetic example

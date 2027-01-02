@@ -699,7 +699,7 @@ existing ofclient commands and sharing inputs across analyses.
 
 ### P3 · Additional markets and feeds
 
-- [ ] R153 **Provider article detail** (Source)
+- [x] R153 **Provider article detail** (Source)
   When a licensed detail feed is available, resolve provider article IDs
   to that feed's versioned evidence. Keep it separate from R123 caller
   extracts and flag revisions unavailable from the publisher.

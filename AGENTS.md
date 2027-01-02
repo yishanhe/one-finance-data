@@ -119,6 +119,12 @@ These are observed API facts, not visible from the code alone.
   up to 7 days.
 - **Massive** (formerly Polygon) options need an Options subscription (403
   without it). Expirations and chains paginate through `next_url`.
+- **News detail**: no provider has a licensed article-detail endpoint
+  (Massive/Finnhub/Alpha Vantage/FMP/Nasdaq/Yahoo news are list/summary
+  feeds, checked 2027-01-02). `article-detail` therefore flags provider
+  results `revisions_unavailable_from_publisher` and takes versioned
+  evidence only from caller-authorized feed rows (source/license
+  required), separate from R123 caller extracts.
 - **SEC EDGAR** needs no key but requires a descriptive User-Agent
   (`EDGAR_USER_AGENT`) and allows 10 requests per second. It covers 10-K/10-Q
   filers, plus 20-F/6-K facts on explicit request. On 2027-01-01 the foreign facts

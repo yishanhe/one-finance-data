@@ -6215,6 +6215,79 @@ def private_benchmark(
         )
 
 
+@app.command("article-detail")
+def article_detail(
+    feed: str = typer.Argument(
+        ..., help="Feed that issued the ID (provider name or caller feed_id)"
+    ),
+    article_id: str = typer.Argument(..., help="Feed-native provider article ID"),
+    symbol: str | None = typer.Option(
+        None, "--symbol", help="Ticker whose provider feed to search, e.g. AAPL"
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="Caller-authorized licensed feed JSON. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Provider article detail evidence for a feed-native ID.
+    IDs resolve only within the feed that issued them; cross-feed
+    IDs and R123 news article IDs are rejected, and R123 caller
+    extracts (news --article-id --evidence-file) stay separate.
+    No current provider offers a licensed detail endpoint
+    (Massive/Finnhub/Alpha Vantage/FMP/Nasdaq/Yahoo news are
+    list/summary feeds), so a provider FEED returns metadata only,
+    flagged revisions_unavailable_from_publisher with license
+    terms unavailable. --inputs instead supplies an authorized
+    licensed feed (source and license required) whose rows carry
+    revision/version, published/updated timestamps, publisher and
+    body as versioned evidence.
+
+    EXAMPLES
+      ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL
+      ofclient article-detail licensed-wire wire-1 --inputs feed.json
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_article_detail(
+                feed, article_id, symbol=symbol, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "article-detail",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("article-detail", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "article-detail",
+            InvalidArgumentError("Cannot read article-detail JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

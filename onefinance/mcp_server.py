@@ -2639,6 +2639,35 @@ def build_server(
         )
 
     @tool
+    def get_article_detail(
+        feed: str,
+        article_id: str,
+        symbol: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Resolve a feed-native article ID to detail evidence.
+
+        feed is a provider feed (massive, finnhub, alpha_vantage,
+        nasdaq, yfinance, fmp) or a caller feed declared in inputs.
+        No current provider has a licensed detail endpoint, so
+        provider feeds return metadata flagged
+        revisions_unavailable_from_publisher. inputs may supply an
+        authorized licensed feed (feed_id, source and license
+        required; rows with revision/version, published/updated
+        timestamps, publisher, body). IDs resolve only within
+        their own feed; cross-feed and R123 article IDs are
+        rejected and R123 caller extracts stay separate.
+        """
+        return _call(
+            "article-detail",
+            lambda: c().get_article_detail(
+                feed, article_id, symbol=symbol, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
+    from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
@@ -3559,6 +3560,34 @@ class OneFinanceClient:
             max_workers=max_workers,
             request_budget=request_budget,
             no_cache=no_cache,
+        )
+
+    def get_article_detail(
+        self,
+        feed: str,
+        article_id: str,
+        *,
+        symbol: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ArticleDetail:
+        """Resolve a feed-native article ID to detail evidence.
+
+        No current provider offers a licensed article-detail
+        endpoint (Massive/Finnhub/Alpha Vantage/FMP/Nasdaq/Yahoo
+        news are list/summary feeds), so a provider feed returns
+        metadata only, flagged revisions_unavailable_from_publisher
+        with license terms unavailable. Caller inputs may instead
+        supply an authorized licensed feed (feed_id, source and
+        license required, rows with revision/version, published/
+        updated timestamps, publisher and body), resolved strictly
+        within that feed; cross-feed IDs and R123 article IDs are
+        rejected, and R123 caller extracts stay separate.
+        """
+        from onefinance.core.article_detail import build_article_detail
+
+        return build_article_detail(
+            self, feed, article_id, symbol=symbol, inputs=inputs, no_cache=no_cache
         )
 
     def get_snapshot(

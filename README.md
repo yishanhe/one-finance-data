@@ -56,6 +56,7 @@ These are computed locally from free data, so they work with no API key:
 | `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
 | `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
+| `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -569,6 +570,7 @@ ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as bu
 ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even synergies
 ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitivities
 ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # private vs public peers
+ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -3460,6 +3462,23 @@ filters to look up a story across local pages. Inspect
 figures or attributed quotes with [`--evidence-file`](docs/cli-usage.md#article-evidence).
 The extract must match the observed link and revision. It stays separate
 from provider fields and out of the shared news cache.
+
+**Provider article detail.** `ofclient article-detail FEED
+"$PROVIDER_ID" --symbol AAPL` or `get_article_detail(feed,
+article_id)` resolves a feed-native provider article ID strictly
+within its own feed; cross-feed IDs and R123 `article_id` hashes
+are rejected, and R123 caller extracts stay separate evidence.
+No current provider offers a licensed article-detail endpoint —
+Massive, Finnhub, Alpha Vantage, FMP, Nasdaq and Yahoo news are
+list/summary feeds (checked 2027-01-02) — so a provider feed
+returns metadata only, flagged
+`revisions_unavailable_from_publisher` with license terms
+unavailable, never presented as versioned detail. Supplying
+`--inputs feed.json` with a caller-authorized licensed feed
+(`feed_id`, `source` and `license` required; rows carry
+revision/version, published/updated timestamps, publisher and
+body) returns that feed's versioned evidence with its license
+terms and full version list.
 
 **Social discussion.** Use `ofclient social ABC --input posts.json` or
 `client.get_social_discussion("ABC", inputs=sample)` to summarize an

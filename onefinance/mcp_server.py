@@ -256,6 +256,7 @@ _RESEARCH_TOOLS = frozenset(
         "replay_comps",
         "get_research",
         "get_risk_scenarios",
+        "get_portfolio_performance",
         "get_volatility",
         "get_performance",
         "get_action_history",
@@ -567,6 +568,22 @@ def build_server(
         return _call(
             "risk",
             lambda: c().get_risk_scenarios(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_portfolio_performance(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+        """Explain portfolio return, drift, benchmark attribution and risk in USD.
+
+        Supply currency USD, start and end sessions, rebalance (none, monthly or
+        quarterly) and holdings [{symbol, weight, group}]. Weights are fractions
+        and equal 1 with cash_weight. Optional: benchmark, annual_cash_rate,
+        initial_value with flows [{date, amount}] for money-weighted returns and
+        benchmark_groups [{group, symbol, weight}] for allocation and selection.
+        Unpriced holdings stay in excluded and leave portfolio returns null."""
+        return _call(
+            "portfolio",
+            lambda: c().get_portfolio_performance(inputs=inputs, no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 

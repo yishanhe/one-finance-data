@@ -197,6 +197,35 @@ def _metrics(
     )
 
 
+def load_levels(
+    client: OneFinanceClient,
+    symbol: str,
+    days: list[date],
+    no_cache: bool,
+    *,
+    required: bool = False,
+) -> tuple[list[float], datetime] | list[str]:
+    """Load adjusted USD closes on exactly these sessions, or the reasons they are unusable."""
+    try:
+        series = client.get_price_series(
+            symbol, days[0], days[-1], adjusted=True, provider="yfinance", no_cache=no_cache
+        )
+    except FinanceError as exc:
+        if required:
+            raise
+        return [exc.effective_code]
+    try:
+        require_comparable(series, "yfinance")
+    except InsufficientDataError:
+        return series.metadata["comparison_issues"] or ["invalid_daily_series"]
+    if [b.date for b in series.bars] != days:
+        return ["unaligned_dates"]
+    levels = [b.adj_close for b in series.bars]
+    if not all(isfinite(x) and x > 0 for x in levels):
+        return ["invalid_adjusted_close"]
+    return levels, min(b.fetched_at for b in series.bars)
+
+
 def build_performance(
     client: OneFinanceClient,
     symbols: list[str],
@@ -243,30 +272,15 @@ def build_performance(
     rf = expm1(log1p(risk_free_rate) / YEAR)
     mass = float((1 - Decimal(str(confidence))) * sessions)
 
-    def load(symbol: str) -> tuple[list[float], datetime] | list[str]:
-        try:
-            series = client.get_price_series(
-                symbol, days[0], end, adjusted=True, provider="yfinance", no_cache=no_cache
-            )
-        except FinanceError as exc:
-            if symbol == benchmark:
-                raise
-            return [exc.effective_code]
-        try:
-            require_comparable(series, "yfinance")
-        except InsufficientDataError:
-            return series.metadata["comparison_issues"] or ["invalid_daily_series"]
-        if [b.date for b in series.bars] != days:
-            return ["unaligned_dates"]
-        levels = [b.adj_close for b in series.bars]
-        if not all(isfinite(x) and x > 0 for x in levels):
-            return ["invalid_adjusted_close"]
-        return levels, min(b.fetched_at for b in series.bars)
-
-    base = load(benchmark)
+    base = load_levels(client, benchmark, days, no_cache, required=True)
     if isinstance(base, list):
         raise InsufficientDataError(f"Unusable benchmark {benchmark}: {', '.join(base)}")
-    results = {benchmark: base, **client.batch(load, tickers[1:], max_workers=2)}
+    results = {
+        benchmark: base,
+        **client.batch(
+            lambda s: load_levels(client, s, days, no_cache), tickers[1:], max_workers=2
+        ),
+    }
     returns = {}
     rows = {}
     excluded = {}

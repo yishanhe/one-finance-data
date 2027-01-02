@@ -180,6 +180,7 @@ app = typer.Typer(
       Use social ABC --input posts.json to count issuer discussions by UTC day.
       Use guidance CRM --release latest for management outlook tables.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
+      Use portfolio --input portfolio.json for returns, drift, attribution and risk.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
@@ -1089,6 +1090,44 @@ def risk(
     result = _make_client(config).get_risk_scenarios(inputs=inputs, no_cache=no_cache)
     _emit(
         make_envelope("risk", result.model_dump(mode="json"), result.metadata()), fmt, fields=fields
+    )
+
+
+@app.command()
+def portfolio(
+    path: str = typer.Option(
+        ..., "--input", help="JSON with weights, window, rebalancing and optional cash flows."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Explain portfolio return, drift, benchmark attribution and risk in USD.
+
+    Required: currency, start, end, rebalance (none, monthly or quarterly) and
+    holdings with symbol and weight. Weights plus cash_weight equal 1.
+    Add initial_value and flows for money-weighted returns. Add a group per
+    holding and benchmark_groups for allocation and selection effects.
+
+    Inspect excluded first. An unpriced holding leaves portfolio returns null.
+
+    EXAMPLES
+      ofclient portfolio --input portfolio.json
+      ofclient portfolio --input portfolio.json --fields holdings,risk,concentration
+      ofclient portfolio --input portfolio.json --fields money_weighted,attribution
+    """
+    from pathlib import Path
+
+    try:
+        inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read portfolio JSON.") from exc
+    result = _make_client(config).get_portfolio_performance(inputs=inputs, no_cache=no_cache)
+    _emit(
+        make_envelope("portfolio", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
     )
 
 

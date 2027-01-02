@@ -661,6 +661,66 @@ used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
 
+## Portfolio performance
+
+Run `ofclient portfolio --input portfolio.json` or pass the same object to
+`get_portfolio_performance(inputs=...)` in Python, async or MCP.
+
+```json
+{
+  "currency": "USD", "start": "2026-06-30", "end": "2026-12-30",
+  "benchmark": "SPY", "rebalance": "quarterly",
+  "cash_weight": 0.1, "annual_cash_rate": 0.04,
+  "holdings": [
+    {"symbol": "NVDA", "weight": 0.4, "group": "Technology"},
+    {"symbol": "MSFT", "weight": 0.2, "group": "Technology"},
+    {"symbol": "JPM", "weight": 0.3, "group": "Financials"}
+  ],
+  "initial_value": 100000,
+  "flows": [{"date": "2026-09-15", "amount": 20000}],
+  "benchmark_groups": [
+    {"group": "Technology", "symbol": "XLK", "weight": 0.7},
+    {"group": "Financials", "symbol": "XLF", "weight": 0.3}
+  ]
+}
+```
+
+- Weights are fractions of the portfolio at the `start` close. They must equal
+  1 with `cash_weight`. Negative weights are short positions or borrowed cash.
+  `start` and `end` must be completed NYSE sessions, 20–1260 returns apart.
+  Supply up to 50 holdings and 20 benchmark groups.
+- `rebalance` is required. `none` lets weights drift. `monthly` and
+  `quarterly` restore the supplied weights at the last close of each calendar
+  period. `rebalance_traded_pct` adds the buys and sells of holdings at these
+  closes, as a percent of the portfolio on each date.
+- `performance.total_return_pct` is the time-weighted return. Its level starts
+  at 1. The other fields have the same rules as `ofclient performance`, with
+  95% loss confidence. Cash earns `annual_cash_rate` (default 0), which is also
+  the risk-free rate.
+- `money_weighted` needs `initial_value`. Positive flows are deposits. Each flow
+  follows the close of a session strictly inside the window and trades every
+  holding and cash at current weights. `period_return_pct` is the internal rate
+  of return over the window. The annualized value uses 365 days. Both are null
+  when the cash flows have no single solution.
+- `holdings[].contribution_pp` and `cash_contribution_pp` add up to the
+  time-weighted return. `drift_pp` is the end weight less the supplied weight.
+- `attribution` needs `benchmark_groups` and a `group` on each holding. Group
+  effects add up to `excess_return_pp` against the weighted group benchmark, not
+  against `benchmark`. Selection includes interaction. Effects are linked across
+  rebalance periods with Carino factors. Cash is its own `cash` group.
+- `variance_share_pct` is each holding's share of portfolio variance and adds up
+  to 100. A hedge can be negative. `effective_holdings` is the inverse
+  Herfindahl index of absolute weights. `effective_risk_holdings` uses variance
+  shares and is null when a share is negative.
+- A holding without a complete Yahoo USD history is in `excluded` with its
+  reasons. Returns, drift, contributions and attribution are then null. `risk`
+  covers only the priced holdings at supplied weights, without rescaling. Check
+  `uncovered_weight_pct`.
+
+No currency is converted, so listings outside USD are excluded. Trading costs,
+taxes, borrow fees and margin interest are not included. Risk applies fixed
+weights to past returns and is not a forecast.
+
 ## Portfolio stress
 
 Run `ofclient risk --input risk.json` or pass the same object to

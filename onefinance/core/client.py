@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.performance import Performance
+    from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
@@ -981,6 +982,21 @@ class OneFinanceClient:
         from onefinance.core.risk import build_risk
 
         return build_risk(self, inputs, no_cache)
+
+    def get_portfolio_performance(
+        self, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> PortfolioReport:
+        """Explain portfolio return, drift, benchmark attribution and risk in USD.
+
+        Supply currency USD, start and end sessions, rebalance (none, monthly or
+        quarterly) and holdings [{symbol, weight, group}]. Weights are fractions
+        and equal 1 with cash_weight. Optional: benchmark, annual_cash_rate,
+        initial_value with flows [{date, amount}] for money-weighted returns and
+        benchmark_groups [{group, symbol, weight}] for allocation and selection.
+        Unpriced holdings stay in excluded and leave portfolio returns null."""
+        from onefinance.core.portfolio import build_portfolio
+
+        return build_portfolio(self, inputs, no_cache)
 
     def get_scenarios(
         self,

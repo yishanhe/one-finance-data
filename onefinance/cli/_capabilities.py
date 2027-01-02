@@ -70,6 +70,7 @@ _FRESHNESS: dict[str, str] = {
     "wacc": "A",
     "dcf-model": "A",
     "risk": "A",
+    "portfolio": "A",
     "scenarios": "A",
     "bands": "A",
     "ntm": "A",
@@ -326,6 +327,11 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient risk --input risk.json",
         "ofclient risk --input trade.json --fields trade.fills",
         "ofclient risk --input risk.json --fields scenarios.0.contributions",
+    ],
+    "portfolio": [
+        "ofclient portfolio --input portfolio.json",
+        "ofclient portfolio --input portfolio.json --fields holdings,risk,concentration",
+        "ofclient portfolio --input portfolio.json --fields money_weighted,attribution",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": ["ofclient bands MSFT --months 12"],
@@ -1212,6 +1218,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
+    from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.reconciliations import IssuerBridge
@@ -1282,6 +1289,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "wacc": CostOfCapital,
         "dcf-model": DiscountedCashFlow,
         "risk": RiskReport,
+        "portfolio": PortfolioReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
@@ -1430,6 +1438,21 @@ def _output_contract(name: str) -> dict[str, Any]:
                 daily_fields=describe(SocialDay)["fields"],
                 score_fields=describe(ToneScore)["fields"],
                 coverage="Caller-supplied UTC sample. Missing days have unknown activity.",
+            )
+        if name == "portfolio":
+            from onefinance.core import portfolio as p
+
+            base.update(
+                python_method="get_portfolio_performance",
+                mcp_tool="get_portfolio_performance",
+                input_schema=p.PortfolioInput.model_json_schema(),
+                holding_fields=describe(p.HoldingResult)["fields"],
+                performance_fields=describe(PerformanceRow)["fields"],
+                money_weighted_fields=describe(p.MoneyWeighted)["fields"],
+                concentration_fields=describe(p.WeightConcentration)["fields"],
+                risk_fields=describe(p.RiskAttribution)["fields"],
+                attribution_fields=describe(p.Attribution)["fields"],
+                group_fields=describe(p.GroupEffect)["fields"],
             )
         if name == "risk":
             from onefinance.core.trade_plan import Entry, ExitScenario, Fill, Target, TradePlan

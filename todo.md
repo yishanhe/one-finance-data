@@ -644,7 +644,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [ ] R080 **Contract and futures reference** (Source)
   Source adjusted deliverables, timestamped markets, futures roll logic and
   settlement basis. Keep incompatible continuous series distinct.
-- [ ] R082 **Portfolio performance and risk attribution** (Reuse)
+- [x] R082 **Portfolio performance and risk attribution** (Reuse)
   Use supplied weights, cash flows and benchmarks for allocation drift,
   performance attribution and time- versus money-weighted returns. Reuse
   R081 for the portfolio. Report each holding's contribution to variance,

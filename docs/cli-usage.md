@@ -2234,6 +2234,29 @@ relationships, graded `caller_sourced_dollar` or `caller_asserted`
 and checked for a filing mention (`verified_in_filing`), never
 inferred from text alone.
 
+**Special situations.** `ofclient special-situations MMM --since
+2024-01-01`, `ofclient special-situations AAPL` or
+`get_special_situations(symbol, since=..., as_of=...)` is a
+per-symbol, long-horizon calendar of spin-offs, lockup expiries,
+shareholder votes, investor days, conferences, regulatory decisions
+and restructurings, separate from the 31-day watchlist catalyst
+calendar but using its confirmation vocabulary (`confirmed` /
+`estimated` / `unknown`). Filing events are parsed from a bounded set
+of EDGAR documents (8-K, 10-12B, DEF 14A/DEFA14A, S-1/424B4) and
+cited by accession, form, item and excerpt: spin-off distribution
+ratio with record, distribution and ex dates; lockup terms and
+shares locked (percent of float stays null unless the caller states
+it, and an expiry derived from the prospectus date plus the stated
+lock-up term is a `labeled_estimate`); DEF 14A meeting date and
+proposals; investor day and conference announcements; PDUFA target
+action dates; and 8-K Item 2.05 restructuring charges and positions
+affected. Every date carries actual terms or an `estimate_basis` —
+caller events in `inputs.events` with a bare date are rejected, and a
+keyword hit with no date or terms keeps `event_date` null.
+`announced_date` (the filing date) stays separate from `event_date`,
+and `--as-of` returns only events announced by that date, counting
+later announcements in coverage instead of backdating their terms.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

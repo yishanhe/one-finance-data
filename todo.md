@@ -626,7 +626,7 @@ existing ofclient commands and sharing inputs across analyses.
   Link sourced market size and growth to segment mix, customers, suppliers,
   competitors and geography. Distinguish documented dollar exposure from a text
   mention.
-- [ ] R067 **Special situations** (Source)
+- [x] R067 **Special situations** (Source)
   Add spin-offs, lockups, shareholder votes, investor days, regulatory
   decisions, conferences and restructurings. Require actual terms or a labeled
   estimate for each date.

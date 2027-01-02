@@ -2184,6 +2184,47 @@ def build_server(
         )
 
     @tool
+    def get_special_situations(
+        symbol: str,
+        since: str | None = None,
+        until: str | None = None,
+        as_of: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Special situations: spin-offs, lockups, votes, PDUFA, restructurings.
+
+        Filing events from 8-K, 10-12B, DEF 14A and S-1/424B4 with
+        accession, excerpt and terms (distribution ratio and record/
+        distribution/ex dates, shares locked, meeting proposals,
+        Item 2.05 charges). Every date is actual_terms or a
+        labeled_estimate with estimate_basis; unknown dates stay
+        null. Caller events in inputs.events need terms or an
+        estimate_basis for any date. announced_date is separate from
+        event_date; as_of excludes events announced later.
+        """
+        return _call(
+            "special-situations",
+            lambda: c().get_special_situations(
+                symbol,
+                since=since,
+                until=until,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

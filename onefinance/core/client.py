@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
+    from onefinance.core.special_situations import SpecialSituations
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
@@ -3110,6 +3111,57 @@ class OneFinanceClient:
 
         return build_theme_exposure(
             self, symbol, form=form, filings=filings, inputs=inputs, no_cache=no_cache
+        )
+
+    def get_special_situations(
+        self,
+        symbol: str,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        as_of: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> SpecialSituations:
+        """Special situations calendar with terms or labeled estimates.
+
+        Spin-offs (10-12B/8-K distribution ratio, record, distribution
+        and ex dates), lockup expiries (S-1/424B4 terms, shares
+        locked; derived expiry is a labeled estimate, percent of
+        float stays null unless caller-stated), shareholder votes
+        (DEF 14A meeting date and proposals), investor days and
+        conferences, regulatory decisions (PDUFA) and restructurings
+        (8-K Item 2.05 charges). Every date carries actual terms or
+        an estimate_basis; caller events with a bare date are
+        rejected. announced_date stays separate from event_date and
+        as_of excludes events announced later. Separate from the
+        31-day watchlist catalyst calendar, same confirmation
+        vocabulary.
+        """
+        from onefinance.core.special_situations import build_special_situations
+
+        try:
+            since_date = date.fromisoformat(since) if since else None
+            until_date = date.fromisoformat(until) if until else None
+            as_of_date = date.fromisoformat(as_of) if as_of else None
+        except ValueError as exc:
+            raise InvalidArgumentError("Use ISO dates for since, until and as_of.") from exc
+        return build_special_situations(
+            self,
+            symbol,
+            since=since_date,
+            until=until_date,
+            as_of=as_of_date,
+            limit=limit,
+            offset=offset,
+            max_documents=max_documents,
+            max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
         )
 
     def get_snapshot(

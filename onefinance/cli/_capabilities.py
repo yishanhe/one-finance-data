@@ -103,6 +103,7 @@ _FRESHNESS: dict[str, str] = {
     "short-positioning": "A",
     "accounting-events": "A",
     "theme-exposure": "A",
+    "special-situations": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -459,6 +460,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "theme-exposure": [
         "ofclient theme-exposure NVDA --inputs theme.json",
         "ofclient theme-exposure AAPL --fields themes,market_sizes,coverage",
+    ],
+    "special-situations": [
+        "ofclient special-situations MMM --since 2024-01-01",
+        "ofclient special-situations AAPL --fields events,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1309,6 +1314,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
+    from onefinance.core.special_situations import SpecialSituations
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
     from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
@@ -1404,6 +1410,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "short-positioning": ShortPositioning,
         "accounting-events": AccountingEvents,
         "theme-exposure": ThemeExposure,
+        "special-situations": SpecialSituations,
         "snapshot": TickerSnapshot,
     }
 
@@ -1877,6 +1884,42 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "when year, geography, definition comparability and "
                 "unit align. Relationships caller-supplied, checked "
                 "for a filing mention, never inferred.",
+            )
+        if name == "special-situations":
+            from onefinance.core.special_situations import Coverage as SpecialCoverage
+            from onefinance.core.special_situations import (
+                Event as SpecialEvent,
+            )
+            from onefinance.core.special_situations import (
+                SpecialSituationsInputs,
+            )
+
+            base.update(
+                python_method="get_special_situations",
+                mcp_tool="get_special_situations",
+                input_schema=SpecialSituationsInputs.model_json_schema(),
+                event_fields=describe(SpecialEvent)["fields"],
+                coverage_fields=describe(SpecialCoverage)["fields"],
+                event_kinds=[
+                    "spin_off",
+                    "lockup_expiry",
+                    "shareholder_vote",
+                    "investor_day",
+                    "conference",
+                    "regulatory_decision",
+                    "restructuring",
+                ],
+                date_statuses=["actual_terms", "labeled_estimate", "unknown_date"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="EDGAR 8-K, 10-12B, DEF 14A/DEFA14A and "
+                "S-1/424B4 documents inside the max_documents bound; "
+                "spin-off distribution terms, lockup terms and shares "
+                "locked, meeting date and proposals, investor "
+                "day/conference announcements, PDUFA dates and Item "
+                "2.05 restructuring charges. Every date is actual "
+                "terms or a labeled estimate; announced_date is "
+                "separate and as_of is point-in-time. Caller events "
+                "need terms or an estimate_basis for any date.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

@@ -5314,6 +5314,93 @@ def theme_exposure(
         _error_exit("theme-exposure", InvalidArgumentError("Cannot read theme JSON."))
 
 
+@app.command("special-situations")
+def special_situations(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. MMM"),
+    since: str | None = typer.Option(None, "--since", help="Earliest filing date (ISO)."),
+    until: str | None = typer.Option(None, "--until", help="Latest filing date (ISO)."),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Point-in-time: only events announced by this date (ISO)."
+    ),
+    limit: int = typer.Option(50, "--limit", help="Events page size (1-200)."),
+    offset: int = typer.Option(0, "--offset", help="Events page offset."),
+    max_documents: int = typer.Option(
+        12, "--max-documents", help="Most primary documents to parse (0-30)."
+    ),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    path: str | None = typer.Option(
+        None, "--inputs", help="JSON object with caller events. Use - for stdin."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Special situations calendar: terms or labeled estimates.
+    Spin-offs (10-12B/8-K distribution ratio, record, distribution
+    and ex dates), lockup expiries (S-1/424B4 terms and shares
+    locked; a derived expiry is a labeled estimate and percent of
+    float stays null unless caller-stated), shareholder votes
+    (DEF 14A meeting date and proposals), investor days and
+    conferences, regulatory decisions (PDUFA target action dates)
+    and restructurings (8-K Item 2.05 charges). Every date carries
+    actual terms or an estimate_basis; caller events with a bare
+    date are rejected and unknown dates stay null. announced_date
+    stays separate from event_date; --as-of excludes events
+    announced later. Separate from the 31-day watchlist catalyst
+    calendar, with the same confirmation vocabulary.
+
+    EXAMPLES
+      ofclient special-situations MMM --since 2024-01-01
+      ofclient special-situations AAPL --fields events,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_special_situations(
+                symbol,
+                since=since,
+                until=until,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "special-situations",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("special-situations", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "special-situations", InvalidArgumentError("Cannot read special-situations JSON.")
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

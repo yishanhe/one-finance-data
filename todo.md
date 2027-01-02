@@ -458,7 +458,7 @@ existing ofclient commands and sharing inputs across analyses.
   other issuers for unmapped working capital and noncash adjustments.
   Extend R144 only where the displayed label, sign and scope reconcile.
   Preserve residuals for unsupported lines.
-- [ ] R140 **Analyst target vintages and split adjustments** (History)
+- [x] R140 **Analyst target vintages and split adjustments** (History)
   Extend R060 with individual target publication dates, quote units and
   source evidence for revisions over a split. Show the share of consensus
   covered by verified, current forecasts. Keep a matched reference quote

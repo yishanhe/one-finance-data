@@ -1873,6 +1873,7 @@ def build_server(
         For sections, use all or comma-separated financials, valuation,
         consensus, ownership, earnings and catalysts. Inspect research section
         age_seconds and errors. Target gaps use a verified closing price.
+        consensus.target_coverage separates stock split effects from target changes.
         With as_of, return close and EDGAR evidence only. Set prospectus to
         include cited IPO statements and separate YTD flows. Claims are objects
         with symbol, evidence_id, value and optional prior_id for percent change.

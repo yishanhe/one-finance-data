@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from onefinance._clock import use_clock
+from onefinance.core.action_history import ActionHistory, ActionPoint
 from onefinance.core.comps import compare_row
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import (
@@ -14,6 +15,7 @@ from onefinance.core.models import (
     CorporateAction,
     EarningsRecord,
     PriceBar,
+    RatingChange,
 )
 from onefinance.core.snapshot import build_snapshot
 from onefinance.indicators.core import TechnicalIndicators
@@ -204,3 +206,216 @@ async def test_live_sections_are_independent_and_not_historical() -> None:
         build_snapshot(c, "AAPL", sections="all", as_of="2025-12-30")
     with pytest.raises(InvalidArgumentError):
         build_snapshot(c, "AAPL", sections="valuation,unknown")
+
+
+def _consensus_client(
+    stamp: datetime,
+    analyst: AnalystData,
+    changes: list[RatingChange] | Exception,
+    action_history: ActionHistory | Exception | None,
+) -> Mock:
+    c = _client()
+    c.providers = Mock()
+    c.providers.candidates.return_value = []
+    bar = PriceBar(
+        symbol="AAPL",
+        date=stamp.date(),
+        open=90,
+        high=100,
+        low=80,
+        close=100,
+        adj_close=95,
+        split_adjusted=True,
+        volume=1,
+        quote_unit="USD",
+        source="yfinance",
+        fetched_at=stamp,
+    )
+    c.get_indicators.side_effect = None
+    c.get_indicators.return_value = TechnicalIndicators(
+        as_of=bar.date,
+        reference_bar=bar,
+        ma50=80,
+        price_metadata={"split_adjusted": True, "missing_sessions": [], "source": "yfinance"},
+    )
+    c.get_analyst_data.side_effect = None
+    c.get_analyst_data.return_value = analyst
+    c.get_forward_estimates.side_effect = InsufficientDataError("missing")
+    if isinstance(changes, Exception):
+        c.get_rating_changes.side_effect = changes
+    else:
+        c.get_rating_changes.return_value = changes
+    if isinstance(action_history, Exception):
+        c.get_action_history.side_effect = action_history
+    elif action_history is not None:
+        c.get_action_history.return_value = action_history
+    return c
+
+
+def test_consensus_preserves_settled_close_with_split_revision_and_unverified_yahoo_coverage() -> (
+    None
+):
+    stamp = datetime(2026, 1, 2, 21, tzinfo=UTC)
+    analyst = AnalystData(
+        symbol="AAPL",
+        target_low=90,
+        target_mean=120,
+        target_median=120,
+        target_high=150,
+        target_analyst_count=2,
+        reference_unit="USD",
+        reference_price=100,
+        reference_at=stamp,
+        source="yfinance",
+        fetched_at=stamp,
+    )
+    changes = [
+        RatingChange(
+            symbol="AAPL",
+            date=date(2025, 11, 20),
+            firm="Barclays",
+            price_target_action="Adjusts",
+            price_target=120,
+            prior_price_target=1200,
+            source="yfinance",
+            fetched_at=stamp,
+        ),
+        RatingChange(
+            symbol="AAPL",
+            date=date(2025, 10, 1),
+            firm="Barclays",
+            price_target_action="Raises",
+            price_target=1200,
+            prior_price_target=1100,
+            source="yfinance",
+            fetched_at=stamp,
+        ),
+        *(
+            RatingChange(
+                symbol="AAPL",
+                date=date(2025, 11, 11 + i),
+                firm=f"Firm {i}",
+                price_target=120,
+                source="yfinance",
+                fetched_at=stamp,
+            )
+            for i in range(9)
+        ),
+    ]
+    history = ActionHistory(
+        symbol="AAPL",
+        start=date(2025, 10, 1),
+        end=stamp.date(),
+        sessions=65,
+        observed_sessions=65,
+        through=stamp.date(),
+        stale=False,
+        split_coverage="events",
+        dividend_coverage="none_reported",
+        issues=[],
+        missing_sessions=[],
+        events=[
+            ActionPoint(
+                ex_session=date(2025, 11, 10),
+                kind="split",
+                value=10.0,
+                unit="new_shares_per_old_share",
+                fetched_at=stamp,
+            )
+        ],
+        fetched_at=stamp,
+        latest_fetch=stamp,
+    )
+    c = _consensus_client(stamp, analyst, changes, history)
+    with use_clock(FixedClock(instant=stamp)):
+        snap = build_snapshot(c, "AAPL", sections="consensus", include_options=False)
+    res = snap.wire()["research"]["consensus"]
+    assert res["target_vs_close_pct"]["mean"] == pytest.approx(20)
+    assert res["target_vs_ma50_pct"]["mean"] == pytest.approx(50)
+    # A permanent provider limit is not a retrieval error.
+    assert set(res["errors"]) == {"estimates", "ratings"}
+    cov = res["target_coverage"]
+    assert "missing_target_publication_date" in cov["limitations"]
+    assert cov["observed_firm_count"] == 10 and len(cov["targets"]) == 8
+    assert cov["targets"][0]["firm"] == "Barclays"
+    assert cov["reference_quote_confirmed"] is True
+    assert cov["per_analyst_confirmed"] is False
+    assert cov["verified_current_share"] is None
+    assert cov["split_revisions"][0]["evidence"] == "pure_split_adjustment"
+
+
+def test_consensus_reports_verified_target_share_and_handles_failures() -> None:
+    stamp = datetime(2026, 1, 2, 21, tzinfo=UTC)
+    analyst = AnalystData(
+        symbol="AAPL",
+        target_low=100,
+        target_mean=120,
+        target_median=120,
+        target_high=140,
+        target_analyst_count=2,
+        reference_unit="USD",
+        reference_price=100,
+        reference_at=stamp,
+        source="verified",
+        fetched_at=stamp,
+    )
+    changes = [
+        RatingChange(
+            symbol="AAPL",
+            date=date(2025, 12, 1),
+            firm="Firm A",
+            price_target_action="Raises",
+            price_target=120,
+            target_published_date=date(2025, 12, 1),
+            price_target_unit="USD",
+            in_consensus=True,
+            source="verified",
+            fetched_at=stamp,
+        )
+    ]
+    history = ActionHistory(
+        symbol="AAPL",
+        start=date(2025, 12, 1),
+        end=stamp.date(),
+        sessions=22,
+        observed_sessions=22,
+        through=stamp.date(),
+        stale=False,
+        split_coverage="none_reported",
+        dividend_coverage="none_reported",
+        issues=[],
+        missing_sessions=[],
+        events=[],
+        fetched_at=stamp,
+        latest_fetch=stamp,
+    )
+    c_ok = _consensus_client(stamp, analyst, changes, history)
+    with use_clock(FixedClock(instant=stamp)):
+        ok = build_snapshot(c_ok, "AAPL", sections="consensus", include_options=False).wire()[
+            "research"
+        ]["consensus"]
+    assert ok["target_coverage"]["verified_current_share"] == pytest.approx(0.5)
+    assert ok["target_coverage"]["limitations"] == ["partial_individual_coverage"]
+
+    c_split = _consensus_client(stamp, analyst, changes, InsufficientDataError("no actions"))
+    with use_clock(FixedClock(instant=stamp)):
+        split = build_snapshot(c_split, "AAPL", sections="consensus", include_options=False).wire()[
+            "research"
+        ]["consensus"]
+    assert split["errors"]["action_history"] == "INSUFFICIENT_DATA"
+    assert split["target_coverage"]["split_history_issue"] == "action_history_unavailable"
+
+    c_fail = _consensus_client(
+        stamp,
+        analyst,
+        InsufficientDataError("no rows"),
+        InsufficientDataError("no actions"),
+    )
+    with use_clock(FixedClock(instant=stamp)):
+        failed = build_snapshot(c_fail, "AAPL", sections="consensus", include_options=False).wire()[
+            "research"
+        ]["consensus"]
+    assert failed["errors"]["rating_changes"] == "INSUFFICIENT_DATA"
+    assert failed["target_coverage"]["observed_firm_count"] is None
+    assert failed["target_coverage"]["verified_current_share"] is None
+    assert "rating_changes_unavailable" in failed["target_coverage"]["limitations"]

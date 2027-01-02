@@ -813,6 +813,7 @@ class TestGetAnalystData:
         assert data.target_mean == 195.0
         assert data.reference_price == 180 and data.reference_unit == "USD"
         assert data.reference_at == datetime.fromtimestamp(1735765200, tz=UTC)
+        assert data.target_analyst_count == 35
         assert data.source == "yfinance"
         # Counts come from the current-month row, not numberOfAnalystOpinions.
         assert (data.rating_strong_buy, data.rating_buy, data.rating_hold) == (6, 20, 12)
@@ -825,6 +826,15 @@ class TestGetAnalystData:
         with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
             data = provider.get_analyst_data("AAPL")
         assert data.rating_buy is None
+        assert data.target_analyst_count == 35
+
+    def test_missing_analyst_count_stays_none(self, provider: YFinanceProvider) -> None:
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"targetMeanPrice": 195.0}
+        mock_ticker.recommendations = pd.DataFrame()
+        with patch("onefinance.providers.yfinance_provider.yf.Ticker", return_value=mock_ticker):
+            data = provider.get_analyst_data("AAPL")
+        assert data.target_analyst_count is None
 
     @pytest.mark.parametrize("failed", ["info", "recommendations"])
     def test_analyst_inputs_fail_independently(
@@ -1988,9 +1998,18 @@ class TestGetRatingChanges:
             "Buy",
         )
         assert first.action == "up"
+        assert first.graded_at == datetime(2026, 11, 11, 13, 2, 36, tzinfo=UTC)
+        assert first.price_target_action is None
         assert first.price_target == 425.0
         # Yahoo writes 0.0 for "no prior target".
         assert first.prior_price_target is None
+        # Yahoo does not publish per-target dates, units, split basis or pool membership.
+        assert first.target_published_date is None
+        assert first.price_target_unit is None
+        assert first.price_target_split_basis is None
+        assert first.in_consensus is None
+        assert changes[1].graded_at == datetime(2026, 11, 4, 9, 4, 41, tzinfo=UTC)
+        assert changes[1].price_target_action == "Raises"
         assert changes[1].prior_price_target == 370.0
 
     def test_empty_returns_empty(self, provider: YFinanceProvider) -> None:

@@ -1479,6 +1479,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             )
         if name == "snapshot":
             from onefinance.core.snapshot_research import SECTIONS
+            from onefinance.core.target_history import TargetCoverage
             from onefinance.core.thesis import Assessment, Expectation, Plan
 
             base["quote_fields"] = describe(m.Quote)["fields"]
@@ -1488,6 +1489,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["thesis_check_fields"] = describe(Assessment)["fields"]
 
             base["research_sections"] = {k: describe(v)["fields"] for k, v in SECTIONS.items()}
+            base["target_coverage_fields"] = describe(TargetCoverage)["fields"]
             base["evidence_fields"] = describe(SnapshotEvidence)["fields"]
             base["observation_fields"] = describe(SnapshotObservation)["fields"]
             base["prospectus_coverage_fields"] = describe(m.ProspectusCoverage)["fields"]

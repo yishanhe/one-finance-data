@@ -1043,6 +1043,7 @@ class YFinanceProvider(BaseProvider):
                 provider=self.name,
                 retry_safe=True,
             )
+        raw_opinions = _safe_int(info.get("numberOfAnalystOpinions"))
         return AnalystData(
             symbol=sym,
             target_error=target_error,
@@ -1050,6 +1051,9 @@ class YFinanceProvider(BaseProvider):
             target_low=_safe_float(info.get("targetLowPrice")),
             target_mean=_safe_float(info.get("targetMeanPrice")),
             target_median=_safe_float(info.get("targetMedianPrice")),
+            target_analyst_count=(
+                raw_opinions if raw_opinions is not None and raw_opinions >= 0 else None
+            ),
             reference_unit=_cell_str(info.get("currency")),
             reference_price=_safe_float(info.get("regularMarketPrice")),
             reference_at=_epoch(info.get("regularMarketTime")),
@@ -1083,17 +1087,33 @@ class YFinanceProvider(BaseProvider):
         results: list[RatingChange] = []
         for graded_at, row in df.iterrows():
             try:
+                ts = pd.Timestamp(graded_at)
+                if pd.isna(ts):
+                    continue
+                graded_utc = (
+                    ts.tz_convert(UTC).to_pydatetime()
+                    if ts.tzinfo is not None
+                    else ts.tz_localize(UTC).to_pydatetime()
+                )
+                current_pt = _safe_float(row.get("currentPriceTarget"))
+                prior_pt = _safe_float(row.get("priorPriceTarget"))
                 results.append(
                     RatingChange(
                         symbol=sym,
-                        date=pd.Timestamp(graded_at).date(),
+                        date=graded_utc.date(),
+                        graded_at=graded_utc,
                         firm=str(row.get("Firm") or "").strip(),
                         to_grade=row.get("ToGrade") or None,
                         from_grade=row.get("FromGrade") or None,
                         action=row.get("Action") or None,
+                        price_target_action=_cell_str(row.get("priceTargetAction")),
                         # Yahoo writes 0.0 when a firm publishes no target.
-                        price_target=_safe_float(row.get("currentPriceTarget")) or None,
-                        prior_price_target=_safe_float(row.get("priorPriceTarget")) or None,
+                        price_target=current_pt
+                        if current_pt is not None and current_pt > 0
+                        else None,
+                        prior_price_target=prior_pt
+                        if prior_pt is not None and prior_pt > 0
+                        else None,
                         source=_SOURCE,
                         fetched_at=now,
                     )

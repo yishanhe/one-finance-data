@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from onefinance._clock import get_clock
 from onefinance.cache.manager import completed_sessions, price_bar_is_settled
+from onefinance.core.action_history import ActionHistory
 from onefinance.core.comps import PeerMetric, compare_row
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import (
@@ -23,11 +24,17 @@ from onefinance.core.models import (
     ForwardEstimates,
     IncomeStatement,
     InstitutionalHolder,
+    RatingChange,
     StatementCitation,
 )
 from onefinance.core.preview import prints
 from onefinance.core.research import ResearchRow, load_annual
 from onefinance.core.series import quotation
+from onefinance.core.target_history import (
+    TargetCoverage,
+    assess_target_coverage,
+    target_action_window,
+)
 from onefinance.core.units import foreign_filing
 from onefinance.core.valuation import EnterpriseValue, bridge, load_balance, load_ratios
 
@@ -67,6 +74,9 @@ class Valuation(Section):
     exclusions: dict[str, str]
 
 
+COVERAGE_ROWS = 8  # Newest rows shown. The coverage counts use every row.
+
+
 class Consensus(Section):
     analyst: AnalystData | None
     estimates: list[ForwardEstimates]
@@ -78,6 +88,7 @@ class Consensus(Section):
     target_vs_close_pct: dict[str, float]
     ma50: float | None
     target_vs_ma50_pct: dict[str, float]
+    target_coverage: TargetCoverage
 
 
 class Ownership(Section):
@@ -146,6 +157,7 @@ def research_jobs(
     if "consensus" in names:
         jobs["analyst"] = lambda: _anchored_analyst(client, symbol, no_cache)
         jobs["estimates"] = lambda: client.get_forward_estimates(symbol, no_cache=no_cache)
+        jobs["rating_changes"] = lambda: client.get_rating_changes(symbol, no_cache=no_cache)
     if "ownership" in names:
         jobs["holders"] = lambda: client.get_institutional_holders(symbol, no_cache=no_cache)
         jobs["insiders"] = lambda: client.get_insider_activity(
@@ -311,18 +323,53 @@ def _valuation(
     )
 
 
-def _consensus(snapshot: TickerSnapshot, estimates: list[ForwardEstimates]) -> Consensus:
+def _consensus(
+    client: OneFinanceClient,
+    snapshot: TickerSnapshot,
+    estimates: list[ForwardEstimates],
+    changes: list[RatingChange],
+    no_cache: bool,
+) -> Consensus:
     a, ind = snapshot.analyst, snapshot.indicators
     bar = ind.reference_bar if ind else None
+    reference_session = (
+        bar.date
+        if bar and bar.date == completed_sessions(1)[0] and price_bar_is_settled(bar)
+        else None
+    )
+    rating_changes_error = (
+        snapshot.errors["rating_changes"].code if "rating_changes" in snapshot.errors else None
+    )
+    action_history: ActionHistory | None = None
+    action_error: str | None = None
+    if rating_changes_error is None:
+        window, _ = target_action_window(snapshot.symbol, changes, reference_session)
+        if window is not None:
+            try:
+                raw_history = client.get_action_history(
+                    snapshot.symbol,
+                    window[0].isoformat(),
+                    window[1].isoformat(),
+                    no_cache=no_cache,
+                )
+            except FinanceError as exc:
+                action_error = exc.effective_code
+            else:
+                if isinstance(raw_history, ActionHistory):
+                    action_history = raw_history
+    extra: list[tuple[str, datetime]] = []
+    if ind and ind.ma50_fetched_at:
+        extra.append((ind.price_metadata["source"], ind.ma50_fetched_at))
+    if action_history and action_history.fetched_at:
+        extra.append((action_history.source, action_history.fetched_at))
     meta = _status(
         snapshot,
-        [a, bar, *estimates, snapshot.company],
+        [a, bar, *estimates, *changes, snapshot.company],
         "analyst",
         "indicators",
         "estimates",
-        extra=[(ind.price_metadata["source"], ind.ma50_fetched_at)]
-        if ind and ind.ma50_fetched_at
-        else None,
+        "rating_changes",
+        extra=extra or None,
     )
     errors = meta["errors"]
     if not estimates:
@@ -354,6 +401,29 @@ def _consensus(snapshot: TickerSnapshot, estimates: list[ForwardEstimates]) -> C
             ma_pct = {k: 100 * (v / ind.ma50 - 1) for k, v in targets.items()}
         else:
             errors["ma50"] = "incomplete_or_unverified_window"
+    coverage = assess_target_coverage(
+        snapshot.symbol,
+        a,
+        changes,
+        reference_session=reference_session,
+        reference_quote_unit=bar.quote_unit if bar else None,
+        company_currency=snapshot.company.currency if snapshot.company else None,
+        reference_quote_confirmed=bool(close_pct),
+        split_after_last_bar=bool(ind and ind.price_metadata.get("split_after_last_bar")),
+        action_history=action_history,
+        action_error=action_error,
+        rating_changes_error=rating_changes_error,
+    )
+    if action_error:
+        errors["action_history"] = action_error
+    # Free sources never publish target dates or units. Keep that limit in the coverage
+    # block. Reported as an error, it would mark every stock partial.
+    coverage = coverage.model_copy(
+        update=dict(
+            targets=coverage.targets[:COVERAGE_ROWS],
+            split_revisions=coverage.split_revisions[:COVERAGE_ROWS],
+        )
+    )
     return Consensus(
         **meta,
         analyst=a,
@@ -366,6 +436,7 @@ def _consensus(snapshot: TickerSnapshot, estimates: list[ForwardEstimates]) -> C
         target_vs_close_pct=close_pct,
         ma50=ind.ma50 if ind else None,
         target_vs_ma50_pct=ma_pct,
+        target_coverage=coverage,
     )
 
 
@@ -413,7 +484,13 @@ def build_sections(
         )
     if "consensus" in names:
         estimates = [r for r in inputs.get("estimates", []) if r.symbol == symbol][:8]
-        result["consensus"] = _consensus(snapshot, estimates)
+        raw_changes = inputs.get("rating_changes")
+        changes = (
+            [r for r in raw_changes if isinstance(r, RatingChange) and r.symbol == symbol]
+            if isinstance(raw_changes, list)
+            else []
+        )
+        result["consensus"] = _consensus(client, snapshot, estimates, changes, no_cache)
     if "ownership" in names:
         holders = sorted(
             (h for h in inputs.get("holders", []) if h.symbol == symbol),

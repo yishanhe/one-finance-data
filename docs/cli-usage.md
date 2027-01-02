@@ -2767,6 +2767,18 @@ supports a common price basis for the aggregate. It cannot verify individual
 analysts' publication dates or split adjustments. Check `errors.comparison`
 and `errors.ma50` when comparisons are empty.
 
+`target_coverage` keeps the matched quote separate from evidence for each
+analyst. `verified_current_share` divides verified targets from the last 180
+days by `consensus_analyst_count`. A verified target needs its own publication
+date, quote unit and consensus membership, plus a split basis when a split
+followed. Yahoo, FMP and Finnhub do not supply these fields on free plans, so the share is null for live data.
+See `limitations` for the missing evidence. This limit does not change
+`data_quality`. A rating date is not a target publication date.
+`split_revisions` compares a firm's targets before and after a verified split.
+`implied_post_split_change_pct` removes the split factor. The match uses price
+ratios, so `unreconciled_post_split` rows stay unverified. Both lists show the
+eight newest rows. The counts cover all rows.
+
 ## Monitor a thesis
 
 Save a plan as `plan.json`. The session must match the first completed US

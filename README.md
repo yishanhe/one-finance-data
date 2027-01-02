@@ -2145,7 +2145,9 @@ or use `sections="all"` with Python or Async `get_snapshot` and MCP
 Each section reports sources, age and independent errors. Valuation uses the
 same annual inputs and metric definitions as `comps`. Inspect
 `research.consensus.target_vs_close_pct` for comparisons with the dated
-close. Moving-average comparisons are separate. See
+close. Moving-average comparisons are separate. `target_coverage` shows
+how many individual targets are verified and which target changes came
+from a stock split. Free sources cannot verify the share. See
 [live research](docs/cli-usage.md#live-research-sections) for units and coverage.
 
 The overview, live indicator levels and GEX share one quote per snapshot,

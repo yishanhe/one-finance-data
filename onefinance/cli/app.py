@@ -7829,6 +7829,89 @@ def fixed_income_portfolio(
         )
 
 
+@app.command("swap-curve")
+def swap_curve(
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON caller par curve points, conventions and assumptions. Use - for stdin.",
+    ),
+    fred_dswp: bool = typer.Option(
+        False,
+        "--fred-dswp",
+        help="Use the discontinued FRED ICE DSWP history (ends 2016-10-28), not current.",
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Curve date YYYY-MM-DD (DSWP: latest on/before it)."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Swap par/forward curve, spreads, carry, roll and DV01.
+    No free live USD swap curve is connected: FRED's ICE swap
+    rates (DSWP2/5/10/30) ended 2016-10-28 for licensing, so
+    --inputs supplies a caller par curve with source, date and
+    licensing preserved (supplemental points labelled by origin),
+    or --fred-dswp reads that discontinued history, never shown as
+    current. Discount factors bootstrap from the par rates
+    single-curve, log-linear between pillars, never extrapolated
+    beyond the last sourced tenor. The report carries forward par
+    swaps, swap spreads against the Treasury par curve only when
+    the dates match, receive-fixed carry under a stated floating
+    assumption (caller rate or date-matched overnight SOFR),
+    roll-down under an unchanged-curve assumption, and annuity
+    DV01, all under explicit fixed/floating conventions (frequency,
+    day count, index, payment lag stated). Caller points are not
+    sent to providers or cached in the shared layer. No investment
+    conclusion.
+
+    EXAMPLES
+      ofclient swap-curve --inputs swap.json
+      ofclient swap-curve --fred-dswp --fields curve,pillars
+    """
+    from pathlib import Path
+
+    try:
+        inputs: dict[str, Any] | None = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        if fred_dswp:
+            inputs = {**(inputs or {}), "curve_source": "fred_ice_dswp"}
+        if as_of:
+            inputs = {**(inputs or {}), "as_of": as_of}
+        if inputs is None:
+            raise InvalidArgumentError("Supply --inputs or --fred-dswp.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_swap_curve(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "swap-curve",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("swap-curve", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "swap-curve",
+            InvalidArgumentError("Cannot read swap-curve JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

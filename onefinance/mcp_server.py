@@ -3003,6 +3003,30 @@ def build_server(
         )
 
     @tool
+    def get_swap_curve(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Swap par/forward curve, spreads, carry, roll and DV01.
+
+        No free live USD swap curve is connected (FRED ICE
+        DSWP2/5/10/30 ended 2016-10-28): inputs.points is a
+        caller par curve with source/as_of/licensing, supplements
+        labelled by origin, or curve_source=fred_ice_dswp for the
+        discontinued history, never current. Single-curve bootstrap,
+        log-linear discount factors, no extrapolation; forward par
+        swaps, Treasury swap spreads only on matched dates,
+        receive-fixed carry under a stated floating assumption,
+        unchanged-curve roll-down, annuity DV01, explicit
+        conventions. No investment conclusion.
+        """
+        return _call(
+            "swap-curve",
+            lambda: c().get_swap_curve(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

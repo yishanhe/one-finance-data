@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.special_situations import SpecialSituations
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.swap_curve import SwapCurveReport
     from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
@@ -4670,6 +4671,33 @@ class OneFinanceClient:
         from onefinance.core.bond_portfolio import build_fixed_income_portfolio
 
         return build_fixed_income_portfolio(self, inputs, no_cache=no_cache)
+
+    def get_swap_curve(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> SwapCurveReport:
+        """Swap par/forward curve, spreads, carry, roll and DV01.
+
+        No free live USD swap curve is connected: FRED's ICE swap
+        rates (DSWP2/5/10/30) ended 2016-10-28 for licensing, so the
+        par curve is caller-supplied with source, date and licensing
+        preserved (supplements labelled by origin), or explicitly
+        that discontinued FRED/ICE history, never shown as current.
+        Discount factors bootstrap from par rates single-curve,
+        log-linear between pillars, never extrapolated. Forward par
+        swaps, swap spreads vs the Treasury par curve (only when
+        dates match), receive-fixed carry under a stated floating
+        assumption (caller rate or date-matched overnight SOFR),
+        roll-down under an unchanged-curve assumption, and annuity
+        DV01 are computed under explicit fixed/floating conventions.
+        Caller points are not sent to providers or cached in the
+        shared layer. No investment conclusion.
+        """
+        from onefinance.core.swap_curve import build_swap_curve
+
+        return build_swap_curve(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

@@ -113,7 +113,10 @@ These are observed API facts, not visible from the code alone.
   so `known_from` is the vintage date or null, never invented. ICE BofA
   credit index OAS/effective-yield codes (BAMLC0A0CM, BAMLH0A0HYM2 and
   rating buckets, verified live 2027-01-02) are a copyrighted ICE Data
-  Indices source and index proxies, never issuer yields.
+  Indices source and index proxies, never issuer yields. ICE swap
+  rates (DSWP2/5/10/30) end 2016-10-28 on FRED (verified live
+  2027-01-02): historical only, never a current swap curve; overnight
+  SOFR and DGS Treasury yields remain current.
 - **Cboe** serves delayed quotes for volatility indices only. Its daily
   statistics file answers 403 on a day with no file, so the provider looks back
   up to 7 days.

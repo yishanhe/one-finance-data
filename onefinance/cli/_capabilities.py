@@ -64,6 +64,7 @@ _FRESHNESS: dict[str, str] = {
     "treasury": "A",
     "bond-relative-value": "A",
     "fixed-income-portfolio": "A",
+    "swap-curve": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -327,6 +328,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "bond-relative-value": [
         "ofclient bond-relative-value --tenor-years 10",
         "ofclient bond-relative-value --inputs bond.json --fields clean_price,benchmark",
+    ],
+    "swap-curve": [
+        "ofclient swap-curve --inputs swap.json",
+        "ofclient swap-curve --fred-dswp --fields curve,pillars",
     ],
     "treasury": [
         "ofclient treasury",
@@ -1442,6 +1447,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.special_situations import SpecialSituations
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
+    from onefinance.core.swap_curve import SwapCurveReport
     from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory, TrendPeriod
@@ -1554,6 +1560,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "private-benchmark": PrivateBenchmark,
         "bond-relative-value": BondRelativeValue,
         "fixed-income-portfolio": FixedIncomePortfolio,
+        "swap-curve": SwapCurveReport,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2348,6 +2355,35 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "key-rate and spread-widening scenarios. Coverage by "
                 "portfolio weight with unpriced holdings listed, never "
                 "renormalised; caller holdings are not sent to providers or "
+                "cached in the shared layer; no investment conclusion.",
+            )
+        if name == "swap-curve":
+            from onefinance.core.swap_curve import (
+                CurveSourceInfo,
+                ForwardRow,
+                PillarRow,
+                SwapCurveInputs,
+            )
+
+            base.update(
+                python_method="get_swap_curve",
+                mcp_tool="get_swap_curve",
+                input_schema=SwapCurveInputs.model_json_schema(),
+                curve_fields=describe(CurveSourceInfo)["fields"],
+                pillar_fields=describe(PillarRow)["fields"],
+                forward_fields=describe(ForwardRow)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller par swap curve with source/date/licensing "
+                "preserved (supplements labelled by origin), or the "
+                "discontinued FRED ICE DSWP history (ended 2016-10-28, "
+                "never current); no free live swap curve is connected. "
+                "Single-curve bootstrap, log-linear discount factors, no "
+                "extrapolation beyond sourced pillars; forward par swaps, "
+                "Treasury swap spreads only on matched dates, "
+                "receive-fixed carry under a stated floating assumption "
+                "(caller or date-matched overnight SOFR), unchanged-curve "
+                "roll-down, annuity DV01, explicit fixed/floating "
+                "conventions. Caller points are not sent to providers or "
                 "cached in the shared layer; no investment conclusion.",
             )
         if name == "private-benchmark":

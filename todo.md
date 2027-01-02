@@ -710,7 +710,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R091 **Fixed-income portfolios** (Source)
   Aggregate cash-flow ladders, credit mix, key-rate exposure, benchmark
   differences and stress P&L with coverage by portfolio weight.
-- [ ] R092 **Swap curves** (Source)
+- [x] R092 **Swap curves** (Source)
   Add par and forward swaps, swap spreads, carry, roll and DV01 under explicit
   conventions and sourced curves.
 - [ ] R093 **Bond futures basis** (Source)

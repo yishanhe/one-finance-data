@@ -2670,6 +2670,31 @@ Market values are dirty. Caller holdings are not sent to providers
 or written to the shared cache, `illustrative: true` labels
 non-actual positions, and no investment conclusion is made.
 
+**Swap curves.** `ofclient swap-curve --inputs swap.json`,
+`ofclient swap-curve --fred-dswp` or `get_swap_curve(inputs)` builds
+par and forward swap analytics under explicit conventions. No free
+live USD swap curve is connected: FRED's ICE swap rates
+(DSWP2/5/10/30) ended 2016-10-28 for licensing (verified live
+2027-01-02), so the par curve is caller-supplied with source, date
+and licensing preserved and supplemental points labelled by origin,
+or explicitly that discontinued FRED/ICE history, never presented
+as current. Discount factors bootstrap from the par rates
+single-curve (floating leg at par, no OIS/term basis), log-linear
+between pillars, and nothing is extrapolated beyond the last
+sourced tenor — forwards, spreads and roll-down there are null with
+a reason. The report carries zero and forward-zero rates, forward
+par swaps, swap spreads against the Treasury par curve only when
+the curve dates match, receive-fixed carry under a stated floating
+assumption (caller rate, or overnight SOFR from FRED when dates
+align), roll-down assuming the par curve is unchanged as the swap
+ages, and annuity DV01 per 100 notional and at the stated notional.
+Fixed/floating frequency, day count, floating index (SOFR/term
+SOFR/caller) and payment lag are explicit inputs; accruals are
+tenor-grid fractions with no holiday calendar, disclosed as a
+simplification. Caller points are not sent to providers or written
+to the shared cache, `illustrative: true` labels non-market curves,
+and no investment conclusion is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

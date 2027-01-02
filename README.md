@@ -57,6 +57,7 @@ These are computed locally from free data, so they work with no API key:
 | `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
 | `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
 | `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
+| `swap-curve` / `get_swap_curve` | Caller par swap curve (source/date/licensing, supplements labelled) or discontinued FRED ICE DSWP history: single-curve bootstrap, forward par swaps, Treasury swap spreads on matched dates, carry/roll under stated assumptions, annuity DV01, explicit conventions; no extrapolation. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -574,6 +575,7 @@ ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitiviti
 ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # private vs public peers
 ofclient bond-relative-value --tenor-years 10 # constructed Treasury par reference bond
 ofclient fixed-income-portfolio --inputs portfolio.json # bond portfolio ladder/mix/stress
+ofclient swap-curve --inputs swap.json # par/forward swaps, spreads, carry/roll, DV01
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2332,6 +2334,31 @@ stated separately when a holding has weight but no par scale.
 Market values are dirty. Caller holdings are not sent to providers
 or written to the shared cache, `illustrative: true` labels
 non-actual positions, and no investment conclusion is made.
+
+**Swap curves.** `ofclient swap-curve --inputs swap.json`,
+`ofclient swap-curve --fred-dswp` or `get_swap_curve(inputs)` builds
+par and forward swap analytics under explicit conventions. No free
+live USD swap curve is connected: FRED's ICE swap rates
+(DSWP2/5/10/30) ended 2016-10-28 for licensing (verified live
+2027-01-02), so the par curve is caller-supplied with source, date
+and licensing preserved and supplemental points labelled by origin,
+or explicitly that discontinued FRED/ICE history, never presented
+as current. Discount factors bootstrap from the par rates
+single-curve (floating leg at par, no OIS/term basis), log-linear
+between pillars, and nothing is extrapolated beyond the last
+sourced tenor — forwards, spreads and roll-down there are null with
+a reason. The report carries zero and forward-zero rates, forward
+par swaps, swap spreads against the Treasury par curve only when
+the curve dates match, receive-fixed carry under a stated floating
+assumption (caller rate, or overnight SOFR from FRED when dates
+align), roll-down assuming the par curve is unchanged as the swap
+ages, and annuity DV01 per 100 notional and at the stated notional.
+Fixed/floating frequency, day count, floating index (SOFR/term
+SOFR/caller) and payment lag are explicit inputs; accruals are
+tenor-grid fractions with no holiday calendar, disclosed as a
+simplification. Caller points are not sent to providers or written
+to the shared cache, `illustrative: true` labels non-market curves,
+and no investment conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

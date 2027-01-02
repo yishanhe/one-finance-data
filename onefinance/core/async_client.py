@@ -108,6 +108,7 @@ if TYPE_CHECKING:
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.special_situations import SpecialSituations
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.swap_curve import SwapCurveReport
     from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
@@ -2186,6 +2187,15 @@ class AsyncOneFinanceClient:
         return await asyncio.to_thread(
             self._client.get_fixed_income_portfolio, inputs, no_cache=no_cache
         )
+
+    async def get_swap_curve(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> SwapCurveReport:
+        """Swap par/forward curve, spreads, carry, roll and DV01."""
+        return await asyncio.to_thread(self._client.get_swap_curve, inputs, no_cache=no_cache)
 
     async def get_treasury_curve(
         self,

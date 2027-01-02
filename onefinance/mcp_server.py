@@ -2488,6 +2488,35 @@ def build_server(
         )
 
     @tool
+    def get_precedent_transactions(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Precedent transactions: deal EV, premium, LTM multiples.
+
+        inputs.deals carries caller deal terms (target/buyer,
+        announcement date, status, cash per share / exchange ratio /
+        stated offer price, stated aggregate equity value or shares
+        basis, assumed net debt, caller LTM metrics; delisted
+        targets by target_cik) plus selection criteria. Each deal
+        joins an unaffected price (close N sessions before
+        announcement, announcement session excluded), premium vs
+        unaffected and vs a close-weighted VWAP proxy, and
+        point-in-time LTM revenue/EBITDA/EPS filed before
+        announcement. Equity value and EV keep component
+        basis/source/date and are null when a component is missing,
+        never estimated. Private targets list
+        missing_private_terms. Summary median/quartiles cover
+        complete rows only with n disclosed; sampling_bias warns on
+        partial sets, survivorship and closed-vs-announced mix.
+        """
+        return _call(
+            "precedent-transactions",
+            lambda: c().get_precedent_transactions(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

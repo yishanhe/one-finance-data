@@ -280,6 +280,13 @@ class TestUnservable:
             with pytest.raises(NotSupportedError):
                 provider.get_financials("ZZZZ", "income", "annual")
 
+    def test_cik_form_resolves_delisted_filer(self, provider: SecEdgarProvider) -> None:
+        # Delisted targets leave company_tickers.json; the CIK form must
+        # resolve financials directly (precedent transactions, R096).
+        with patch.object(provider, "_get_json", side_effect=_fake_get):
+            rows = provider.get_financials("CIK0000320193", "income", "annual")
+        assert rows and isinstance(rows[0], IncomeStatement)
+
     def test_foreign_facts_without_accession_not_supported(
         self, provider: SecEdgarProvider
     ) -> None:

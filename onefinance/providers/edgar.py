@@ -656,8 +656,9 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
                 retry_safe=False,
             )
 
-        sym = normalize_symbol(symbol)
-        cik = self._cik_for(sym)
+        # CIK form accepted so delisted filers (precedent-transaction
+        # targets) resolve after their ticker leaves company_tickers.json.
+        sym, cik = self._resolve_cik(symbol)
         try:
             facts = self._statement_document(_FACTS_URL.format(cik=cik))
         except ProviderError as exc:

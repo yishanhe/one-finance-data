@@ -114,6 +114,7 @@ _FRESHNESS: dict[str, str] = {
     "special-situations": "A",
     "credit-cost": "A",
     "deal-events": "A",
+    "precedent-transactions": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -509,6 +510,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "deal-events": [
         "ofclient deal-events COF --since 2024-01-01",
         "ofclient deal-events CVX --since 2023-01-01 --fields deals,coverage",
+    ],
+    "precedent-transactions": [
+        "ofclient precedent-transactions --inputs deals.json",
+        "ofclient precedent-transactions --inputs deals.json --fields deals,summary",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1373,6 +1378,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.portfolio_allocation import AllocationReport
+    from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
@@ -1496,6 +1502,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "special-situations": SpecialSituations,
         "credit-cost": CreditDebtCost,
         "deal-events": PublicDealEvents,
+        "precedent-transactions": PrecedentTransactions,
         "snapshot": TickerSnapshot,
     }
 
@@ -2071,6 +2078,41 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "as stated, cited by accession/excerpt; nulls carry "
                 "missing_reasons. Total value never computed from "
                 "per-share terms; status from latest decisive filing.",
+            )
+        if name == "precedent-transactions":
+            from onefinance.core.precedent_transactions import (
+                Component,
+                DealRow,
+                MetricStats,
+                PrecedentInputs,
+                SamplingBias,
+            )
+            from onefinance.core.precedent_transactions import (
+                Coverage as PrecedentCoverage,
+            )
+
+            base.update(
+                python_method="get_precedent_transactions",
+                mcp_tool="get_precedent_transactions",
+                input_schema=PrecedentInputs.model_json_schema(),
+                deal_fields=describe(DealRow)["fields"],
+                component_fields=describe(Component)["fields"],
+                summary_fields=describe(MetricStats)["fields"],
+                sampling_bias_fields=describe(SamplingBias)["fields"],
+                coverage_fields=describe(PrecedentCoverage)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Caller deal terms joined with unaffected "
+                "price (close N sessions before announcement, "
+                "announcement session excluded), premium vs "
+                "unaffected and close-weighted VWAP proxy, and "
+                "point-in-time LTM revenue/EBITDA/EPS filed before "
+                "announcement (ticker or target_cik for delisted "
+                "targets). Equity value/EV components keep "
+                "basis/source/date, null when missing, never "
+                "estimated; private targets list "
+                "missing_private_terms. Summary median/quartiles "
+                "over complete rows only with n; sampling_bias "
+                "discloses partial-set and survivorship warnings.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

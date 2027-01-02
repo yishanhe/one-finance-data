@@ -2519,6 +2519,30 @@ never closed by silence. Documents are bounded by
 `--max-documents`/`--max-archives` with coverage disclosed; caller
 supplements stay separate.
 
+**Precedent transactions.** `ofclient precedent-transactions
+--inputs deals.json` or `get_precedent_transactions(inputs)` joins
+caller deal terms (target/buyer, announcement date, status, cash per
+share / exchange ratio / stated offer price, stated aggregate equity
+value or shares basis, assumed net debt, caller LTM metrics — terms
+may come from `deal-events`) with an unaffected price, premium and
+announcement-date LTM metrics. The unaffected price is the close N
+sessions before announcement (default 1; the announcement session is
+always excluded), premium is also shown against a close-weighted
+30-session VWAP proxy, and LTM revenue/EBITDA/EPS are point-in-time
+EDGAR facts filed by the day before announcement — by ticker, or by
+`target_cik` for delisted targets whose ticker has left the SEC
+ticker file. EBITDA falls back to operating income plus depreciation
+& amortisation and EPS to four discrete quarters, formulas stated.
+Equity value is a stated aggregate or offer price times a stated
+shares basis; EV adds assumed net debt (caller-stated or the latest
+pre-announcement balance sheet). Missing components are null with
+their basis, never estimated or zero-filled; private targets list
+`missing_private_terms`. Summary median/quartiles cover complete
+rows only with n disclosed, and `sampling_bias` reports selection
+criteria, partial-set, survivorship (no terminated deals) and
+closed-vs-announced warnings — a caller-supplied set is not a
+census.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

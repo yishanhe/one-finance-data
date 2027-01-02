@@ -5862,6 +5862,70 @@ def deal_events(
         _error_exit("deal-events", InvalidArgumentError("Cannot read deal-events JSON."))
 
 
+@app.command("precedent-transactions")
+def precedent_transactions(
+    path: str | None = typer.Option(
+        None, "--inputs", help="JSON object with deals and selection. Use - for stdin."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Precedent transactions: deal EV, premium and LTM multiples.
+    --inputs carries deals (target/buyer, announcement date, status,
+    cash per share / exchange ratio / stated offer price, stated
+    aggregate equity value or shares basis, assumed net debt, caller
+    LTM metrics; delisted targets by target_cik) plus selection
+    criteria. Each deal joins an unaffected price (close N sessions
+    before announcement, announcement session excluded), premium vs
+    unaffected and vs a close-weighted VWAP proxy, and point-in-time
+    LTM revenue/EBITDA/EPS filed before announcement. Equity value
+    and EV keep component basis/source/date and are null when a
+    component is missing, never estimated. Private targets list
+    missing_private_terms. Summary median/quartiles cover complete
+    rows only with n disclosed; sampling_bias warns on partial
+    sets, survivorship and closed-vs-announced mix.
+
+    EXAMPLES
+      ofclient precedent-transactions --inputs deals.json
+      ofclient precedent-transactions --inputs deals.json --fields deals,summary
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_precedent_transactions(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "precedent-transactions",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("precedent-transactions", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "precedent-transactions",
+            InvalidArgumentError("Cannot read precedent-transactions JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

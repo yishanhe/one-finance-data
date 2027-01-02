@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.portfolio_allocation import AllocationReport
+    from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
@@ -3402,6 +3403,37 @@ class OneFinanceClient:
             inputs=inputs,
             no_cache=no_cache,
         )
+
+    def get_precedent_transactions(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> PrecedentTransactions:
+        """Precedent transactions: deal EV, premium, LTM multiples.
+
+        ``inputs.deals`` carries caller deal terms (target/buyer,
+        announcement date, status, cash per share / exchange ratio /
+        stated offer price, stated aggregate equity value or shares
+        basis, assumed net debt, caller LTM metrics; terms may come
+        from get_public_deal_events). Each deal joins an unaffected
+        price (close N sessions before announcement, announcement
+        session excluded), premium vs unaffected and vs a
+        close-weighted VWAP proxy, and point-in-time LTM
+        revenue/EBITDA/EPS filed before announcement (by ticker, or
+        target_cik for delisted targets). Equity value and EV keep
+        component basis/source/date and are null when a component is
+        missing, never estimated. Private targets list
+        missing_private_terms. Summary median/quartiles cover
+        complete rows only with n disclosed; sampling_bias reports
+        selection criteria, partial-set, survivorship and
+        closed-vs-announced warnings.
+        """
+        from onefinance.core.precedent_transactions import (
+            build_precedent_transactions,
+        )
+
+        return build_precedent_transactions(self, inputs=inputs, no_cache=no_cache)
 
     def get_snapshot(
         self,

@@ -678,7 +678,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R095 **Public deal events** (Adapter)
   Extract announcement, target, buyer, consideration, price, conditions,
   termination and close status from cited filings. Return changes as a timeline.
-- [ ] R096 **Precedent transactions** (Source)
+- [x] R096 **Precedent transactions** (Source)
   Join deal EV, unaffected price, premium and announcement-date LTM metrics.
   Identify missing private terms and sampling bias in partial deal sets.
 - [ ] R097 **Buyer candidates** (Reuse)

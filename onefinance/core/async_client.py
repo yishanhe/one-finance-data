@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.portfolio_allocation import AllocationReport
+    from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
@@ -1467,6 +1468,19 @@ class AsyncOneFinanceClient:
             max_documents=max_documents,
             max_archives=max_archives,
             inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_precedent_transactions(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> PrecedentTransactions:
+        """Precedent transactions: deal EV, premium, LTM multiples."""
+        return await asyncio.to_thread(
+            self._client.get_precedent_transactions,
+            inputs,
             no_cache=no_cache,
         )
 

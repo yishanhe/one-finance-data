@@ -51,6 +51,7 @@ These are computed locally from free data, so they work with no API key:
 | `macro-series` / `get_macro_series` | FRED/ALFRED macro observations with unit, frequency, seasonality, licensing, transforms and release vintages; paged by end date. |
 | `credit-cost` / `get_credit_debt_cost` | ICE BofA index OAS/effective yields (index proxy, not issuer yield) separate from accounting interest cost over average filed debt; agency ratings/outlook timeline and caller bond trades. |
 | `deal-events` / `get_public_deal_events` | Announcement-to-close deal timeline from cited 8-K/DEFM14A/SC TO/425 filings: parties, consideration structure, conditions, termination terms; total value never computed. |
+| `precedent-transactions` / `get_precedent_transactions` | Caller deal terms joined with unaffected price, premium, point-in-time LTM metrics and EV multiples; summary over complete rows only, sampling-bias disclosure. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -559,6 +560,7 @@ ofclient theme-exposure NVDA --inputs theme.json  # market size vs documented th
 ofclient special-situations MMM --since 2024-01-01  # spin-offs, lockups, votes, PDUFA, restructurings
 ofclient credit-cost F                      # ICE BofA index spreads vs accounting debt cost + ratings
 ofclient deal-events COF --since 2024-01-01 # deal announcement-to-close timeline, cited
+ofclient precedent-transactions --inputs deals.json # deal EV, premium, LTM multiples
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2165,6 +2167,30 @@ pending means announced with no closing/termination filing found,
 never closed by silence. Documents are bounded by
 `--max-documents`/`--max-archives` with coverage disclosed; caller
 supplements stay separate.
+
+**Precedent transactions.** `ofclient precedent-transactions
+--inputs deals.json` or `get_precedent_transactions(inputs)` joins
+caller deal terms (target/buyer, announcement date, status, cash per
+share / exchange ratio / stated offer price, stated aggregate equity
+value or shares basis, assumed net debt, caller LTM metrics — terms
+may come from `deal-events`) with an unaffected price, premium and
+announcement-date LTM metrics. The unaffected price is the close N
+sessions before announcement (default 1; the announcement session is
+always excluded), premium is also shown against a close-weighted
+30-session VWAP proxy, and LTM revenue/EBITDA/EPS are point-in-time
+EDGAR facts filed by the day before announcement — by ticker, or by
+`target_cik` for delisted targets whose ticker has left the SEC
+ticker file. EBITDA falls back to operating income plus depreciation
+& amortisation and EPS to four discrete quarters, formulas stated.
+Equity value is a stated aggregate or offer price times a stated
+shares basis; EV adds assumed net debt (caller-stated or the latest
+pre-announcement balance sheet). Missing components are null with
+their basis, never estimated or zero-filled; private targets list
+`missing_private_terms`. Summary median/quartiles cover complete
+rows only with n disclosed, and `sampling_bias` reports selection
+criteria, partial-set, survivorship (no terminated deals) and
+closed-vs-announced warnings — a caller-supplied set is not a
+census.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

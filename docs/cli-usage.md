@@ -2498,6 +2498,27 @@ different agencies are never merged, and a change is described only
 against the prior row of the same agency and scale. `--as-of` is
 point-in-time.
 
+**Public deal events.** `ofclient deal-events COF --since 2024-01-01`,
+`ofclient deal-events CVX --since 2023-01-01` or
+`get_public_deal_events(symbol, since=..., until=...)` returns
+announcement (8-K Item 1.01), closing (2.01), termination (1.02),
+amendments, DEFM14A merger proxies, SC TO tender offers and 425
+communications as a chronological timeline grouped by counterparty
+into deals. Buyer/target roles carry their textual basis;
+consideration keeps its structure (cash per share, exchange ratio,
+mix, collar as disclosed); conditions (regulatory, shareholder,
+financing — including a stated absence of a financing condition)
+and termination fee/outside date cite their excerpt. Anything not
+extracted is null with `missing_reasons`, never inferred. Total
+deal value is never computed from per-share terms, because the
+shares-outstanding basis is usually unstated in the announcement;
+an aggregate appears only when the filing states one. Deal status
+follows the latest decisive filing in the searched window —
+pending means announced with no closing/termination filing found,
+never closed by silence. Documents are bounded by
+`--max-documents`/`--max-archives` with coverage disclosed; caller
+supplements stay separate.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

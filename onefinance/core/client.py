@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
+    from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
@@ -3345,6 +3346,57 @@ class OneFinanceClient:
             since=since_date,
             buckets=parsed_buckets,
             history_days=history_days,
+            max_documents=max_documents,
+            max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    def get_public_deal_events(
+        self,
+        symbol: str,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        as_of: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        max_documents: int = 16,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> PublicDealEvents:
+        """Public deal events timeline from cited EDGAR filings.
+
+        Announcement (8-K 1.01), closing (2.01), termination (1.02),
+        amendments, DEFM14A proxies, SC TO tender offers and 425
+        communications, grouped by counterparty into deals with a
+        chronological step timeline. Buyer/target roles, consideration
+        structure (cash per share, exchange ratio, mix, collar),
+        conditions (regulatory/shareholder/financing) and termination
+        fee/outside date are extracted only as stated, each step cited
+        by accession and excerpt; unextracted fields are null with
+        missing_reasons. Total deal value is never computed from
+        per-share terms. Status follows the latest decisive filing;
+        caller supplements stay separate. Bounded by max_documents
+        and max_archives (R132) with coverage disclosed.
+        """
+        from onefinance.core.deal_events import build_public_deal_events
+
+        try:
+            since_date = date.fromisoformat(since) if since else None
+            until_date = date.fromisoformat(until) if until else None
+            as_of_date = date.fromisoformat(as_of) if as_of else None
+        except ValueError as exc:
+            raise InvalidArgumentError("Use ISO dates for since, until and as_of.") from exc
+        return build_public_deal_events(
+            self,
+            symbol,
+            since=since_date,
+            until=until_date,
+            as_of=as_of_date,
+            limit=limit,
+            offset=offset,
             max_documents=max_documents,
             max_archives=max_archives,
             inputs=inputs,

@@ -5780,6 +5780,88 @@ def credit_cost(
         _error_exit("credit-cost", InvalidArgumentError("Cannot read credit-cost JSON."))
 
 
+@app.command("deal-events")
+def deal_events(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. COF"),
+    since: str | None = typer.Option(None, "--since", help="Earliest filing date (ISO)."),
+    until: str | None = typer.Option(None, "--until", help="Latest filing date (ISO)."),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Point-in-time: only filings by this date (ISO)."
+    ),
+    limit: int = typer.Option(100, "--limit", help="Timeline page size (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Timeline page offset."),
+    max_documents: int = typer.Option(16, "--max-documents", help="Most filings to parse (0-40)."),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    path: str | None = typer.Option(
+        None, "--inputs", help="JSON object with caller supplements. Use - for stdin."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Public deal events: announcement to close as a cited timeline.
+    Announcement (8-K Item 1.01), closing (2.01), termination (1.02),
+    amendments, DEFM14A merger proxies, SC TO tender offers and 425
+    communications are grouped by counterparty. Buyer/target roles,
+    consideration structure (cash per share, exchange ratio, mix,
+    collar as disclosed), conditions (regulatory, shareholder,
+    financing) and termination fee/outside date come only from the
+    filing text, each step cited by accession and excerpt;
+    unextracted fields are null with missing_reasons. Total deal
+    value is never computed from per-share terms — an aggregate
+    appears only when the filing states one. Status follows the
+    latest decisive filing; silence never reads as a closing.
+
+    EXAMPLES
+      ofclient deal-events COF --since 2024-01-01
+      ofclient deal-events CVX --since 2023-01-01 --fields deals,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_public_deal_events(
+                symbol,
+                since=since,
+                until=until,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "deal-events",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("deal-events", exc)
+    except (OSError, ValueError):
+        _error_exit("deal-events", InvalidArgumentError("Cannot read deal-events JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

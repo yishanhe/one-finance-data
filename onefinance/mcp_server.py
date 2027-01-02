@@ -2446,6 +2446,48 @@ def build_server(
         )
 
     @tool
+    def get_public_deal_events(
+        symbol: str,
+        since: str | None = None,
+        until: str | None = None,
+        as_of: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        max_documents: int = 16,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Public deal events timeline from cited EDGAR filings.
+
+        Announcement (8-K 1.01), closing (2.01), termination (1.02),
+        amendments, DEFM14A proxies, SC TO tender offers and 425
+        communications grouped by counterparty, chronological steps
+        cited by accession/excerpt. Buyer/target, consideration
+        (cash per share, exchange ratio, mix, collar), conditions
+        (regulatory/shareholder/financing) and termination
+        fee/outside date only as stated; nulls carry
+        missing_reasons. Total deal value is never computed from
+        per-share terms. Status follows the latest decisive filing.
+        """
+        return _call(
+            "deal-events",
+            lambda: c().get_public_deal_events(
+                symbol,
+                since=since,
+                until=until,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

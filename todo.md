@@ -675,7 +675,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R089 **Credit and debt cost** (Source)
   Collect issuer ratings, outlook changes, trade dates, bond yields and spreads.
   Separate market borrowing cost from interest expense over average debt.
-- [ ] R095 **Public deal events** (Adapter)
+- [x] R095 **Public deal events** (Adapter)
   Extract announcement, target, buyer, consideration, price, conditions,
   termination and close status from cited filings. Return changes as a timeline.
 - [ ] R096 **Precedent transactions** (Source)

@@ -113,6 +113,7 @@ _FRESHNESS: dict[str, str] = {
     "theme-exposure": "A",
     "special-situations": "A",
     "credit-cost": "A",
+    "deal-events": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -504,6 +505,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "credit-cost": [
         "ofclient credit-cost F",
         "ofclient credit-cost AAPL --buckets AAA,IG --fields market_cost,accounting_cost",
+    ],
+    "deal-events": [
+        "ofclient deal-events COF --since 2024-01-01",
+        "ofclient deal-events CVX --since 2023-01-01 --fields deals,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1343,6 +1348,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.consensus_sources import ConsensusSources
     from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
+    from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.evidence import (
         Claim,
@@ -1489,6 +1495,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "theme-exposure": ThemeExposure,
         "special-situations": SpecialSituations,
         "credit-cost": CreditDebtCost,
+        "deal-events": PublicDealEvents,
         "snapshot": TickerSnapshot,
     }
 
@@ -2028,6 +2035,42 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "Ratings keep agency/scale/outlook as worded in bounded "
                 "EDGAR documents; caller ratings/trades preserved "
                 "separately; spreads need a same-tenor Treasury yield.",
+            )
+        if name == "deal-events":
+            from onefinance.core.deal_events import (
+                Consideration,
+                Deal,
+                DealInputs,
+                DealStep,
+            )
+            from onefinance.core.deal_events import Coverage as DealCoverage
+
+            base.update(
+                python_method="get_public_deal_events",
+                mcp_tool="get_public_deal_events",
+                input_schema=DealInputs.model_json_schema(),
+                deal_fields=describe(Deal)["fields"],
+                step_fields=describe(DealStep)["fields"],
+                consideration_fields=describe(Consideration)["fields"],
+                coverage_fields=describe(DealCoverage)["fields"],
+                step_kinds=[
+                    "announced",
+                    "amended",
+                    "proxy_filed",
+                    "tender_offer",
+                    "communication",
+                    "update",
+                    "closed",
+                    "terminated",
+                ],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="EDGAR 8-K (1.01/1.02/2.01/8.01), DEFM14A, "
+                "SC TO-T/SC 14D9 and 425 documents inside the "
+                "max_documents bound, grouped by counterparty. Roles, "
+                "consideration, conditions and termination terms only "
+                "as stated, cited by accession/excerpt; nulls carry "
+                "missing_reasons. Total value never computed from "
+                "per-share terms; status from latest decisive filing.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

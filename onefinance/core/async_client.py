@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
+    from onefinance.core.deal_events import PublicDealEvents
     from onefinance.core.drivers import DriverHistory
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
@@ -1434,6 +1435,35 @@ class AsyncOneFinanceClient:
             since=since,
             buckets=buckets,
             history_days=history_days,
+            max_documents=max_documents,
+            max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_public_deal_events(
+        self,
+        symbol: str,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        as_of: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        max_documents: int = 16,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> PublicDealEvents:
+        """Public deal events timeline from cited EDGAR filings."""
+        return await asyncio.to_thread(
+            self._client.get_public_deal_events,
+            symbol,
+            since=since,
+            until=until,
+            as_of=as_of,
+            limit=limit,
+            offset=offset,
             max_documents=max_documents,
             max_archives=max_archives,
             inputs=inputs,

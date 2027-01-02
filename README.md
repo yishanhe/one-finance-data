@@ -50,6 +50,7 @@ These are computed locally from free data, so they work with no API key:
 | `macro-search` / `search_macro_series` | Search the macro catalog by name, alias, key or code; ambiguous matches surfaced, never auto-picked. |
 | `macro-series` / `get_macro_series` | FRED/ALFRED macro observations with unit, frequency, seasonality, licensing, transforms and release vintages; paged by end date. |
 | `credit-cost` / `get_credit_debt_cost` | ICE BofA index OAS/effective yields (index proxy, not issuer yield) separate from accounting interest cost over average filed debt; agency ratings/outlook timeline and caller bond trades. |
+| `deal-events` / `get_public_deal_events` | Announcement-to-close deal timeline from cited 8-K/DEFM14A/SC TO/425 filings: parties, consideration structure, conditions, termination terms; total value never computed. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -557,6 +558,7 @@ ofclient accounting-events SMCI --since 2024-01-01  # auditor/nonreliance/mgmt/a
 ofclient theme-exposure NVDA --inputs theme.json  # market size vs documented theme dollars
 ofclient special-situations MMM --since 2024-01-01  # spin-offs, lockups, votes, PDUFA, restructurings
 ofclient credit-cost F                      # ICE BofA index spreads vs accounting debt cost + ratings
+ofclient deal-events COF --since 2024-01-01 # deal announcement-to-close timeline, cited
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2142,6 +2144,27 @@ and excerpt) plus caller `inputs.ratings` preserved separately;
 different agencies are never merged, and a change is described only
 against the prior row of the same agency and scale. `--as-of` is
 point-in-time.
+
+**Public deal events.** `ofclient deal-events COF --since 2024-01-01`,
+`ofclient deal-events CVX --since 2023-01-01` or
+`get_public_deal_events(symbol, since=..., until=...)` returns
+announcement (8-K Item 1.01), closing (2.01), termination (1.02),
+amendments, DEFM14A merger proxies, SC TO tender offers and 425
+communications as a chronological timeline grouped by counterparty
+into deals. Buyer/target roles carry their textual basis;
+consideration keeps its structure (cash per share, exchange ratio,
+mix, collar as disclosed); conditions (regulatory, shareholder,
+financing — including a stated absence of a financing condition)
+and termination fee/outside date cite their excerpt. Anything not
+extracted is null with `missing_reasons`, never inferred. Total
+deal value is never computed from per-share terms, because the
+shares-outstanding basis is usually unstated in the announcement;
+an aggregate appears only when the filing states one. Deal status
+follows the latest decisive filing in the searched window —
+pending means announced with no closing/termination filing found,
+never closed by silence. Documents are bounded by
+`--max-documents`/`--max-archives` with coverage disclosed; caller
+supplements stay separate.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

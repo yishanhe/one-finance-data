@@ -84,16 +84,21 @@ class PriceSeries(BaseModel):
     def records(self, mode: Literal["json", "python"] = "json") -> list[dict[str, Any]]:
         """One dict per bar: the bar fields plus the per-bar annotations."""
         meta = self.metadata
+        rows = [bar.model_dump(mode=mode) for bar in self.bars]
+        if history := meta.get("listing_history"):
+            for bar, row in zip(self.bars, rows, strict=True):
+                match = history["by_session"][bar.date.isoformat()]
+                for key in ("issuer_id", "listed_symbol", "listed_exchange", "listing_status"):
+                    row[key] = match[key]
         if meta.get("interval") in {"15m", "1h"}:
-            return [bar.model_dump(mode=mode) for bar in self.bars]
+            return rows
         gaps = meta["missing_sessions"]
         gap_dates = [date.fromisoformat(d) for d in gaps] if gaps is not None else None
         trailing = meta["missing_trailing_sessions"]
         unsafe = meta["unsafe_split_index"]
         check = meta.get("cross_check")
-        rows = []
         for i, bar in enumerate(self.bars):
-            row = bar.model_dump(mode=mode)
+            row = rows[i]
             if self.adjusted_ohlc:
                 factor = bar.adj_close / bar.close
                 for name in ("open", "high", "low"):
@@ -118,7 +123,6 @@ class PriceSeries(BaseModel):
                 volume_basis=meta["volume_basis"],
                 cross_check=_row_check(check, bar),
             )
-            rows.append(row)
         return rows
 
 

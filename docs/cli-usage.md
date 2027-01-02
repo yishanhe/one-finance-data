@@ -1173,6 +1173,51 @@ including distribution_pressure. breadth and rotation use the same cutoff
 and member pool. Check errors and metadata.partial before comparing dates.
 No combined trading score is assigned.
 
+## Historical listing checks
+
+A chart may label years of history with one ticker. Use the same intervals
+as `scan --membership` to compare that label with each session. For example,
+[Meta announced the switch from FB to META](https://investor.atmeta.com/investor-news/press-release-details/2022/Meta-Platforms-Inc.-to-Change-Ticker-Symbol-to-META-on-June-9/default.aspx)
+on May 31, 2022, effective June 9. This sample covers three sessions.
+
+```json
+{
+  "source": "Meta ticker announcement, 2022-05-31",
+  "coverage_start": "2022-06-08", "coverage_end": "2022-06-10",
+  "intervals": [
+    {"issuer_id":"meta","symbol":"FB","exchange":"NASDAQ",
+     "effective_from":"2022-06-08","known_from":"2022-05-31",
+     "effective_to":"2022-06-09","known_to":"2022-05-31","exit_reason":"ticker_change"},
+    {"issuer_id":"meta","symbol":"META","exchange":"NASDAQ",
+     "effective_from":"2022-06-09","known_from":"2022-05-31"}
+  ]
+}
+```
+
+Save this as `history.json` and run
+`ofclient price META --start 2022-06-08 --end 2022-06-10 --membership history.json`.
+Pass the JSON object as `membership` to Python or Async `get_price_series`
+or MCP `get_price_history`. Daily and intraday pages keep the original
+`provider_symbol`, `exchange` and prices. No extra price feeds are called.
+
+- Each record adds `issuer_id`, `listed_symbol`, `listed_exchange` and
+  `listing_status`. Inspect `metadata.listing_history.by_session` for dates,
+  sources and issues. Review `conflicting_sessions` and `unverified_sessions`
+  before computing returns. Either makes the series partial. Daily strict
+  mode rejects either condition.
+- A `match` means the chart labels agree with the evidence you provided.
+  A `conflict` flags a different ticker, venue or contradictory evidence.
+  Missing or late evidence yields `unverified`. A reported Nasdaq tier
+  such as NMS confirms NASDAQ. A general NASDAQ label cannot confirm NMS.
+- Use one issuer per ticker. To check a transfer with an unchanged ticker,
+  use `exchange_change` and consecutive intervals with both exchange codes.
+  For a ticker change, a documented successor exchange can supply the
+  venue once settlement has occurred and the terms are known.
+- This check is retrospective. The requested ticker identifies the issuer
+  using intervals disclosed and effective by the query end. Each session
+  requires a disclosed interval covering that day. The effective end date
+  is exclusive. This does not establish when chart labels were revised.
+
 ## Intraday prices
 
 ```bash
@@ -1414,9 +1459,11 @@ Use the first date a change was public by the US close for `known_from` or
 `known_to`. Membership starts on `effective_from` and ends before `effective_to`.
 Apply a change only after both dates have arrived. Here MSFT stays in the
 December 27 ranking. Supply all three exit fields together. Use `removed`,
-`ticker_change` or `delisted`. For a rename, start a new interval with the
-same stable issuer ID. Use one ticker per issuer at a time. Do not reuse a
-ticker across issuers. Optional fields are `sector`, `industry` and a
+`ticker_change`, `exchange_change` or `delisted`. For a rename, start a new
+interval with the same stable issuer ID. An exchange change requires the
+same ticker and issuer in consecutive intervals with distinct `exchange`
+codes. Use one ticker per issuer at a time. Do not reuse a ticker across
+issuers. Optional fields are `exchange`, `sector`, `industry` and a
 10-digit `cik` string.
 
 `data.membership` shows the history visible at the final close. Each cohort

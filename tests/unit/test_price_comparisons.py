@@ -7,10 +7,12 @@ from unittest.mock import patch
 import pytest
 from freezegun import freeze_time
 
-from onefinance.core.errors import InsufficientDataError
+from onefinance._clock import use_clock
+from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import PriceBar
 from onefinance.core.series import PriceReference, build_price_series, require_comparable
 from tests.unit.test_cli_cache_metadata import invoke
+from tests.unit.test_clock import FixedClock
 from tests.unit.test_price_series import (
     AFTER_CLOSE,
     SESSIONS,
@@ -202,3 +204,59 @@ async def test_strict_matrix_and_endpoints(tmp_path: Path) -> None:
             }
             with pytest.raises(InsufficientDataError, match="unverified_usd_units"):
                 c.get_matrix(["AAPL"], as_of=str(END), strict=True)
+
+
+@pytest.mark.parametrize("rename", [True, False])
+@use_clock(FixedClock(instant=AFTER_CLOSE))
+def test_dated_price_listing_and_strict_conflicts(tmp_path: Path, rename: bool) -> None:
+    change, settled = SESSIONS[2:4]
+    first: dict[str, object] = dict(
+        issuer_id="a",
+        symbol="OLD" if rename else "AAPL",
+        exchange="NASDAQ" if rename else "NYSE",
+        effective_from=START,
+        known_from=START,
+        effective_to=change,
+        known_to=change,
+        exit_reason="ticker_change" if rename else "exchange_change",
+    )
+    second = dict(issuer_id="a", symbol="AAPL", effective_from=change, known_from=change)
+    if rename:
+        first["settlement"] = dict(
+            source="notice",
+            settled_on=settled,
+            known_from=change,
+            currency="USD",
+            cash_per_share=0,
+            successor="AAPL",
+            successor_exchange="NMS",
+            conversion_ratio=1,
+        )
+    else:
+        second.update(exchange="NASDAQ", known_from=settled)
+    packet = dict(
+        source="sample", coverage_start=START, coverage_end=SESSIONS[-2], intervals=[first, second]
+    )
+    with (
+        _gap_client(tmp_path, _Primary(), _Reference()) as c,
+        patch.object(c, "get_price_history", return_value=history()),
+    ):
+        series = c.get_price_series("AAPL", START, END, membership=packet)
+        review = series.metadata["listing_history"]
+        assert review["conflicting_sessions"] == [str(d) for d in SESSIONS[:2]]
+        assert review["unverified_sessions"] == [str(change), str(END)]
+        prior = review["by_session"][str(START)]
+        assert prior["issues"] == ["symbol_conflict" if rename else "exchange_conflict"]
+        assert review["by_session"][str(settled)]["exchange_source"] == (
+            "notice" if rename else "sample"
+        )
+        assert series.records()[0]["provider_symbol"] == "AAPL"
+        assert series.records()[0]["listed_symbol"] == first["symbol"]
+        assert series.metadata["data_quality"] == "partial"
+        with pytest.raises(InsufficientDataError, match="historical_listing_conflict"):
+            c.get_price_series("AAPL", START, END, membership=packet, strict=True)
+        assert "listing_history" not in c.get_price_series("AAPL", START, END).metadata
+        if not rename:
+            second.update(issuer_id="b")
+            with pytest.raises(InvalidArgumentError, match="multiple issuers"):
+                c.get_price_series("AAPL", START, END, membership=packet)

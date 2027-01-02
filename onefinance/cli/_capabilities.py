@@ -108,6 +108,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient price AAPL --range 1y",
         "ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc",
         "ofclient price NVDA --range 1m --provider twelve_data --strict",
+        "ofclient price META --start 2022-06-08 --end 2022-06-10 --membership history.json",
         "ofclient price AAPL --interval 15m --range 5d --limit 26",
         "ofclient price NVDA --interval 1h --range 1m --provider twelve_data",
         "ofclient price NVDA,AMD --max-workers 2",
@@ -1263,7 +1264,14 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["fields"].insert(0, "symbol")
         if name == "price":
             from onefinance.core.intraday import IntradayBar
+            from onefinance.core.membership import Membership
 
+            base["with_membership"] = dict(
+                input_schema=Membership.model_json_schema(),
+                fields=["issuer_id", "listed_symbol", "listed_exchange", "listing_status"],
+                metadata_fields=["listing_history"],
+                status_values=["match", "unverified", "conflict"],
+            )
             base["intraday"] = dict(
                 intervals=["15m", "1h"],
                 providers=["yfinance", "twelve_data"],

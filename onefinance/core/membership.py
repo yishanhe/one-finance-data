@@ -46,13 +46,14 @@ class Interval(FinanceModel):
     issuer_id: Label
     symbol: Symbol
     cik: str | None = Field(default=None, pattern=r"^[0-9]{10}$")
+    exchange: Label | None = None
     sector: Label | None = None
     industry: Label | None = None
     effective_from: Day
     known_from: Day
     effective_to: Day | None = None
     known_to: Day | None = None
-    exit_reason: Literal["removed", "ticker_change", "delisted"] | None = None
+    exit_reason: Literal["removed", "ticker_change", "exchange_change", "delisted"] | None = None
     settlement: Settlement | None = None
 
     @field_validator("symbol", mode="before")
@@ -116,8 +117,18 @@ class Membership(FinanceModel):
             ):
                 raise ValueError("Overlapping issuer intervals or ambiguous announcement dates.")
             previous[row.issuer_id] = row
-        starts = {(r.symbol, r.issuer_id, r.effective_from) for r in self.intervals}
+        starts = {(r.symbol, r.issuer_id, r.effective_from): r for r in self.intervals}
         for row in self.intervals:
+            if row.exit_reason == "exchange_change":
+                assert row.effective_to
+                following = starts.get((row.symbol, row.issuer_id, row.effective_to))
+                if not (
+                    row.exchange
+                    and following
+                    and following.exchange
+                    and following.exchange != row.exchange
+                ):
+                    raise ValueError("Supply consecutive venues for the same ticker and issuer.")
             if row.exit_reason == "ticker_change" and row.settlement:
                 if (row.settlement.successor, row.issuer_id, row.effective_to) not in starts:
                     raise ValueError("A rename must match the next listing of the same issuer.")

@@ -33,6 +33,7 @@ def history_response(
     adjusted_ohlc: bool = False,
     strict: bool = False,
     cross_check: bool = False,
+    membership: dict[str, Any] | None = None,
     interval: str = "1d",
     before: str | None = None,
     limit: int | None = None,
@@ -43,6 +44,10 @@ def history_response(
     """Run each distinct ticker once, preserving first-seen order and partial results."""
     batch = "," in symbol
     symbols = list(dict.fromkeys(part.strip().upper() for part in symbol.split(",")))
+    from onefinance.core.membership import Membership
+    from onefinance.core.price_listing import check_listings
+
+    roster = Membership.parse(membership) if membership is not None else None
     intraday = interval != "1d"
     if intraday and (adjusted or adjusted_ohlc or strict or cross_check):
         raise InvalidArgumentError("Adjustment, strict and cross-check require daily prices.")
@@ -134,6 +139,8 @@ def history_response(
                 provider=provider,
                 ttl=ttl,
             )
+            if roster:
+                page = check_listings(page, roster)
             return page.records(), {"rows": len(page.bars), **page.metadata}
         if command == "price":
             bars = client.get_price_history(
@@ -155,6 +162,8 @@ def history_response(
                 adjusted_ohlc=adjusted_ohlc,
                 reference=reference,
             )
+            if roster:
+                series = check_listings(series, roster)
             if strict:
                 require_comparable(series, provider or "yfinance")
             if batch and not series.bars:

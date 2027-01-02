@@ -461,6 +461,11 @@ def price(
             "sessions. Daily prices include the prior close for N-session returns."
         ),
     ),
+    membership: str | None = typer.Option(
+        None,
+        "--membership",
+        help="Check the historical ticker and exchange against dated membership JSON.",
+    ),
     interval: str = typer.Option(
         "1d", "--interval", help="1d, 15m or 1h. Intraday uses US regular hours."
     ),
@@ -511,6 +516,7 @@ def price(
       ofclient price AAPL,MSFT --range 5y --adjusted --format csv
       ofclient price AAPL,MSFT --range 1m --adjusted-ohlc --strict
       ofclient price NVDA --range 1m --provider twelve_data --strict
+      ofclient price META --start 2022-06-08 --end 2022-06-10 --membership history.json
       ofclient price AAPL --interval 15m --range 5d --limit 26
       ofclient price NVDA --interval 1h --range 1m --provider twelve_data
       ofclient price AAPL --range 1y --cross-check   # yfinance closes vs Nasdaq
@@ -546,6 +552,7 @@ def price(
             "price",
             symbol,
             (s, e),
+            membership=_read_membership(membership) if membership is not None else None,
             no_cache=no_cache,
             provider=provider,
             ttl=ttl,

@@ -183,6 +183,7 @@ class AsyncOneFinanceClient:
         interval: str = "1d",
         before: str | datetime | None = None,
         limit: int | None = None,
+        membership: dict[str, Any] | None = None,
     ) -> PriceSeries:
         return await asyncio.to_thread(
             self._client.get_price_series,
@@ -192,6 +193,7 @@ class AsyncOneFinanceClient:
             interval=interval,
             before=before,
             limit=limit,
+            membership=membership,
             adjusted=adjusted,
             adjusted_ohlc=adjusted_ohlc,
             strict=strict,

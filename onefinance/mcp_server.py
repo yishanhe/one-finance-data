@@ -348,6 +348,7 @@ def build_server(
         no_cache: bool = False,
         before: str | None = None,
         limit: int | None = None,
+        membership: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
 
@@ -360,6 +361,9 @@ def build_server(
         complete verified USD daily histories from one source (default yfinance).
         For twelve_data, use strict with both adjustment flags off. Chart labels
         describe the series and can span historical ticker changes.
+        Supply dated membership intervals with exchange codes to check each
+        session. Inspect listing_status and metadata.listing_history before
+        combining bars across a ticker or venue change.
 
         For 15m or 1h use yfinance (default) or twelve_data. UTC timestamp is
         bar start. Check complete_at_fetch, revision, missing_starts_utc and
@@ -373,6 +377,7 @@ def build_server(
                 or adjusted
                 or cross_check
                 or before is not None
+                or membership is not None
                 or limit is not None
             ):
                 raise ToolError(
@@ -399,6 +404,7 @@ def build_server(
                     adjusted=adjusted,
                     adjusted_ohlc=adjusted_ohlc,
                     interval=interval,
+                    membership=membership,
                     before=before,
                     limit=limit,
                     strict=strict,

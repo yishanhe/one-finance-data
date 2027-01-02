@@ -339,6 +339,15 @@ symbol goes to stderr as one JSON line. Series facts (`missing_sessions`,
 `missing_trailing_sessions`, `unsettled_bars`, the split events) are in the JSON
 `metadata`, in `series.metadata`, and in the MCP `get_price_history` metadata.
 
+### Historical listing checks
+
+Use `ofclient price META --start 2022-06-08 --end 2022-06-10 --membership history.json`
+to compare each session with a dated ticker and exchange. The same JSON
+works for scan replay. Inspect `listing_status` on each row and
+`metadata.listing_history` for conflicts or uncovered dates. No price
+or ticker is rewritten. Daily `--strict` rejects unresolved listings.
+See the [input example and matching rules](docs/cli-usage.md#historical-listing-checks).
+
 ### Intraday prices
 
 ```bash
@@ -3693,9 +3702,11 @@ Use the first date a change was public by the US close for `known_from` or
 `known_to`. Membership starts on `effective_from` and ends before `effective_to`.
 Apply a change only after both dates have arrived. Here MSFT stays in the
 December 27 ranking. Supply all three exit fields together. Use `removed`,
-`ticker_change` or `delisted`. For a rename, start a new interval with the
-same stable issuer ID. Use one ticker per issuer at a time. Do not reuse a
-ticker across issuers. Optional fields are `sector`, `industry` and a
+`ticker_change`, `exchange_change` or `delisted`. For a rename, start a new
+interval with the same stable issuer ID. An exchange change requires the
+same ticker and issuer in consecutive intervals with distinct `exchange`
+codes. Use one ticker per issuer at a time. Do not reuse a ticker across
+issuers. Optional fields are `exchange`, `sector`, `industry` and a
 10-digit `cik` string.
 
 `data.membership` shows the history visible at the final close. Each cohort

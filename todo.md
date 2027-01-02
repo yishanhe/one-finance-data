@@ -514,7 +514,7 @@ existing ofclient commands and sharing inputs across analyses.
   Extend `actions` with effective ex-session, currency per share after later
   splits, split ratio direction, revision evidence, coverage through date and
   staleness. Distinguish empty coverage from a verified absence of actions.
-- [ ] R151 **Historical listing identity for price series** (History)
+- [x] R151 **Historical listing identity for price series** (History)
   Match dated exchange and ticker intervals from verified listing records
   or R070 and R146 inputs. Mark uncovered sessions and conflicts with
   provider aliases. Twelve Data returns one META label for the entire

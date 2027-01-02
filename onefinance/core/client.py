@@ -578,11 +578,14 @@ class OneFinanceClient:
         interval: str = "1d",
         before: str | datetime | None = None,
         limit: int | None = None,
+        membership: dict[str, Any] | None = None,
     ) -> PriceSeries:
         """Daily or paged intraday bars with quality annotations.
 
         For interval="15m" or "1h", limit counts scheduled regular-session bars.
         Pass metadata["next_before"] as before for the previous page.
+        Supply membership with dated exchange codes to audit the historical listing.
+        See records()[i]["listing_status"] and metadata["listing_history"].
 
         Uses ``get_price_history`` (same cache and providers). The result keeps the
         split basis, missing sessions and staleness: ``records()`` for rows,
@@ -592,8 +595,11 @@ class OneFinanceClient:
         and compares the closes. adjusted_ohlc rescales all four prices in records().
         strict requires one complete, verified USD history, defaulting to yfinance.
         """
+        from onefinance.core.membership import Membership
+        from onefinance.core.price_listing import check_listings
         from onefinance.core.series import build_price_series, require_comparable
 
+        roster = Membership.parse(membership) if membership is not None else None
         sym = normalize_symbol(symbol)
         if interval != "1d":
             from onefinance.core.intraday import intraday_series, market_date, plan_window
@@ -608,7 +614,8 @@ class OneFinanceClient:
             except ValueError as exc:
                 raise InvalidArgumentError("Use ISO dates for intraday start and end.") from exc
             window = plan_window(sym, first, last, interval, provider, before, limit)
-            return intraday_series(self, sym, first, last, window, ttl=ttl, no_cache=no_cache)
+            page = intraday_series(self, sym, first, last, window, ttl=ttl, no_cache=no_cache)
+            return check_listings(page, roster) if roster else page
         if before is not None or limit is not None:
             raise InvalidArgumentError("before and limit require 15m or 1h prices.")
         start_d = _parse_date(start)
@@ -634,6 +641,8 @@ class OneFinanceClient:
             adjusted_ohlc=adjusted_ohlc,
             reference=reference,
         )
+        if roster:
+            series = check_listings(series, roster)
         if strict:
             require_comparable(series, provider or "yfinance")
         return series

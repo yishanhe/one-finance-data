@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
+    from onefinance.core.macro_series import MacroSearchResult, MacroSeries, RawObservation
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
     from onefinance.core.ownership_changes import OwnershipChanges
@@ -4385,6 +4386,82 @@ class OneFinanceClient:
             no_cache=no_cache,
             provider_name=provider,
             fetch_fn=lambda p: p.get_treasury_rates(start_d, end_d),
+        )
+
+    def search_macro_series(self, query: str, limit: int = 10) -> MacroSearchResult:
+        """Search the macro catalog by name, alias, key or code.
+
+        Matches are listed with their basis and ambiguous is set when
+        more than one series plausibly fits; nothing is auto-picked.
+        ISM survey data is listed as unavailable for licensing."""
+
+        from onefinance.core.macro_series import search_catalog
+
+        return search_catalog(query, limit=limit)
+
+    def get_macro_series(
+        self,
+        code: str,
+        start: date | str | None = None,
+        end: date | str | None = None,
+        *,
+        transform: str = "level",
+        vintage_date: date | str | None = None,
+        as_of: date | str | None = None,
+        limit: int = 120,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> MacroSeries:
+        """Macro time series observations from FRED/ALFRED, keyless.
+
+        Code is a catalog code (CPIAUCSL, PAYEMS, GDPC1, FEDFUNDS, ...),
+        a unique alias, or any FRED code fetched directly with metadata
+        unknown. Search with search_macro_series; ambiguous names are
+        rejected with candidates, never auto-picked. Observations page
+        by end date, newest first: pass next_page_end as end for the
+        next older page. transform is level, mom_pct, yoy_pct,
+        mom_change, yoy_change or annualized_mom_pct, applied once
+        from the published level with its formula shown; percent
+        transforms of a percent rate are rejected. vintage_date (or
+        as_of) reads ALFRED values as known on that date for
+        point-in-time work; known_from is that vintage date, while the
+        current vintage leaves known_from null. Unit, frequency,
+        seasonal adjustment and per-series licensing ride along;
+        missing values are null with distinct states, never zero."""
+
+        from onefinance.core.macro_series import build_macro_series
+
+        vintage = vintage_date or as_of
+        return build_macro_series(
+            self,
+            code,
+            start=_parse_date(start) if start else None,
+            end=_parse_date(end) if end else None,
+            transform=transform,
+            vintage_date=_parse_date(vintage) if vintage else None,
+            limit=limit,
+            no_cache=no_cache,
+            provider=provider,
+        )
+
+    def _fetch_macro_raw(
+        self,
+        code: str,
+        start: date,
+        end: date,
+        *,
+        vintage_date: date | None,
+        no_cache: bool,
+        provider: str | None,
+    ) -> list[RawObservation]:
+        cache_key = make_key("macro_series", code=code, start=start, end=end, vintage=vintage_date)
+        return self._cached_fetch(
+            cache_key=cache_key,
+            endpoint="macro_series",
+            ttl=None,
+            no_cache=no_cache,
+            provider_name=provider,
+            fetch_fn=lambda p: p.get_macro_observations(code, start, end, vintage_date),
         )
 
     def get_forward_estimates(

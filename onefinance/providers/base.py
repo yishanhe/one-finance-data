@@ -14,6 +14,7 @@ from datetime import date, datetime
 from typing import Any, ClassVar
 
 from onefinance.core.errors import FinanceError, NotSupportedError
+from onefinance.core.macro_series import RawObservation
 from onefinance.core.models import (
     AnalystData,
     BalanceSheet,
@@ -74,6 +75,7 @@ _ENDPOINT_METHODS: dict[str, str] = {
     "earnings_calendar": "get_earnings_calendar",
     "economic_calendar": "get_economic_calendar",
     "treasury_rates": "get_treasury_rates",
+    "macro_series": "get_macro_observations",
     "real_treasury_rates": "get_real_treasury_rates",
     "short_interest": "get_short_interest",
     "short_interest_history": "get_short_interest_history",
@@ -295,6 +297,16 @@ class BaseProvider(ABC):
     ) -> list[TreasuryRate]:
         """Fetch US Treasury yield-curve observations for a date range."""
         raise NotSupportedError(self.name, "treasury_rates")
+
+    def get_macro_observations(
+        self,
+        code: str,
+        start: date,
+        end: date,
+        vintage_date: date | None = None,
+    ) -> list[RawObservation]:
+        """Fetch raw macro observations for a FRED series *code*."""
+        raise NotSupportedError(self.name, "macro_series")
 
     def get_real_treasury_rates(
         self,

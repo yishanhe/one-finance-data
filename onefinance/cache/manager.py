@@ -440,6 +440,7 @@ _DEFAULT_TTLS: dict[str, int] = {
     "economic_calendar": 14400,  # macro releases update at most a few times/day
     "treasury_rates": 7 * 24 * 3600,
     "real_treasury_rates": 7 * 24 * 3600,
+    "macro_series": 14400,  # releases land a few times a month; vintages immutable
     "price_history": _TTL_PRICE_MARKET_CLOSED,
     "short_interest": 86400,
     "short_interest_history": 86400,

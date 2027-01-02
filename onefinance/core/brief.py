@@ -106,11 +106,61 @@ def _coverage(view: str, data: Row) -> Row:
         status = "unavailable"
     elif view == "filings" and any(r["date_only"] for r in data["by_symbol"].values()):
         status = "partial"
+    elif view == "macro_series" and not data["rows"]:
+        status = "unavailable"
     elif view == "rates" and not data["periods"]:
         status = "unavailable"
     elif view == "performance" and not data["evidence"]:
         status = "unavailable"
     return dict(status=status, sources=sorted(sources), oldest_fetch=min(stamps, default=None))
+
+
+# Headline macro series for the brief: (code, transform, label).
+MACRO_HEADLINE = (
+    ("CPIAUCSL", "yoy_pct", "CPI inflation, year over year"),
+    ("PCEPILFE", "yoy_pct", "Core PCE inflation, year over year"),
+    ("PAYEMS", "mom_change", "Nonfarm payroll change, thousands"),
+    ("UNRATE", "level", "Unemployment rate"),
+    ("FEDFUNDS", "level", "Federal funds effective rate"),
+    ("GDPC1", "annualized_mom_pct", "Real GDP growth, annualized quarter"),
+)
+
+
+def macro_series_view(client: OneFinanceClient, no_cache: bool) -> Row:
+    """Latest headline macro observations from FRED, periods dated.
+
+    Values are the current vintage; ``known_from`` stays null because the
+    keyless source has no per-observation release timestamp. Use
+    ``get_macro_series`` with a vintage date for point-in-time values.
+    """
+    rows: list[Row] = []
+    errors: Row = {}
+    for code, transform, label in MACRO_HEADLINE:
+        try:
+            series = client.get_macro_series(code, transform=transform, limit=1, no_cache=no_cache)
+        except FinanceError as exc:
+            errors[code] = exc.effective_code
+            continue
+        latest = next((o for o in series.observations if o.value is not None), None)
+        if latest is None:
+            errors[code] = "NO_OBSERVATIONS"
+            continue
+        rows.append(
+            dict(
+                code=code,
+                label=label,
+                period=latest.period,
+                value=latest.value,
+                unit=series.transformed_unit,
+                transform=transform,
+                frequency=series.frequency,
+                seasonal_adjustment=series.seasonal_adjustment,
+                known_from=latest.known_from,
+                source=series.source,
+                fetched_at=series.fetched_at,
+            )
+        )
+    return dict(rows=rows, errors=errors, coverage="fred_headline_catalog")
 
 
 def build_brief(
@@ -164,6 +214,8 @@ def build_brief(
                 data = calendar_view(client, names, view, now, no_cache)
             elif view == "rates":
                 data = rates(client, close.date(), no_cache)
+            elif view == "macro_series":
+                data = macro_series_view(client, no_cache)
             elif view == "performance":
                 data = performance(client, names, benchmark, sector, close.date(), no_cache)
             else:

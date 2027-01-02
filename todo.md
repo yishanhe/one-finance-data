@@ -662,7 +662,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R084 **Stress tests** (Reuse)
   Apply supplied equity, rates, FX and volatility shocks. Return position-level
   contributions, sensitivities, missing risk factors and model assumptions.
-- [ ] R087 **Macro time series** (Source)
+- [x] R087 **Macro time series** (Source)
   Add inflation, payrolls, GDP, policy rates, employment and survey data with
   release vintages, transformations, seasonality and licensing checks.
   Search by name, key or code, surface ambiguous matches and page observations

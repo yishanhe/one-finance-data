@@ -81,6 +81,8 @@ DEFAULT_TIERS: dict[str, list[str] | dict[str, list[str]]] = {
     "economic_calendar": ["finnhub", "fmp", "yfinance"],
     "treasury_rates": ["treasury", "fmp"],
     "real_treasury_rates": ["treasury"],
+    # FRED/ALFRED keyless CSV is the macro series source.
+    "macro_series": ["fred"],
     "short_interest": ["yfinance"],
     # Nasdaq's public table holds ~25 settlement dates but only for
     # Nasdaq-listed symbols; Yahoo's two-point snapshot is the fallback.
@@ -247,6 +249,7 @@ class StaleConfig:
             "industry_overview": 7 * 24 * 3600,
             "treasury_rates": 7 * 24 * 3600,
             "real_treasury_rates": 7 * 24 * 3600,
+            "macro_series": 24 * 3600,
         }
     )
 
@@ -398,6 +401,7 @@ def _default_config() -> OneFinanceConfig:
             "cboe": ProviderConfig(name="cboe", timeout_s=10),
             "nasdaq": ProviderConfig(name="nasdaq", timeout_s=10),
             "treasury": ProviderConfig(name="treasury", timeout_s=15),
+            "fred": ProviderConfig(name="fred", timeout_s=15),
         },
         tiers=dict(DEFAULT_TIERS),
         cache=CacheConfig(),

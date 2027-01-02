@@ -259,6 +259,8 @@ _RESEARCH_TOOLS = frozenset(
         "get_portfolio_performance",
         "get_futures_reference",
         "get_fund_lookthrough",
+        "get_macro_series",
+        "search_macro_series",
         "get_portfolio_allocation",
         "get_volatility",
         "get_performance",
@@ -674,6 +676,61 @@ def build_server(
         return _call(
             "fund-lookthrough",
             lambda: c().get_fund_lookthrough(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def search_macro_series(query: str, limit: int = 10) -> dict[str, Any]:
+        """Search the macro catalog by name, alias, key or code.
+
+        Matches are listed with their basis and ambiguous is set when
+        more than one series plausibly fits; nothing is auto-picked.
+        ISM survey data is listed as unavailable for licensing."""
+
+        return _call("macro-search", lambda: c().search_macro_series(query, limit=limit))
+
+    @tool
+    def get_macro_series(
+        code: str,
+        start: str | None = None,
+        end: str | None = None,
+        transform: str = "level",
+        vintage_date: str | None = None,
+        as_of: str | None = None,
+        limit: int = 120,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Macro time series observations from FRED/ALFRED, keyless.
+
+        Code is a catalog code (CPIAUCSL, PAYEMS, GDPC1, FEDFUNDS, ...),
+        a unique alias, or any FRED code fetched directly with metadata
+        unknown. Search with search_macro_series; ambiguous names are
+        rejected with candidates, never auto-picked. Observations page
+        by end date, newest first: pass next_page_end as end for the
+        next older page. transform is level, mom_pct, yoy_pct,
+        mom_change, yoy_change or annualized_mom_pct, applied once
+        from the published level with its formula shown; percent
+        transforms of a percent rate are rejected. vintage_date (or
+        as_of) reads ALFRED values as known on that date for
+        point-in-time work; known_from is that vintage date, while the
+        current vintage leaves known_from null. Unit, frequency,
+        seasonal adjustment and per-series licensing ride along;
+        missing values are null with distinct states, never zero."""
+
+        return _call(
+            "macro-series",
+            lambda: c().get_macro_series(
+                code,
+                start=start,
+                end=end,
+                transform=transform,
+                vintage_date=vintage_date,
+                as_of=as_of,
+                limit=limit,
+                no_cache=no_cache,
+                provider=provider,
+            ),
             quality=lambda r: r.metadata(),
         )
 

@@ -176,6 +176,7 @@ def test_separate_undated_filings_from_verified_events_and_failed_feeds(feeds: M
         )
         for stamp in (None, CLOSE, CLOSE + timedelta(seconds=1), NOW + timedelta(seconds=1))
     ]
+    feeds.get_macro_series.side_effect = NotSupportedError("test", "macro_series")
     result = feeds.get_morning_brief(["ABC"], views="filings,news,macro_series")
     filings = result.views["filings"]["by_symbol"]["ABC"]
     assert len(filings["accepted"]) == len(filings["date_only"]) == 1

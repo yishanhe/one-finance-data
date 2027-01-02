@@ -108,4 +108,14 @@ register(ProviderSpec("massive", _build_massive, requires_api_key=True))
 register(ProviderSpec("edgar", _build_edgar, requires_api_key=False))
 register(ProviderSpec("cboe", _build_cboe, requires_api_key=False))
 register(ProviderSpec("nasdaq", _build_nasdaq, requires_api_key=False))
+
+
+def _build_fred(cfg: ProviderConfig, http_client: httpx.Client | None) -> BaseProvider | None:
+    # FRED/ALFRED public CSV downloads need no API key.
+    from onefinance.providers.fred import FredProvider
+
+    return FredProvider(timeout=cfg.timeout_s, http_client=http_client)
+
+
 register(ProviderSpec("treasury", _build_treasury, requires_api_key=False))
+register(ProviderSpec("fred", _build_fred, requires_api_key=False))

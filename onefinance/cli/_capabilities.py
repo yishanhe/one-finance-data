@@ -59,6 +59,8 @@ _FRESHNESS: dict[str, str] = {
     "brief": "B",
     "calendar": "A",
     "macro": "A",
+    "macro-search": "A",
+    "macro-series": "A",
     "treasury": "A",
     "earnings-date": "A",
     "estimates": "A",
@@ -322,6 +324,12 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient macro",
         "ofclient macro --country US",
         "ofclient macro --start 2026-12-01 --end 2026-12-31 --country US",
+    ],
+    "macro-search": ["ofclient macro-search cpi", "ofclient macro-search payrolls"],
+    "macro-series": [
+        "ofclient macro-series CPIAUCSL --transform yoy_pct --limit 12",
+        "ofclient macro-series PAYEMS --transform mom_change",
+        "ofclient macro-series GDPC1 --vintage-date 2025-02-01",
     ],
     "calendar": [
         "ofclient calendar --symbol AAPL",
@@ -1345,6 +1353,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
+    from onefinance.core.macro_series import MacroSearchResult, MacroSeries
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
     from onefinance.core.ownership_changes import OwnershipChanges
@@ -1437,6 +1446,8 @@ def _output_contract(name: str) -> dict[str, Any]:
         "portfolio": PortfolioReport,
         "futures": FuturesReport,
         "fund-lookthrough": LookthroughReport,
+        "macro-series": MacroSeries,
+        "macro-search": MacroSearchResult,
         "allocation": AllocationReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
@@ -2041,6 +2052,32 @@ def _output_contract(name: str) -> dict[str, Any]:
                     "constituents; residual weight is unobserved and never "
                     "renormalized, overlap min basis is a lower bound."
                 ),
+            )
+        if name == "macro-series":
+            from onefinance.core import macro_series as ms
+
+            base.update(
+                python_method="get_macro_series",
+                mcp_tool="get_macro_series",
+                observation_fields=describe(ms.MacroObservation)["fields"],
+                transforms=list(ms.TRANSFORMS),
+                catalog_codes=[entry.code for entry in ms.CATALOG],
+                coverage=(
+                    "FRED/ALFRED keyless CSV; vintage_date reads values as "
+                    "known then. Catalog carries unit, frequency, seasonal "
+                    "adjustment and per-series licensing; ISM is "
+                    "unavailable for licensing."
+                ),
+            )
+        if name == "macro-search":
+            from onefinance.core import macro_series as ms
+
+            base.update(
+                python_method="search_macro_series",
+                mcp_tool="search_macro_series",
+                match_fields=describe(ms.MacroSearchMatch)["fields"],
+                catalog_codes=[entry.code for entry in ms.CATALOG],
+                coverage="Ambiguous matches are listed, never auto-picked.",
             )
         if name == "allocation":
             from onefinance.core import portfolio_allocation as a

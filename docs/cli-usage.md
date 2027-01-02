@@ -661,6 +661,43 @@ used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
 
+## Macro time series
+
+Run `ofclient macro-search cpi` to find a series, then
+`ofclient macro-series CPIAUCSL --transform yoy_pct`, or pass the same
+arguments to `search_macro_series` / `get_macro_series` in Python, async
+or MCP. The morning brief `macro_series` view shows the latest headline
+values (CPI and core PCE year over year, payroll change, unemployment,
+fed funds, real GDP growth) from the same source.
+
+Observations come from FRED's public `fredgraph.csv` download, keyless.
+A curated catalog (CPI/core CPI/PCE/core PCE/PPI, payrolls,
+unemployment, participation, claims, JOLTS, GDP, fed funds and target
+range, industrial production, retail sales, housing, Michigan sentiment,
+mortgage rates) carries unit, frequency, seasonal adjustment, source
+agency and licensing per series. Search matches by name, alias, key or
+code and surfaces ambiguous matches; nothing is auto-picked, and an
+ambiguous name passed to `get_macro_series` is rejected with its
+candidates. Any other FRED code can be fetched directly, with metadata
+and licensing unknown. ISM survey data is not on FRED for licensing
+reasons and is listed as unavailable, not approximated. Federal-source
+series are public domain with attribution; copyrighted-source series
+(Michigan sentiment, Freddie Mac mortgage rates) are flagged.
+
+Observations page by end date, newest first: pass `next_page_end` as
+`--end` for the next older page. Transforms (`level`, `mom_pct`,
+`yoy_pct`, `mom_change`, `yoy_change`, `annualized_mom_pct`) apply once
+from the published level with the formula shown; a percent transform of
+an already-percent rate is rejected in favor of percentage-point
+changes. Period (reference period start) and release timing stay
+separate: `--vintage-date` (alias `--as-of`) reads ALFRED values as
+known on that date for point-in-time work, with `known_from` set to the
+vintage date; the current vintage leaves `known_from` null because the
+keyless CSV has no per-observation release timestamp, and its values
+may be revised. Missing values are null with distinct states
+(`missing_reported` for a FRED `.` row, `missing_gap` for an expected
+period with no row), never zero.
+
 ## Fund look-through
 
 Run `ofclient fund-lookthrough --input funds.json` or pass the same object
@@ -941,8 +978,10 @@ are no events. Failed sources and unavailable views leave other views usable.
 - Defaults are `indices`, `sectors` (11 US ETFs), `volatility` (VIX and VIX3M),
   `rates` and today's US `macro` calendar. Optional `credit` shows HYG and LQD
   prices as proxies. FX (`fx`), continuous futures (`commodities`) and USD
-  crypto pairs (`crypto`) use provider day changes. `macro_series` reports
-  unavailable until a dated macro history source is connected.
+  crypto pairs (`crypto`) use provider day changes. `macro_series` shows
+  the latest headline FRED observations (CPI/core PCE year over year,
+  payroll change, unemployment, fed funds, real GDP growth), periods
+  dated, current vintage.
 - Up to 25 tickers add `quotes`, `breadth`, `gainers`, `losers` and
   `most_active`. Rankings use only eligible watchlist regular-session
   changes or volume. Quotes use Yahoo timestamps. `since_close_pct` compares

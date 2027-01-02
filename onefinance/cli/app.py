@@ -188,6 +188,7 @@ app = typer.Typer(
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
       Use macro --country US for scheduled releases, signed surprises and prior revisions.
+      Use macro-search cpi, then macro-series CPIAUCSL --transform yoy_pct.
       Use sector NAME --membership FILE --years 2023 --known-at 2024-04-30 for peer ranks.
       Try scan NVDA AMD --stage 2 --diff 5 to compare membership.
       Try scan NVDA AMD --stage 2 --patterns vcp,flat-base --matched-only.
@@ -7071,6 +7072,90 @@ def treasury(
         )
     except FinanceError as exc:
         _error_exit("treasury", exc)
+
+
+@app.command("macro-search")
+def macro_search(
+    query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),
+    limit: int = typer.Option(10, "--limit", "-n", min=1, max=50, help="Max matches."),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Search the macro catalog by name, alias, key or code.
+
+    Matches are listed with their basis; ambiguous queries surface every
+    candidate and nothing is auto-picked. ISM survey data is listed as
+    unavailable for licensing.
+
+    EXAMPLES
+      ofclient macro-search cpi
+      ofclient macro-search payrolls
+    """
+    result = _make_client(config).search_macro_series(query, limit=limit)
+    _emit(
+        make_envelope(
+            "macro-search",
+            result.model_dump(mode="json"),
+            {"ambiguous": result.ambiguous, "matches": len(result.matches)},
+        ),
+        fmt,
+        fields=fields,
+    )
+
+
+@app.command("macro-series")
+def macro_series(
+    code: str = typer.Argument(..., help="Catalog or FRED code, e.g. CPIAUCSL"),
+    start: str | None = typer.Option(None, "--start", help="First period YYYY-MM-DD."),
+    end: str | None = typer.Option(None, "--end", help="Page end date YYYY-MM-DD."),
+    transform: str = typer.Option(
+        "level",
+        "--transform",
+        help="level, mom_pct, yoy_pct, mom_change, yoy_change, annualized_mom_pct.",
+    ),
+    vintage_date: str | None = typer.Option(
+        None, "--vintage-date", help="ALFRED vintage YYYY-MM-DD (point-in-time)."
+    ),
+    as_of: str | None = typer.Option(None, "--as-of", help="Alias for --vintage-date."),
+    limit: int = typer.Option(120, "--limit", "-n", min=1, max=1000, help="Observations per page."),
+    no_cache: bool = no_cache_option(),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Macro time series observations from FRED/ALFRED, keyless.
+
+    Observations page by end date, newest first; pass next_page_end as
+    --end for the next older page. Transforms apply once from the
+    published level with the formula shown; percent transforms of a
+    percent rate are rejected. --vintage-date reads ALFRED values as
+    known on that date. Unit, frequency, seasonal adjustment and
+    per-series licensing ride along; missing values are null with
+    distinct states, never zero.
+
+    EXAMPLES
+      ofclient macro-series CPIAUCSL --transform yoy_pct --limit 12
+      ofclient macro-series PAYEMS --transform mom_change
+      ofclient macro-series GDPC1 --vintage-date 2025-02-01
+    """
+    result = _make_client(config).get_macro_series(
+        code,
+        start=start,
+        end=end,
+        transform=transform,
+        vintage_date=vintage_date,
+        as_of=as_of,
+        limit=limit,
+        no_cache=no_cache,
+        provider=provider,
+    )
+    _emit(
+        make_envelope("macro-series", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
 
 
 @app.command()

@@ -105,6 +105,12 @@ These are observed API facts, not visible from the code alone.
   close: SPY 2026-04-20) and a 9,999,999 volume sentinel; the provider drops the
   first and treats the second as unknown volume.
   The RSS feed returns general news for any symbol, so filter on `nasdaq:tickers`.
+- **FRED/ALFRED** keyless CSV (`fredgraph.csv` / `alfredgraph.csv` with
+  `vintage_date`) serves macro series; unknown or withdrawn codes (ISM's
+  NAPM, removed for licensing) answer 404 HTML, mapped to
+  `NotSupportedError`. It stalls unfamiliar User-Agent strings, so the
+  provider sends none. The CSV has no per-observation release timestamp,
+  so `known_from` is the vintage date or null, never invented.
 - **Cboe** serves delayed quotes for volatility indices only. Its daily
   statistics file answers 403 on a day with no file, so the provider looks back
   up to 7 days.
@@ -132,3 +138,4 @@ files in the repo. Do not print them or put them in a command line.
 - Alpha Vantage: https://www.alphavantage.co/documentation/
 - Massive: https://massive.com/docs
 - SEC EDGAR: https://www.sec.gov/search-filings/edgar-application-programming-interfaces
+- FRED/ALFRED: https://fred.stlouisfed.org/docs/api/fred/ (keyless CSV graph downloads)

@@ -47,6 +47,8 @@ These are computed locally from free data, so they work with no API key:
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
 | `fund-sectors` / `get_fund_sector_weights` | ETF and fund sector breakdown with weights. |
 | `fund-lookthrough` / `get_fund_lookthrough` | Dated constituents, pairwise overlap (min/sum bases), issuer and sector concentration; partial holdings report residual weight, never renormalized. |
+| `macro-search` / `search_macro_series` | Search the macro catalog by name, alias, key or code; ambiguous matches surfaced, never auto-picked. |
+| `macro-series` / `get_macro_series` | FRED/ALFRED macro observations with unit, frequency, seasonality, licensing, transforms and release vintages; paged by end date. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -533,6 +535,8 @@ ofclient market-status                      # is the US market open now?
 ofclient ipos                               # upcoming IPOs
 ofclient splits --start 2026-12-01 --end 2026-12-31
 ofclient macro --country US                 # macro releases, signed surprises and prior revisions, no key needed
+ofclient macro-search cpi                   # find a macro series, ambiguity surfaced
+ofclient macro-series CPIAUCSL --transform yoy_pct  # FRED observations, keyless
 ofclient treasury --format table            # US Treasury yield curve, no key needed
 ofclient treasury --curve                   # latest yields, spreads and changes
 ofclient statement-check AAPL --limit 1     # compare two statement providers
@@ -3202,46 +3206,47 @@ Agents and scripts can depend on the CLI and MCP output contract:
 
 ## Provider coverage
 
-| Endpoint | FMP | Finnhub | Twelve Data | YFinance | Alpha Vantage | Massive | EDGAR | Cboe | Nasdaq | Treasury |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `get_price_history` | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ | — | — | ✓¶ | — |
-| `get_quote` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | — |
-| `get_quotes` (native batch) | — | — | ✓ | — | — | — | — | — | — | — |
-| `get_info` | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | — | — | — |
-| `get_financials` | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | — | — | — |
-| `get_ratios` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
-| `get_earnings` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
-| `get_insider_trades` | ✓§ | ✓ | — | ✓ | — | — | — | — | — | — |
-| [`get_insider_activity`](docs/cli-usage.md#form-4-activity) | — | — | — | — | — | — | ✓ | — | — | — |
-| `get_dcf` | ✓ | — | — | — | — | — | — | — | — | — |
-| `get_news` | — | ✓ | — | ✓ | ✓ | ✓ | — | — | ✓ | — |
-| `get_corporate_actions` | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — |
-| `get_institutional_holders` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_analyst_data` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_options_expirations` | — | — | — | ✓ | — | ✓ | — | — | — | — |
-| `get_option_chain` | — | — | — | ✓ | — | ✓ | — | — | — | — |
-| `screen_stocks` | ✓§ | — | — | ✓ | — | ✓ | — | — | — | — |
-| `get_sector_overview` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_earnings_calendar` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
-| `get_next_earnings` | — | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_forward_estimates` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — |
-| `get_options_analytics` | — | — | — | ✓ (derived) | — | — | — | — | — | — |
-| `get_short_interest` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_market_sentiment` | — | — | — | — | — | — | — | ✓ | — | — |
-| `search_symbols` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_fund_holdings` | ✓§ | ✓§ | — | ✓ | — | — | — | — | — | — |
-| `get_fund_sector_weights` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_rating_changes` | ✓ | ✓§ | — | ✓ | — | — | — | — | — | — |
-| `get_mutual_fund_holders` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_sec_filings` | — | — | — | ✓ | — | — | ✓ | — | — | — |
-| `get_sec_filing_section` | — | — | — | — | — | — | ✓ | — | — | — |
-| `get_ipo_calendar` | ✓§ | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_splits_calendar` | ✓§ | — | — | ✓ | — | — | — | — | — | — |
-| `get_market_status` | — | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_industry_overview` | — | — | — | ✓ | — | — | — | — | — | — |
-| `get_economic_calendar` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — |
-| `get_treasury_rates` | ✓ | — | — | — | — | — | — | — | — | ✓ |
-| Real yield input for `get_treasury_curve(real=True)` | — | — | — | — | — | — | — | — | — | ✓ |
+| Endpoint | FMP | Finnhub | Twelve Data | YFinance | Alpha Vantage | Massive | EDGAR | Cboe | Nasdaq | Treasury | FRED |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `get_price_history` | ✓ | ✓* | ✓ | ✓ | ✓ | ✓ | — | — | ✓¶ | — | — |
+| `get_quote` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | — | — |
+| `get_quotes` (native batch) | — | — | ✓ | — | — | — | — | — | — | — | — |
+| `get_info` | ✓ | ✓ | — | ✓ | ✓ | ✓ | — | — | — | — | — |
+| `get_financials` | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | — | — | — | — |
+| `get_ratios` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — | — |
+| `get_earnings` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — | — |
+| `get_insider_trades` | ✓§ | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| [`get_insider_activity`](docs/cli-usage.md#form-4-activity) | — | — | — | — | — | — | ✓ | — | — | — | — |
+| `get_dcf` | ✓ | — | — | — | — | — | — | — | — | — | — |
+| `get_news` | — | ✓ | — | ✓ | ✓ | ✓ | — | — | ✓ | — | — |
+| `get_corporate_actions` | ✓ | ✓ | — | ✓ | — | ✓ | — | — | — | — | — |
+| `get_institutional_holders` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_analyst_data` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_options_expirations` | — | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `get_option_chain` | — | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `screen_stocks` | ✓§ | — | — | ✓ | — | ✓ | — | — | — | — | — |
+| `get_sector_overview` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_earnings_calendar` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — | — |
+| `get_next_earnings` | — | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_forward_estimates` | ✓ | ✓ | — | ✓ | ✓ | — | — | — | — | — | — |
+| `get_options_analytics` | — | — | — | ✓ (derived) | — | — | — | — | — | — | — |
+| `get_short_interest` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_market_sentiment` | — | — | — | — | — | — | — | ✓ | — | — | — |
+| `search_symbols` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_fund_holdings` | ✓§ | ✓§ | — | ✓ | — | — | — | — | — | — | — |
+| `get_fund_sector_weights` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_rating_changes` | ✓ | ✓§ | — | ✓ | — | — | — | — | — | — | — |
+| `get_mutual_fund_holders` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_sec_filings` | — | — | — | ✓ | — | — | ✓ | — | — | — | — |
+| `get_sec_filing_section` | — | — | — | — | — | — | ✓ | — | — | — | — |
+| `get_ipo_calendar` | ✓§ | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_splits_calendar` | ✓§ | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_market_status` | — | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_industry_overview` | — | — | — | ✓ | — | — | — | — | — | — | — |
+| `get_economic_calendar` | ✓ | ✓ | — | ✓ | — | — | — | — | — | — | — |
+| `get_treasury_rates` | ✓ | — | — | — | — | — | — | — | — | ✓ | — |
+| Real yield input for `get_treasury_curve(real=True)` | — | — | — | — | — | — | — | — | — | ✓ | — |
+| `get_macro_series` | — | — | — | — | — | — | — | — | — | — | ✓ |
 
 > **Note on batch quotes:** `get_quotes` uses Twelve Data's native multi-symbol endpoint when available. For other providers, it fans out concurrent single `get_quote` calls automatically.
 
@@ -3623,6 +3628,43 @@ used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
 
+## Macro time series
+
+Run `ofclient macro-search cpi` to find a series, then
+`ofclient macro-series CPIAUCSL --transform yoy_pct`, or pass the same
+arguments to `search_macro_series` / `get_macro_series` in Python, async
+or MCP. The morning brief `macro_series` view shows the latest headline
+values (CPI and core PCE year over year, payroll change, unemployment,
+fed funds, real GDP growth) from the same source.
+
+Observations come from FRED's public `fredgraph.csv` download, keyless.
+A curated catalog (CPI/core CPI/PCE/core PCE/PPI, payrolls,
+unemployment, participation, claims, JOLTS, GDP, fed funds and target
+range, industrial production, retail sales, housing, Michigan sentiment,
+mortgage rates) carries unit, frequency, seasonal adjustment, source
+agency and licensing per series. Search matches by name, alias, key or
+code and surfaces ambiguous matches; nothing is auto-picked, and an
+ambiguous name passed to `get_macro_series` is rejected with its
+candidates. Any other FRED code can be fetched directly, with metadata
+and licensing unknown. ISM survey data is not on FRED for licensing
+reasons and is listed as unavailable, not approximated. Federal-source
+series are public domain with attribution; copyrighted-source series
+(Michigan sentiment, Freddie Mac mortgage rates) are flagged.
+
+Observations page by end date, newest first: pass `next_page_end` as
+`--end` for the next older page. Transforms (`level`, `mom_pct`,
+`yoy_pct`, `mom_change`, `yoy_change`, `annualized_mom_pct`) apply once
+from the published level with the formula shown; a percent transform of
+an already-percent rate is rejected in favor of percentage-point
+changes. Period (reference period start) and release timing stay
+separate: `--vintage-date` (alias `--as-of`) reads ALFRED values as
+known on that date for point-in-time work, with `known_from` set to the
+vintage date; the current vintage leaves `known_from` null because the
+keyless CSV has no per-observation release timestamp, and its values
+may be revised. Missing values are null with distinct states
+(`missing_reported` for a FRED `.` row, `missing_gap` for an expected
+period with no row), never zero.
+
 ## Fund look-through
 
 Run `ofclient fund-lookthrough --input funds.json` or pass the same object
@@ -3903,8 +3945,10 @@ are no events. Failed sources and unavailable views leave other views usable.
 - Defaults are `indices`, `sectors` (11 US ETFs), `volatility` (VIX and VIX3M),
   `rates` and today's US `macro` calendar. Optional `credit` shows HYG and LQD
   prices as proxies. FX (`fx`), continuous futures (`commodities`) and USD
-  crypto pairs (`crypto`) use provider day changes. `macro_series` reports
-  unavailable until a dated macro history source is connected.
+  crypto pairs (`crypto`) use provider day changes. `macro_series` shows
+  the latest headline FRED observations (CPI/core PCE year over year,
+  payroll change, unemployment, fed funds, real GDP growth), periods
+  dated, current vintage.
 - Up to 25 tickers add `quotes`, `breadth`, `gainers`, `losers` and
   `most_active`. Rankings use only eligible watchlist regular-session
   changes or volume. Quotes use Yahoo timestamps. `since_close_pct` compares

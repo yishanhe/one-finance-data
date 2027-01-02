@@ -579,7 +579,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R108 **Additional consensus sources** (Source)
   Find dated DPS, margin, segment and contributor-level estimates. Preserve
   source definitions and distinguish reported standard deviation from range.
-- [ ] R107 **Historical enterprise value bands** (History)
+- [x] R107 **Historical enterprise value bands** (History)
   Extend R032 to EV/Sales and EV/EBITDA when historical debt, preferred
   equity, minority interest, cash and EBITDA are supported by dated facts.
   Live check 2027-01-01: none of MSFT, AAPL, KO, CAT, NVDA, PEP, COST and ADBE

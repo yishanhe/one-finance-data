@@ -24,8 +24,83 @@ if TYPE_CHECKING:
 
 type Row = dict[str, Any]
 
-_CAP_FIELDS = {"pb_ratio", "price_to_sales", "fcf_yield"}
+_EV_FIELDS = {"ev_to_sales", "ev_to_ebitda"}
+_CAP_FIELDS = {"pb_ratio", "price_to_sales", "fcf_yield"} | _EV_FIELDS
 _PRICE_FIELDS = _CAP_FIELDS | {"pe_ratio"}
+
+# Total-debt assemblies from dated balance facts, in preference order.
+# Live check 2027-01-02 (MSFT/AAPL/KO/CAT/NVDA/PEP/COST/ADBE): none tags
+# DebtLongtermAndShorttermCombinedAmount. Each formula names non-overlapping
+# lines only; ShortTermBorrowings may include CommercialPaper, DebtCurrent
+# and LongTermDebt include current maturities, and the lease-inclusive total
+# is labeled as such instead of passing as pure debt. A formula applies only
+# when every input is a dated, cited fact; an untagged line is unknown, so
+# e.g. MSFT FY2026 (no CommercialPaper fact that year) has no debt total.
+_DEBT_FORMULAS: list[tuple[str, tuple[tuple[str, int], ...], bool]] = [
+    ("total_debt", (("total_debt", 1),), False),
+    ("current_debt + noncurrent_debt", (("current_debt", 1), ("noncurrent_debt", 1)), False),
+    (
+        "short_term_borrowings + long_term_debt",
+        (("short_term_borrowings", 1), ("long_term_debt", 1)),
+        False,
+    ),
+    (
+        "commercial_paper + other_short_term_borrowings + long_term_debt",
+        (
+            ("commercial_paper", 1),
+            ("other_short_term_borrowings", 1),
+            ("long_term_debt", 1),
+        ),
+        False,
+    ),
+    (
+        "commercial_paper + long_term_debt",
+        (("commercial_paper", 1), ("long_term_debt", 1)),
+        False,
+    ),
+    (
+        "other_short_term_borrowings + long_term_debt",
+        (("other_short_term_borrowings", 1), ("long_term_debt", 1)),
+        False,
+    ),
+    (
+        "current_debt + long_term_debt - current_maturities",
+        (("current_debt", 1), ("long_term_debt", 1), ("current_maturities", -1)),
+        False,
+    ),
+    # CAT tags ShortTermBorrowings (including current maturities) and
+    # LongTermDebtNoncurrent only; guarded below on current_maturities
+    # being untagged so the current portion cannot be double-counted.
+    (
+        "short_term_borrowings + noncurrent_debt",
+        (("short_term_borrowings", 1), ("noncurrent_debt", 1)),
+        False,
+    ),
+    (
+        "long_term_debt_and_leases_incl_current + commercial_paper + other_short_term_borrowings",
+        (
+            ("long_term_debt_and_leases_incl_current", 1),
+            ("commercial_paper", 1),
+            ("other_short_term_borrowings", 1),
+        ),
+        True,
+    ),
+    (
+        "long_term_debt_and_leases_incl_current + commercial_paper",
+        (("long_term_debt_and_leases_incl_current", 1), ("commercial_paper", 1)),
+        True,
+    ),
+    (
+        "long_term_debt_and_leases_incl_current + other_short_term_borrowings",
+        (("long_term_debt_and_leases_incl_current", 1), ("other_short_term_borrowings", 1)),
+        True,
+    ),
+    (
+        "long_term_debt_and_leases_incl_current + short_term_borrowings",
+        (("long_term_debt_and_leases_incl_current", 1), ("short_term_borrowings", 1)),
+        True,
+    ),
+]
 
 _FORMULAS = {
     "pb_ratio": "cutoff_close * ending_shares / parent_equity",
@@ -35,6 +110,8 @@ _FORMULAS = {
     "return_on_equity": "parent_net_income / average_parent_equity",
     "debt_to_equity": "total_debt / ending_parent_equity",
     "pe_ratio": "cutoff_close / diluted_eps",
+    "ev_to_sales": "enterprise_value / revenue",
+    "ev_to_ebitda": "enterprise_value / (operating_income + depreciation_and_amortization)",
 }
 
 
@@ -217,6 +294,11 @@ def _snapshot(
                 else:
                     exclusions["pe_ratio"] = "missing_or_nonpositive_eps"
             shares = fact(sheet, "shares_outstanding_end") if fields & _CAP_FIELDS else None
+            if fields & _EV_FIELDS and not (shares and shares > 0):
+                evidence["enterprise_value"] = dict(
+                    value=None, missing=["market_cap"], components={}
+                )
+                exclusions.update({k: "missing_ev_components" for k in fields & _EV_FIELDS})
             if shares and shares > 0:
                 cap = shares * close
                 for metric, row, key in (
@@ -227,7 +309,8 @@ def _snapshot(
                         denominator = fact(row, key)
                         if denominator and denominator > 0:
                             values[metric] = cap / denominator
-                if "fcf_yield" in fields and income and income.fiscal_start:
+                flow = None
+                if fields & {"fcf_yield", "ev_to_ebitda"} and income and income.fiscal_start:
                     flow = next(
                         (
                             r
@@ -240,10 +323,15 @@ def _snapshot(
                         ),
                         None,
                     )
+                if "fcf_yield" in fields:
                     cfo = fact(flow, "operating_cash_flow")
                     capex = fact(flow, "capital_expenditure")
                     if cfo is not None and capex is not None and capex >= 0:
                         values["fcf_yield"] = (cfo - capex) / cap
+                if fields & _EV_FIELDS:
+                    _enterprise_value(
+                        fields, values, exclusions, evidence, fact, sheet, income, flow, cap
+                    )
     for k, v in values.items():
         if v is None:
             exclusions.setdefault(k, "missing_or_incompatible_filing_inputs")
@@ -270,6 +358,141 @@ def _snapshot(
             }
         ),
     )
+
+
+def _enterprise_value(
+    fields: set[str],
+    values: Row,
+    exclusions: dict[str, str],
+    evidence: Row,
+    fact: Any,
+    sheet: BalanceSheet | None,
+    income: IncomeStatement | None,
+    flow: CashFlow | None,
+    cap: float,
+) -> None:
+    """EV from dated facts only; every component must be supported.
+
+    Debt uses the first applicable assembly in ``_DEBT_FORMULAS``.
+    Preferred equity is the tagged amount (an explicit zero counts), or
+    zero when preferred shares outstanding are tagged zero; untagged is
+    unknown, never zero. Minority interest is the tagged amount, or zero
+    when assets less liabilities and parent equity leave no room for it
+    within the stated tolerance; a nonzero residual is disclosed, not
+    booked as minority interest. Cash is cash and equivalents only,
+    matching ``get_enterprise_value``; short-term investments stay in EV.
+    """
+    components: Row = {"market_cap": cap}
+    missing: list[str] = []
+
+    debt = None
+    for name, terms, lease_inclusive in _DEBT_FORMULAS:
+        if name == "short_term_borrowings + noncurrent_debt" and (
+            fact(sheet, "current_maturities") is not None
+        ):
+            continue
+        parts = [(key, sign, fact(sheet, key)) for key, sign in terms]
+        if any(v is None or v < 0 for _, _, v in parts):
+            continue
+        total = sum(sign * v for _, sign, v in parts if v is not None)
+        if total < 0:
+            continue
+        debt = total
+        components["debt"] = debt
+        components["debt_formula"] = name
+        components["debt_includes_finance_leases"] = lease_inclusive
+        break
+    if debt is None:
+        missing.append("debt")
+
+    preferred = fact(sheet, "preferred_equity")
+    if preferred is not None and preferred >= 0:
+        components["preferred_equity"] = preferred
+        components["preferred_basis"] = "tagged_amount"
+    elif fact(sheet, "shares_preferred_outstanding") == 0:
+        preferred = 0.0
+        components["preferred_equity"] = preferred
+        components["preferred_basis"] = "preferred_shares_outstanding_zero"
+    else:
+        preferred = None
+        missing.append("preferred_equity")
+
+    minority = fact(sheet, "minority_interest")
+    if minority is not None:
+        components["minority_interest"] = minority
+        components["minority_basis"] = "tagged_amount"
+    else:
+        assets = fact(sheet, "total_assets")
+        liabilities = fact(sheet, "total_liabilities")
+        parent = fact(sheet, "total_equity")
+        residual = (
+            assets - liabilities - parent
+            if assets is not None and liabilities is not None and parent is not None
+            else None
+        )
+        tolerance = max(2_000_000.0, 0.0005 * assets) if assets else None
+        components["minority_zero_test"] = dict(residual=residual, tolerance=tolerance)
+        if residual is not None and tolerance is not None and abs(residual) <= tolerance:
+            minority = 0.0
+            components["minority_interest"] = minority
+            components["minority_basis"] = "assets_less_liabilities_and_parent_equity"
+        else:
+            minority = None
+            missing.append("minority_interest")
+
+    cash = fact(sheet, "cash_and_equivalents")
+    if cash is not None and cash >= 0:
+        components["cash"] = cash
+    else:
+        cash = None
+        missing.append("cash")
+
+    ev = None
+    if not missing and debt is not None and preferred is not None and minority is not None:
+        ev = cap + debt + preferred + minority - (cash or 0.0)
+    evidence["enterprise_value"] = dict(
+        value=ev,
+        formula="market_cap + debt + preferred_equity + minority_interest - cash",
+        components=components,
+        missing=missing,
+    )
+    if ev is None:
+        exclusions.update({k: "missing_ev_components" for k in fields & _EV_FIELDS})
+        return
+    if "ev_to_sales" in fields:
+        revenue = fact(income, "revenue")
+        if revenue and revenue > 0:
+            values["ev_to_sales"] = ev / revenue
+            evidence["enterprise_value"]["revenue"] = revenue
+        else:
+            exclusions["ev_to_sales"] = "missing_or_nonpositive_revenue"
+    if "ev_to_ebitda" in fields:
+        operating = fact(income, "operating_income")
+        combined = fact(flow, "depreciation_and_amortization")
+        if combined is not None and combined >= 0:
+            da, da_formula = combined, "depreciation_and_amortization"
+        else:
+            depreciation = fact(flow, "depreciation")
+            amortization = fact(flow, "intangible_amortization")
+            if (
+                depreciation is not None
+                and amortization is not None
+                and depreciation >= 0
+                and amortization >= 0
+            ):
+                da = depreciation + amortization
+                da_formula = "depreciation + intangible_amortization"
+            else:
+                da, da_formula = None, None
+        ebitda = operating + da if operating is not None and da is not None else None
+        evidence["enterprise_value"]["ebitda"] = ebitda
+        evidence["enterprise_value"]["ebitda_formula"] = (
+            f"operating_income + {da_formula}" if da_formula else None
+        )
+        if ebitda and ebitda > 0:
+            values["ev_to_ebitda"] = ev / ebitda
+        else:
+            exclusions["ev_to_ebitda"] = "missing_or_nonpositive_ebitda"
 
 
 def cutoff_close(

@@ -324,6 +324,11 @@ class BalanceSheet(_FinancialStatement):
     noncurrent_debt: float | None = None
     finance_lease_liability: float | None = None
     operating_lease_liability: float | None = None
+    # Debt breakdowns issuers tag instead of a combined total. The
+    # lease-inclusive total is not pure debt; keep its scope in the name.
+    other_short_term_borrowings: float | None = None
+    long_term_debt_and_leases_incl_current: float | None = None
+    shares_preferred_outstanding: float | None = None
     citations: dict[str, StatementCitation] = Field(default_factory=dict)
 
 
@@ -343,6 +348,9 @@ class CashFlow(_FinancialStatement):
     productive_asset_purchases: float | None = None
     cash_after_productive_asset_purchases: float | None = None
     depreciation_and_amortization: float | None = None
+    # Separate D&A parts when no combined tag is filed (e.g. MSFT).
+    depreciation: float | None = None
+    intangible_amortization: float | None = None
     change_in_working_capital: float | None = None
     stock_based_compensation: float | None = None
     # Reported XBRL signs. An increase in an asset reduces operating cash.

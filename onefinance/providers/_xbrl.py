@@ -37,4 +37,12 @@ CAPITAL_TAGS = {
     "noncurrent_debt": ["LongTermDebtNoncurrent"],
     "finance_lease_liability": ["FinanceLeaseLiability"],
     "operating_lease_liability": ["OperatingLeaseLiability"],
+    # Live 2027-01-02: KO tags only the lease-inclusive long-term total and
+    # OtherShortTermBorrowings beside CommercialPaper; COST tags preferred
+    # stock value/shares as an explicit zero. Untagged is unknown, not zero.
+    "other_short_term_borrowings": ["OtherShortTermBorrowings"],
+    "long_term_debt_and_leases_incl_current": [
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"
+    ],
+    "shares_preferred_outstanding": ["PreferredStockSharesOutstanding"],
 }

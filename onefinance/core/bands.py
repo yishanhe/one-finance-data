@@ -96,7 +96,16 @@ def build_bands(
 ) -> ValuationBands:
     symbol = normalize_symbol(symbol)
     if (
-        metric not in {"pe_ratio", "price_to_sales", "pb_ratio", "fcf_yield", "forward_pe"}
+        metric
+        not in {
+            "pe_ratio",
+            "price_to_sales",
+            "pb_ratio",
+            "fcf_yield",
+            "forward_pe",
+            "ev_to_sales",
+            "ev_to_ebitda",
+        }
         or not 1 <= months <= 120
     ):
         raise InvalidArgumentError("Choose a supported metric and 1–120 monthly samples.")

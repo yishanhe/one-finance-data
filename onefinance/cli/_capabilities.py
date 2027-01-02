@@ -344,7 +344,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient portfolio --input portfolio.json --fields money_weighted,attribution",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
-    "bands": ["ofclient bands MSFT --months 12"],
+    "bands": [
+        "ofclient bands MSFT --months 12",
+        "ofclient bands ADBE --metric ev_to_ebitda --months 24",
+    ],
     "ntm": ["ofclient ntm MSFT"],
     "revisions": ["ofclient revisions MSFT --provider alpha_vantage"],
     "earnings-preview": [

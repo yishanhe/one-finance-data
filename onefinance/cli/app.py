@@ -1194,7 +1194,10 @@ def scenarios(
 def bands(
     symbol: str = typer.Argument(..., help="Ticker symbol."),
     metric: str = typer.Option(
-        "pe_ratio", "--metric", help="pe_ratio, price_to_sales, pb_ratio, fcf_yield or forward_pe."
+        "pe_ratio",
+        "--metric",
+        help="pe_ratio, price_to_sales, pb_ratio, fcf_yield, forward_pe, "
+        "ev_to_sales or ev_to_ebitda.",
     ),
     months: int = typer.Option(
         60, "--months", min=1, max=120, help="Monthly samples including the latest settled close."

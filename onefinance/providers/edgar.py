@@ -183,6 +183,8 @@ _CASHFLOW_TAGS: dict[str, list[str]] = {
         "DepreciationDepletionAndAmortization",
         "DepreciationAndAmortization",
     ],
+    "depreciation": ["Depreciation"],
+    "intangible_amortization": ["AmortizationOfIntangibleAssets"],
     "stock_based_compensation": ["ShareBasedCompensation"],
     "depreciation_amortization_accretion": ["DepreciationAmortizationAndAccretionNet"],
     "deferred_tax_adjustment": ["DeferredIncomeTaxesAndTaxCredits"],

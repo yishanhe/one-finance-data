@@ -1720,6 +1720,26 @@ Annual USD EDGAR facts public by each close supply diluted EPS for
 of estimated market cap). Yahoo split checks match historical scans.
 Use US single-class issuers where the quoted share matches the filing.
 
+`--metric ev_to_sales` and `--metric ev_to_ebitda` build enterprise value
+as market cap plus debt, preferred equity and minority interest less cash
+and equivalents, from the same then-public annual facts; EBITDA is
+operating income plus depreciation and amortization (combined tag, or
+depreciation plus intangible amortization when filed separately). Every
+component must be supported by a dated fact or the observation is null
+with `missing_ev_components` and the missing names in
+`inputs.enterprise_value`. Debt is assembled from non-overlapping tagged
+lines (combined total; current plus noncurrent; short-term borrowings or
+commercial paper plus long-term debt; CAT-style short-term borrowings plus
+noncurrent debt; KO-style lease-inclusive long-term total, labeled
+`debt_includes_finance_leases`), because a live check on 2027-01-02 found
+none of MSFT, AAPL, KO, CAT, NVDA, PEP, COST and ADBE tagging a combined
+debt total. Preferred equity is the tagged amount (COST tags an explicit
+zero) or zero when preferred shares outstanding are tagged zero; untagged
+preferred is unknown, not zero, which leaves MSFT/AAPL/KO/CAT/NVDA without
+an EV. Minority interest is the tagged amount, or zero when assets less
+liabilities and parent equity leave no room for it within
+max($2m, 0.05% of assets); the residual and tolerance are disclosed.
+
 `--metric forward_pe --vintages estimates.json` requires an array of
 same-session NTM estimates on the contemporaneous share basis. Example
 row `{"symbol":"MSFT","as_of":"2025-01-31T15:00:00-05:00","ntm_eps":10,"currency":"USD","basis":"GAAP","source":"example"}`.

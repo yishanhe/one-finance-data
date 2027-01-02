@@ -475,8 +475,12 @@ existing ofclient commands and sharing inputs across analyses.
     principal only for verified single-instrument terms.
   - [ ] Verify gross exposure without combining overlapping facilities.
     Reconcile contract and hedge reset schedules, floors and caps.
-  - [ ] Cite covenant thresholds and issuer-defined test ratios before
-    calculating headroom.
+  - [x] Cite covenant thresholds and issuer-defined test ratios before
+    calculating headroom. Preserve strict comparisons and exclude conditional
+    limits or mismatched test dates.
+  - [ ] Match covenant schedules in separate tables and paragraphs by
+    agreement, facility and effective date. Test acquisition step-ups and
+    waivers before selecting an applicable threshold.
 - [ ] R137 **Operating metrics disclosed only in prose** (Adapter)
   Extend R051 with cited values for explicit narrative disclosures. Separate
   company-wide and commercial RPO in the same paragraph. Distinguish current

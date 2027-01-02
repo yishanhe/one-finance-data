@@ -1731,6 +1731,7 @@ def filing_tables(
       ofclient filing-tables AAPL --scope debt --shock-bps 150
       ofclient filing-tables PEP --scope debt --fields debt.0.foreign_face_amounts
       ofclient filing-tables DIS --scope debt --fields debt.0.swap_exposures
+      ofclient filing-tables CMG --scope debt --fields debt.0.covenant_tests
     """
     try:
         client = _make_client(config)

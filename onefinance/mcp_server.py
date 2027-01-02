@@ -805,6 +805,8 @@ def build_server(
         Use scope=debt for maturities, liquidity and credit terms per filing.
         Keep foreign_face_amounts in their stated currencies. Swap exposures
         can overlap across parent, consolidated and instrument rows.
+        Check covenant_tests for cited thresholds, comparison operators and
+        exclusions. Headroom requires a dated issuer-reported test ratio.
         shock_bps defaults to +100 for debt. Keep refinancing and floating exposures
         separate. A prospectus pro forma balance is not a later reported balance.
 

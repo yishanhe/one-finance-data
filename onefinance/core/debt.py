@@ -8,6 +8,7 @@ from datetime import date
 
 from pydantic import ConfigDict
 
+from onefinance.core.debt_covenants import CovenantTest, covenant_tests
 from onefinance.core.filing_grid import Cell, Grid, cell_amount, column_period, grids, inline_amount
 from onefinance.core.models import FinanceModel, SecFiling, SecFilingDocument
 
@@ -162,6 +163,7 @@ class DebtReport(FinanceModel):
     face_amounts: list[DebtFact]
     foreign_face_amounts: list[ForeignFace]
     swap_exposures: list[SwapExposure]
+    covenant_tests: list[CovenantTest]
     rate_mix: list[RateMix]
     cash_to_next_principal: float | None
     operating_interest_coverage: float | None
@@ -739,6 +741,7 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
         face_amounts=face_amounts,
         foreign_face_amounts=_foreign_faces(foreign, equivalents, issues),
         swap_exposures=_swap_exposures(swaps, borrowings, issues),
+        covenant_tests=covenant_tests(doc.text, end),
         rate_mix=mix,
         cash_to_next_principal=cash.value / due.value if cash and due and due.value > 0 else None,
         operating_interest_coverage=coverage,

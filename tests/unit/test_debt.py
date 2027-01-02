@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from onefinance.core.debt import debt_report
+from onefinance.core.debt_covenants import covenant_tests
 from onefinance.core.errors import InvalidArgumentError
 from tests.unit.test_exhibits import FILING, HOME, doc
 from tests.unit.test_research import research_client
@@ -202,6 +203,46 @@ def test_swap_requires_both_legs_on_matching_principal(
     assert swap.direction == ("pay_fixed" if rate == "Floating" else "pay_floating")
     assert "unmatched_swap_scope_or_direction" in report.issues
     assert report.rate_mix[0].floating_annual_interest_change_proxy == 250000
+
+
+@pytest.mark.parametrize(
+    ("metric", "limit", "operator", "headroom"),
+    [
+        ("total leverage ratio", "total leverage ratio of less than 3.0x", "<", 0.7),
+        ("net leverage ratio", "maximum net leverage ratio of 2.00 to 1.00", "<=", -0.3),
+        ("interest coverage ratio", "minimum interest coverage ratio of 1.5:1", ">=", 0.8),
+    ],
+)
+def test_covenant_distance_uses_filed_test_and_preserves_strict_comparison(
+    metric: str, limit: str, operator: str, headroom: float
+) -> None:
+    sentence = (
+        f"As of December 31, 2025, our {metric} under the credit agreement was 2.30x, "
+        f"compared with a required {limit}."
+    )
+    text = f"Note 5.\n   {sentence}\n{sentence}"
+    (test,) = covenant_tests(text, REPORT.period_end)
+    assert text[test.start : test.end] == test.text == sentence
+    assert test.as_of == REPORT.period_end and test.actual_x == 2.3
+    assert test.operator == operator and test.headroom_x == headroom
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        "We were in compliance",
+        "As of December 31, 2024, our leverage ratio under the credit agreement was 2x",
+        "As of December 31, 2025, our net leverage ratio under the credit agreement was 2x",
+        "As of December 31, 2025, our leverage ratio was 2x",
+        "As of December 31, 2025, our leverage ratio under the credit agreement was 2x, "
+        "but the maximum may increase to 4x",
+    ],
+)
+def test_covenant_no_inferred_compliance_or_mismatched_headroom(evidence: str) -> None:
+    text = f"{evidence}, with a covenant requiring a maximum leverage ratio of 3.5x."
+    (test,) = covenant_tests(text, REPORT.period_end)
+    assert test.threshold_x == 3.5
+    assert test.headroom_x is None and test.actual_x is None and test.exclusion
 
 
 @pytest.mark.parametrize("scope,shock", [("debt", float("nan")), ("debt", 10001), ("tables", 100)])

@@ -2033,6 +2033,7 @@ ofclient filing-tables AAPL --scope debt --shock-bps 150
 ofclient filing-tables DIS --scope debt --fields debt.0.maturities
 ofclient filing-tables PEP --scope debt --fields debt.0.foreign_face_amounts
 ofclient filing-tables DIS --scope debt --fields debt.0.swap_exposures
+ofclient filing-tables CMG --scope debt --fields debt.0.covenant_tests
 ofclient filing-tables ANT --scope debt --form 10-Q,10-K,424B4 --filings 3
 ```
 
@@ -2089,6 +2090,17 @@ contexts, table coordinates and dimensions before comparing figures.
   `pro_forma_conversion_shares` requires an explicit conversion row and
   outstanding common stock class. For subsequent reported balances inspect
   a later periodic filing separately.
+- `covenant_tests` cites leverage and coverage limits expressed as multiples.
+  Each entry includes the sentence, its half-open character interval and
+  the comparison operator. A limit can appear in more than one disclosure.
+  `actual_x` requires a unique issuer-reported test under the credit
+  agreement in the same sentence, with the same metric name and the
+  filing's period-end date. Conditional terms and ambiguous comparisons
+  leave `headroom_x` unknown. Read `exclusion` for the reason.
+  For a maximum, headroom equals the limit less the reported ratio.
+  For a minimum, subtract the limit from the reported ratio. At zero,
+  strict `<` and `>` tests still exclude equality. This measures distance
+  to one limit. Check the full agreement for exceptions and other tests.
 - `passages` returns up to three excerpts per topic with half-open character
   offsets, including revolvers, covenants and conversion terms. Check the
   primary text for applicable dates, thresholds and exclusions before

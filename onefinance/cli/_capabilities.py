@@ -342,7 +342,11 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "exhibits": ["ofclient exhibits NVDA --item 2.02 --exhibit EX-99.1"],
     "reconciliations": ["ofclient reconciliations CRM --period quarterly"],
-    "release-guidance": ["ofclient release-guidance PLTR"],
+    "release-guidance": [
+        "ofclient release-guidance PLTR",
+        "ofclient release-guidance CRM --interval "
+        "'Q4 FY27=2026-11-01/2027-01-31,FY27=2026-02-01/2027-01-31'",
+    ],
     "filing-diff": ["ofclient filing-diff AAPL --section mda"],
     "filing-tables": [
         "ofclient filing-tables AAPL --form 10-K,10-Q --filings 2 --query sales --limit 5",
@@ -1500,7 +1504,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "exhibits":
             base["attachment_fields"] = describe(Attachment)["fields"]
         if name in {"guidance", "adjustments", "release-guidance"}:
+            from onefinance.core.guidance import GuidanceCell
+
             base["candidate_fields"] = describe(Candidate)["fields"]
+            base["guidance_cell_fields"] = describe(GuidanceCell)["fields"]
+            base["interval_format"] = "LABEL=YYYY-MM-DD/YYYY-MM-DD, separated by commas"
         if name == "filing-diff":
             base["change_fields"] = describe(PassageChange)["fields"]
             base["passage_fields"] = describe(Passage)["fields"]

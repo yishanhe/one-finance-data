@@ -40,6 +40,9 @@ class PeriodEvidence(Evidence):
 
 
 class ReleaseRange(PeriodEvidence):
+    period_source: Literal["release", "caller"] | None = None
+    period_label: str | None = None
+    display_unit: str | None = None
     excerpt: str = Field(min_length=1, max_length=4096)
     range_text: str | None = Field(default=None, min_length=1, max_length=256)
 
@@ -55,10 +58,21 @@ class GuidanceInputs(FinanceModel):
     actuals: list[Observation] = Field(default_factory=list)
 
 
+class GuidanceCell(FinanceModel):
+    table: int
+    row: int
+    columns: list[int]
+    headers: list[str]
+    title: str
+    label: str
+    values: list[str]
+
+
 class Candidate(FinanceModel):
     excerpt: str
-    start: int
-    end: int
+    start: int | None = None
+    end: int | None = None
+    cell: GuidanceCell | None = None
     citation: str
     period_source: str | None = None
     review_reason: str | None = None
@@ -96,6 +110,7 @@ class GuidanceRevision(FinanceModel):
     low: float
     high: float
     midpoint: float
+    tolerance: float | None = None
     previous_citation: str | None
     midpoint_change: float | None
     consensus: Observation | None
@@ -128,11 +143,34 @@ class GuidanceHistory(FinanceModel):
 
 
 _SCALE = {"million": 1e6, "billion": 1e9, "thousand": 1e3, "%": 0.01, "": 1.0}
-_NUMBER = r"(-?)(\$?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(million|billion|thousand|%))?"
+_NUMBER = r"(-?)(\$\s*)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(million|billion|thousand|%))?"
 _RANGE = re.compile(
     r"(?<![\w$.,(+-])" + _NUMBER + r"\s*(?:to|and|–|—|-)\s*" + _NUMBER + r"(?![\w%]|[.,-]\d)",
     re.IGNORECASE,
 )
+_PLUS = r"(?:±|\+\s*/\s*[-−]|plus or minus)"
+_TOLERANCE = re.compile(
+    r"(?<![\w$.,(+-])"
+    + _NUMBER
+    + r",?\s*"
+    + _PLUS
+    + r"\s*"
+    + _NUMBER
+    + r"(?:\s*(bps|basis points?|percentage points?))?(?![\w%]|[.,-]\d)",
+    re.I,
+)
+_DISPLAY_SCALE = re.compile(r"\b(thousand|million|billion)s?\b|%", re.I)
+
+
+def _header_scale(r: ReleaseRange) -> str:
+    if not r.display_unit:
+        return ""
+    units = _DISPLAY_SCALE.findall(r.display_unit)
+    if r.display_unit not in r.excerpt or len(units) != 1:
+        raise InvalidArgumentError("The display scale must occur in the cited excerpt.")
+    return units[0].lower() or "%"
+
+
 _ADDITIVE = {
     "revenue",
     "operating_income",
@@ -148,7 +186,7 @@ _ADDITIVE = {
 def bounds(r: ReleaseRange) -> tuple[str, float, float]:
     if r.range_text and r.range_text not in r.excerpt:
         raise InvalidArgumentError("The selected range must occur in its cited excerpt.")
-    matches = list(_RANGE.finditer(r.excerpt))
+    matches = [*_RANGE.finditer(r.excerpt), *_TOLERANCE.finditer(r.excerpt)]
     if r.range_text:
         matches = [m for m in matches if m.group() == r.range_text]
     if len(matches) != 1 or (r.range_text and matches[0].group() != r.range_text):
@@ -162,9 +200,22 @@ def bounds(r: ReleaseRange) -> tuple[str, float, float]:
         raise InvalidArgumentError("Unsupported scale.")
     parts = match.groups()
     left, right = (x.lower() if x else "" for x in (parts[4], parts[9]))
-    if left and right and left != right:
+    header = _header_scale(r)
+    tolerance = match.re is _TOLERANCE
+    spread = (parts[10] or "").lower() if tolerance else ""
+    relative = tolerance and right == "%" and r.unit in {"USD", "USD/share"}
+    if tolerance:
+        if right and spread or parts[5] or (not left and right and not relative and not header):
+            raise InvalidArgumentError("Ambiguous or negative tolerance.")
+        if (spread and (r.unit != "fraction" or parts[6])) or (relative and parts[6]):
+            raise InvalidArgumentError("Tolerance conflicts with the metric unit.")
+        if right == "%" and not relative:
+            raise InvalidArgumentError("Specify basis or percentage points for a margin.")
+    if left and right and left != right and not relative:
         raise InvalidArgumentError("Use the same scale for both bounds.")
-    scale = left or right
+    scale = left or ("" if relative else right) or header
+    if header and header != scale:
+        raise InvalidArgumentError("The display and range scales disagree.")
     if (
         (scale == "%") != (r.unit == "fraction")
         or (parts[1] or parts[6])
@@ -174,11 +225,21 @@ def bounds(r: ReleaseRange) -> tuple[str, float, float]:
         raise InvalidArgumentError("Range scale conflicts with its stated unit.")
 
     def number(i: int) -> float:
-        return (
-            float(parts[i] + parts[i + 2].replace(",", "") + (parts[i + 3] or "")) * _SCALE[scale]
-        )
+        return float(parts[i] + parts[i + 2].replace(",", "") + (parts[i + 3] or ""))
 
-    lo, hi = number(0), number(5)
+    lo, hi = number(0) * _SCALE[scale], number(5) * _SCALE[scale]
+    if tolerance:
+        if relative:
+            hi = abs(lo) * number(5) / 100
+        elif spread:
+            hi = number(5) / (100 if spread.startswith("percentage") else 10000)
+        elif r.unit == "fraction":
+            raise InvalidArgumentError("Margin tolerance needs a point unit.")
+        elif left and not right and not header:
+            raise InvalidArgumentError("Repeat the display scale on the tolerance.")
+        elif parts[1] and not parts[6] and not right:
+            raise InvalidArgumentError("Supply an explicit dollar or percentage tolerance.")
+        lo, hi = lo - hi, lo + hi
     if not isfinite(lo) or not isfinite(hi) or lo > hi:
         raise InvalidArgumentError("Expected ordered finite guidance bounds.")
     return match.group(), lo, hi
@@ -301,6 +362,7 @@ def _history(symbol: str, packet: GuidanceInputs) -> list[GuidanceRevision]:
             GuidanceRevision(
                 release=r,
                 range_text=text,
+                tolerance=hi / 2 - lo / 2 if _TOLERANCE.fullmatch(text) else None,
                 low=lo,
                 high=hi,
                 midpoint=center,

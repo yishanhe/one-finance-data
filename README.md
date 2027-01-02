@@ -1918,14 +1918,35 @@ Choose either saved inputs or a live release per call.
 'Q4 2026=2026-10-01/2026-12-31' > release.json` searches the latest Item 2.02
 EX-99.1. Pin `--accession` or change `--exhibit`. Supply a verified fiscal
 label and dates only when the text omits an explicit start and end.
-`get_release_guidance` returns candidate excerpts with half-open character
-offsets in the exhibit text. Only single, supported ranges with a resolved
-quarter or year enter `packet`. SEC acceptance is the availability timestamp.
-Unqualified dollar revenue uses USD and basis `as_stated`. Adjusted, mixed
-and unresolved rows carry review reasons. This is a line-based search and
-can miss guidance in complex tables or calls. When a packet exists, run
-`ofclient guidance PLTR --input release.json` or pass its packet as `inputs`
-to `get_guidance`. Add comparable actuals or consensus to the packet as needed.
+`get_release_guidance` returns half-open character offsets for prose.
+Table candidates have null character offsets and zero-based
+`cell.table`, `cell.row` and `cell.columns`. Inspect the original
+`headers`, `label` and `values`. The excerpt joins the relevant cells,
+using `to` for an explicit Low and High pair.
+
+Use one comma-separated `--interval` string for multiple labels. For
+example, with independently confirmed fiscal dates for this release:
+
+```bash
+ofclient release-guidance CRM --accession 0001108524-26-000258 --interval 'Q4 FY27=2026-11-01/2027-01-31,FY27=2026-02-01/2027-01-31' > release.json
+ofclient guidance CRM --input release.json
+```
+
+`period_source` records `release` or `caller`. SEC acceptance determines
+availability. A year label alone cannot supply dates for a quarter.
+`guidance` and `adjustments --with-guidance` use the same interval syntax.
+In Python and MCP pass the string as `interval`.
+
+`history[].range_text` retains the range or plus/minus expression.
+`tolerance` gives the absolute half-width in normalized units.
+For example, $10 million ± 3% has a $300,000 tolerance and 45% ± 50
+basis points spans 0.445 to 0.455. A percentage tolerance on a margin
+needs explicit basis or percentage points. Check `release.display_unit`
+for a scale inherited from table headings. Unqualified dollar revenue
+uses USD and basis `as_stated`. Unsupported, mixed, conflicting and
+adjusted readings stay in candidates with review reasons. Only resolved
+ranges enter `packet`. Add comparable actuals or consensus to the packet
+as needed.
 
 **Recent IPO statements.** Use `financials --prospectus` or
 `get_financials("ANT", period="quarterly", prospectus=True)` in Python,

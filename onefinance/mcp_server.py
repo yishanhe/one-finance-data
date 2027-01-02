@@ -453,6 +453,7 @@ def build_server(
         """Compare vendor data with optional issuer EPS, EBIT and EBITDA disclosures.
         Set release to latest or an 8-K accession for quarterly results. Use
         with_guidance to check the same exhibit for management ranges.
+        Use comma-separated LABEL=START/END intervals for verified fiscal labels.
         Supply signed adjustments in whole currency units or per diluted share.
         Inspect exclusions, citations and residuals. Vendor normalization is separate.
         repeated_adjustments groups nonzero items across reconciled fiscal ends."""
@@ -707,7 +708,8 @@ def build_server(
     ) -> dict[str, Any]:
         """Extract cited guidance ranges, revisions, consensus gaps and residual quarters.
         Supply inputs or set release to latest or an 8-K accession.
-        Only supply interval for a verified fiscal label and dates."""
+        Use comma-separated LABEL=START/END intervals for verified fiscal labels.
+        Inspect period_source, tolerance and release.candidates[].cell."""
         return _call(
             "guidance",
             lambda: c().get_guidance(
@@ -771,7 +773,9 @@ def build_server(
         interval: str | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Locate cited management guidance ranges in 8-K exhibits."""
+        """Locate 8-K guidance in prose and tables. Supply only verified fiscal
+        labels as comma-separated LABEL=START/END intervals. Inspect cell coordinates
+        and review_reason for unresolved ranges."""
         return _call(
             "release-guidance",
             lambda: c().get_release_guidance(

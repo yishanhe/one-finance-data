@@ -178,6 +178,7 @@ app = typer.Typer(
       Use scan --membership history.json --replay 60 for dated constituents and settlements.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
       Use social ABC --input posts.json to count issuer discussions by UTC day.
+      Use guidance CRM --release latest for management outlook tables.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
@@ -836,7 +837,9 @@ def adjustments(
         None, "--exhibit", help="Release exhibit name, defaults to EX-99.1."
     ),
     interval: str | None = typer.Option(
-        None, "--interval", help="Verified guidance interval, e.g. Q4 2026=2026-10-01/2026-12-31."
+        None,
+        "--interval",
+        help="Comma-separated verified intervals, e.g. Q4 2026=2026-10-01/2026-12-31.",
     ),
     with_guidance: bool = typer.Option(
         False, "--with-guidance", help="Check guidance in the same exhibit. Implied by --interval."
@@ -1489,7 +1492,9 @@ def guidance(
         None, "--exhibit", help="Release exhibit name, defaults to EX-99.1."
     ),
     interval: str | None = typer.Option(
-        None, "--interval", help="Verified guidance interval, e.g. Q4 2026=2026-10-01/2026-12-31."
+        None,
+        "--interval",
+        help="Comma-separated verified intervals, e.g. Q4 2026=2026-10-01/2026-12-31.",
     ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
@@ -1640,7 +1645,7 @@ def release_guidance(
     interval: str | None = typer.Option(
         None,
         "--interval",
-        help="Verified fiscal label and dates, e.g. Q4 2026=2026-10-01/2026-12-31.",
+        help="Comma-separated verified intervals, e.g. Q4 2026=2026-10-01/2026-12-31.",
     ),
     no_cache: bool = no_cache_option(),
     fmt: str = output_option(),
@@ -1649,7 +1654,9 @@ def release_guidance(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
 ) -> None:
-    """Locate cited management guidance ranges in 8-K exhibits.
+    """Locate guidance in 8-K prose and tables. Inspect candidate cell coordinates.
+
+    For multiple periods, supply --interval 'LABEL=START/END,LABEL=START/END'.
 
     EXAMPLES
       ofclient release-guidance PLTR

@@ -1172,7 +1172,9 @@ class OneFinanceClient:
         interval: str | None = None,
         no_cache: bool = False,
     ) -> ReleaseGuidance:
-        """Locate cited management guidance ranges in 8-K exhibits."""
+        """Locate 8-K guidance in prose and tables. For multiple verified
+        intervals, use comma-separated LABEL=START/END values.
+        """
         from onefinance.core.release_guidance import build_release_guidance
 
         return build_release_guidance(

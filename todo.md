@@ -549,7 +549,7 @@ existing ofclient commands and sharing inputs across analyses.
   requested period, query the dated SEC submission archives for that CIK.
   Bound requests, deduplicate accessions and disclose unsearched ranges.
   Test an active filer with fewer than five 10-Ks in the recent window.
-- [ ] R110 **Multi-period guidance tables** (Adapter)
+- [x] R110 **Multi-period guidance tables** (Adapter)
   Use R049 headers to separate quarterly and annual outlook columns in R109.
   Preserve original units, explicit plus/minus tolerances and the source of
   each fiscal interval. Keep unresolved basis or date assignments in review.

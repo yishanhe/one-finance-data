@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
+    from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
@@ -2842,6 +2843,32 @@ class OneFinanceClient:
             speaker=speaker,
             section=section,
             no_cache=no_cache,
+        )
+
+    def get_analyst_sentiment_changes(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> AnalystSentimentChanges:
+        """Track analyst coverage, rating and target changes by firm.
+
+        Provider rating-change rows merge with caller history rows
+        (firm, date, rating, target, action/coverage, unit, source,
+        definition). Initiations and drops are claimed only on explicit
+        actions, caller markers or a declared complete history window;
+        otherwise first rows are first_observed and silent firms go
+        stale, disclosed as a data gap. Snapshots carry target
+        distribution and computed dispersion of active firms, reported
+        aggregates stay separate, and coverage change decomposes into
+        entries, exits and revisions by continuing firms.
+        """
+        from onefinance.core.analyst_sentiment import build_analyst_sentiment
+
+        return build_analyst_sentiment(
+            self, symbol, inputs=inputs, provider=provider, no_cache=no_cache
         )
 
     def get_snapshot(

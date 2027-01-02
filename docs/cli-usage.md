@@ -2019,6 +2019,33 @@ never rescaled, a bare point value without a comparator stays
 unresolved, and every verdict carries its outcome evidence or the
 reason it could not be judged.
 
+**Analyst sentiment changes.** `ofclient analyst-sentiment MSFT` or
+`get_analyst_sentiment_changes("MSFT", inputs=...)` merges provider
+rating-change rows with caller `history` rows (`firm`, `date`, `rating`,
+`target`, `action`/`coverage`, `unit`, `source`, `definition`) into a
+timeline per firm. Changed coverage is separate from revisions: an
+`initiation` or `drop` is claimed only on an explicit action, a caller
+coverage marker, or a first appearance inside a caller-declared
+`history_complete_from` window; otherwise a first row is
+`first_observed` (provider histories are truncated) and a firm that
+stops appearing goes `stale` after `stale_days` (default 180, the R140
+window), disclosed as a data gap rather than coverage loss.
+`rating_change` and `target_revision` carry direction and percent
+change, with provider wording preserved. Snapshots (caller
+`snapshot_dates`, else each event date or month-end) show active,
+stale and dropped firms, the active target distribution (quantiles,
+IQR, computed sample standard deviation; unit null when no source
+states one) and rating counts/buckets. The provider aggregate and any
+caller `reported` snapshots stay separate, `reported_stddev` is never
+derived from the range, and the gap between the reported analyst count
+and observed firms is disclosed. Between snapshots, coverage change
+decomposes into initiations, first-observed entries, reinitiations and
+returns from stale, minus explicit drops and stale exits, beside
+continuing firms' revisions; the mean-target change splits into a
+continuing-revision effect and a composition effect. R140 target
+vintages ride along in `target_vintages`. Missing history is disclosed,
+never backfilled.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

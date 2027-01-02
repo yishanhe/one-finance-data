@@ -95,6 +95,7 @@ _FRESHNESS: dict[str, str] = {
     "sector-valuation": "B",
     "sotp": "B",
     "transcript": "A",
+    "analyst-sentiment": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -419,6 +420,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "transcript": [
         "ofclient transcript MSFT --inputs call.json",
         "ofclient transcript MSFT --inputs call.json --query revenue --section qna",
+    ],
+    "analyst-sentiment": [
+        "ofclient analyst-sentiment MSFT",
+        "ofclient analyst-sentiment MSFT --inputs history.json --fields snapshots,coverage_changes",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1226,6 +1231,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod, RepeatedAdjustment
+    from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
@@ -1348,6 +1354,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "sector-valuation": SectorValuation,
         "sotp": SumOfParts,
         "transcript": TranscriptEvidence,
+        "analyst-sentiment": AnalystSentimentChanges,
         "snapshot": TickerSnapshot,
     }
 
@@ -1567,6 +1574,48 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "explicit guidance-like sentences are extracted; verdicts "
                 "require a matching outcome, unit and comparator, else "
                 "unresolved with the reason.",
+            )
+        if name == "analyst-sentiment":
+            from onefinance.core.analyst_sentiment import (
+                CoverageChange,
+                Distribution,
+                FirmEvent,
+                FirmTimeline,
+                ReportedAggregate,
+                SentimentInputs,
+                Snapshot,
+            )
+            from onefinance.core.target_history import TargetCoverage
+
+            base.update(
+                python_method="get_analyst_sentiment_changes",
+                mcp_tool="get_analyst_sentiment_changes",
+                input_schema=SentimentInputs.model_json_schema(),
+                firm_fields=describe(FirmTimeline)["fields"],
+                event_fields=describe(FirmEvent)["fields"],
+                snapshot_fields=describe(Snapshot)["fields"],
+                distribution_fields=describe(Distribution)["fields"],
+                coverage_change_fields=describe(CoverageChange)["fields"],
+                reported_aggregate_fields=describe(ReportedAggregate)["fields"],
+                target_vintage_fields=describe(TargetCoverage)["fields"],
+                categories=[
+                    "initiation",
+                    "reinitiation",
+                    "first_observed",
+                    "drop",
+                    "target_removed",
+                    "rating_change",
+                    "target_revision",
+                    "reiteration",
+                    "other",
+                ],
+                coverage="Provider rating-change rows plus caller history "
+                "rows, classified per firm with coverage changes separate "
+                "from rating/target revisions. Initiations and drops need "
+                "explicit evidence; first_observed and stale disclose "
+                "truncated history and data gaps. Snapshot distribution "
+                "and computed dispersion cover observed active firms; "
+                "reported aggregates and reported_stddev stay separate.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

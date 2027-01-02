@@ -1945,6 +1945,34 @@ def build_server(
         )
 
     @tool
+    def get_analyst_sentiment_changes(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Analyst coverage, rating and target changes by firm.
+
+        Provider rating-change rows merge with caller history rows
+        (firm, date, rating, target, action/coverage, unit, source,
+        definition) and caller reported aggregates. Initiations and
+        drops need explicit actions, caller markers or a declared
+        complete history window; otherwise first rows are
+        first_observed and silent firms go stale, not dropped.
+        Snapshots carry the active firms' target distribution and
+        computed dispersion; reported aggregates and reported_stddev
+        stay separate, and coverage change decomposes into entries,
+        exits and continuing-firm revisions.
+        """
+        return _call(
+            "analyst-sentiment",
+            lambda: c().get_analyst_sentiment_changes(
+                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

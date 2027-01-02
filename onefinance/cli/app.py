@@ -4750,6 +4750,68 @@ def transcript(
         _error_exit("transcript", InvalidArgumentError("Cannot read transcript JSON."))
 
 
+@app.command("analyst-sentiment")
+def analyst_sentiment(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller history rows, reported aggregates, "
+        "history_complete_from, snapshot_dates and stale_days. Use - for stdin.",
+    ),
+    provider: str | None = typer.Option(None, "--provider", help="Force a provider"),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Analyst sentiment changes by firm: coverage, initiations, drops,
+    rating changes and target revisions, kept separate. Provider
+    rating-change rows merge with caller --inputs history; initiations
+    and drops are claimed only on explicit actions or a declared
+    complete history, otherwise firms are first_observed or stale.
+    Snapshots show the active target distribution and computed
+    dispersion beside reported aggregates, and coverage change
+    decomposes into entries, exits and continuing revisions.
+
+    EXAMPLES
+      ofclient analyst-sentiment MSFT
+      ofclient analyst-sentiment MSFT --inputs history.json --fields snapshots,coverage_changes
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_analyst_sentiment_changes(
+                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "analyst-sentiment",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("analyst-sentiment", exc)
+    except (OSError, ValueError):
+        _error_exit("analyst-sentiment", InvalidArgumentError("Cannot read analyst history JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

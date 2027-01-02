@@ -595,7 +595,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R044 **Transcript evidence** (Source)
   Accept authorized files or feeds. Index prepared remarks, Q&A, speakers,
   timestamps and source spans. Compare prior promises with reported outcomes.
-- [ ] R045 **Analyst sentiment changes** (History)
+- [x] R045 **Analyst sentiment changes** (History)
   Track target distribution, dispersion, coverage, initiations and rating
   changes by firm. Separate changed coverage from revisions to an existing
   estimate.

@@ -52,6 +52,7 @@ from onefinance.providers.base import BaseProvider
 if TYPE_CHECKING:
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
+    from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
     from onefinance.core.brief import MorningBrief
     from onefinance.core.catalysts import CatalystCalendar
@@ -1125,6 +1126,23 @@ class AsyncOneFinanceClient:
             query=query,
             speaker=speaker,
             section=section,
+            no_cache=no_cache,
+        )
+
+    async def get_analyst_sentiment_changes(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> AnalystSentimentChanges:
+        """Track analyst coverage, rating and target changes by firm."""
+        return await asyncio.to_thread(
+            self._client.get_analyst_sentiment_changes,
+            symbol,
+            inputs=inputs,
+            provider=provider,
             no_cache=no_cache,
         )
 

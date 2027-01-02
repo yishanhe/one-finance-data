@@ -705,6 +705,50 @@ multiplier 1), computed only when both quote timestamps align within
 `max_basis_skew_seconds` (default 900). Otherwise basis is null with the
 reason, both timestamps, the skew and each side's data delay disclosed.
 
+## Portfolio allocation scenarios
+
+Run `ofclient allocation --input allocation.json` or pass the same object
+to `get_portfolio_allocation(inputs=...)` in Python, async or MCP.
+
+```json
+{"currency": "USD", "start": "2024-01-02", "end": "2026-12-31",
+ "risk_free_rate": 0.04,
+ "holdings": [{"symbol": "SPY", "weight": 0.4, "max_weight": 0.6},
+              {"symbol": "QQQ", "weight": 0.3},
+              {"symbol": "TLT", "weight": 0.2},
+              {"symbol": "GLD", "weight": 0.1}],
+ "covariance": {"method": "shrinkage", "shrinkage": 0.1},
+ "expected_returns": {"method": "historical"},
+ "holdout_fraction": 0.25, "frontier_points": 9}
+```
+
+Current weights are compared with long-only minimum-variance, risk-parity
+(equal risk contribution) and maximum-Sharpe allocations, all estimated
+from the same adjusted daily return history under per-holding
+`min_weight`/`max_weight` bounds; `cash_weight` is held fixed and earns
+`risk_free_rate`. Covariance is the sample covariance or, with
+`method: shrinkage`, shrunk toward its diagonal by the stated intensity.
+Expected returns are historical means or caller annual figures for every
+holding. Both inputs are in-sample estimates — historical means especially
+are noisy — and the report states the method, the per-asset expected
+returns and volatilities, and whether a ridge was needed for a singular
+covariance.
+
+`holdout_fraction` (default 0.25) reserves the latest returns: scenarios
+are estimated on the earlier part, and each scenario's realized holdout
+return, volatility and Sharpe (fixed weights, daily rebalanced) are
+reported separately from its in-sample estimated return, volatility and
+Sharpe, so the two are never conflated. Each scenario also shows weight
+changes and risk contributions per holding and one-way turnover versus
+current (half the sum of absolute changes; costs and taxes excluded).
+`frontier_points` sweeps risk aversion for efficient-frontier points with
+their weights. Bounds that cannot hold — floors above or caps below the
+amount to allocate, a floor above its cap, or an unpriced holding —
+return `feasible: false` with the conflicting totals and no scenarios,
+never a silently relaxed solution; current weights outside their bounds
+are listed as violations. The scenarios are arithmetic comparisons under
+the stated assumptions, not a recommendation.
+
 ## Portfolio performance
 
 Run `ofclient portfolio --input portfolio.json` or pass the same object to

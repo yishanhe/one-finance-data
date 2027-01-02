@@ -650,7 +650,7 @@ existing ofclient commands and sharing inputs across analyses.
   R081 for the portfolio. Report each holding's contribution to variance,
   concentration by weight and risk, benchmark beta and uncovered positions.
   Make currency conversion and rebalancing assumptions explicit.
-- [ ] R124 **Portfolio allocation scenarios** (Reuse)
+- [x] R124 **Portfolio allocation scenarios** (Reuse)
   Compare current weights with long-only minimum variance, risk parity and
   maximum Sharpe allocations using the same return history. Support weight
   caps, report infeasible constraints and show estimated risk, turnover and

@@ -182,6 +182,7 @@ app = typer.Typer(
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use portfolio --input portfolio.json for returns, drift, attribution and risk.
       Use futures --input futures.json for contract specs, roll identity and basis.
+      Use allocation --input allocation.json for min-variance, risk-parity and max-Sharpe weights.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
@@ -1177,6 +1178,44 @@ def futures(
     result = _make_client(config).get_futures_reference(inputs=inputs, no_cache=no_cache)
     _emit(
         make_envelope("futures", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
+
+
+@app.command()
+def allocation(
+    path: str = typer.Option(
+        ..., "--input", help="JSON with holdings, bounds, window and assumptions."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Compare current weights with optimized allocation scenarios.
+
+    Required: currency USD, start and end sessions, holdings with symbol
+    and weight (plus cash_weight they equal 1). Optional per-holding
+    min_weight/max_weight bounds, risk_free_rate, covariance method
+    (sample or shrinkage), expected returns (historical or caller),
+    holdout_fraction and frontier_points. Estimates are in-sample;
+    realized holdout performance is separate. Infeasible bounds report
+    feasible=false with the conflicting totals and no scenarios.
+
+    EXAMPLES
+      ofclient allocation --input allocation.json
+      ofclient allocation --input allocation.json --fields scenarios,frontier
+    """
+    from pathlib import Path
+
+    try:
+        inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read allocation JSON.") from exc
+    result = _make_client(config).get_portfolio_allocation(inputs=inputs, no_cache=no_cache)
+    _emit(
+        make_envelope("allocation", result.model_dump(mode="json"), result.metadata()),
         fmt,
         fields=fields,
     )

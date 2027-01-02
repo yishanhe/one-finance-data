@@ -75,6 +75,7 @@ _FRESHNESS: dict[str, str] = {
     "risk": "A",
     "portfolio": "A",
     "futures": "A",
+    "allocation": "A",
     "scenarios": "A",
     "bands": "A",
     "ntm": "A",
@@ -369,6 +370,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "futures": [
         "ofclient futures --input futures.json",
         "ofclient futures --input futures.json --fields contracts,compatibility",
+    ],
+    "allocation": [
+        "ofclient allocation --input allocation.json",
+        "ofclient allocation --input allocation.json --fields scenarios,frontier",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": [
@@ -1338,6 +1343,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.portfolio import PortfolioReport
+    from onefinance.core.portfolio_allocation import AllocationReport
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
@@ -1421,6 +1427,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "risk": RiskReport,
         "portfolio": PortfolioReport,
         "futures": FuturesReport,
+        "allocation": AllocationReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
@@ -2005,6 +2012,29 @@ def _output_contract(name: str) -> dict[str, Any]:
                 coverage=(
                     "Provider quote facts plus caller-supplied spec and roll "
                     "terms; unsupplied spec fields are null, never inferred."
+                ),
+            )
+        if name == "allocation":
+            from onefinance.core import portfolio_allocation as a
+
+            base.update(
+                python_method="get_portfolio_allocation",
+                mcp_tool="get_portfolio_allocation",
+                input_schema=a.AllocationInput.model_json_schema(),
+                scenario_fields=describe(a.Scenario)["fields"],
+                weight_fields=describe(a.ScenarioWeight)["fields"],
+                realized_fields=describe(a.Realized)["fields"],
+                frontier_fields=describe(a.FrontierPoint)["fields"],
+                scenarios=[
+                    "current",
+                    "minimum_variance",
+                    "risk_parity",
+                    "maximum_sharpe",
+                ],
+                coverage=(
+                    "In-sample estimates from one shared return history; "
+                    "realized holdout performance reported separately. "
+                    "Infeasible bounds return conflicts, not a solution."
                 ),
             )
         if name == "risk":

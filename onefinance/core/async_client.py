@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
+    from onefinance.core.portfolio_allocation import AllocationReport
     from onefinance.core.preview import EarningsPreview
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
@@ -462,6 +463,33 @@ class AsyncOneFinanceClient:
         both timestamps and delays disclosed."""
         return await asyncio.to_thread(
             self._client.get_futures_reference, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_portfolio_allocation(
+        self, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> AllocationReport:
+        """Compare current weights with optimized allocation scenarios.
+
+        Supply currency USD, start and end sessions and holdings
+        [{symbol, weight, min_weight, max_weight}]; weights plus
+        cash_weight equal 1 and cash is held fixed earning risk_free_rate.
+        Long-only minimum-variance, risk-parity (equal risk contribution)
+        and maximum-Sharpe allocations are estimated from the same
+        adjusted daily return history under the floors and caps.
+        covariance is sample (default) or shrinkage toward the diagonal
+        with the stated intensity; expected_returns are historical means
+        (default) or caller annual figures for every holding. Both are
+        in-sample estimates, disclosed as such. holdout_fraction
+        (default 0.25) reserves the latest returns: scenarios are
+        estimated on the earlier part and realized holdout performance
+        is reported separately from the estimates. Each scenario shows
+        weights, risk contributions, estimated return/volatility/Sharpe
+        and one-way turnover versus current; frontier_points sweeps
+        risk aversion for efficient-frontier points. Infeasible floors
+        or caps return feasible=false with the conflicting totals and
+        no scenarios, never a relaxed solution. Not a recommendation."""
+        return await asyncio.to_thread(
+            self._client.get_portfolio_allocation, inputs=inputs, no_cache=no_cache
         )
 
     async def get_scenarios(

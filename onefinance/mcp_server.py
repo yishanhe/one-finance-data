@@ -258,6 +258,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_risk_scenarios",
         "get_portfolio_performance",
         "get_futures_reference",
+        "get_portfolio_allocation",
         "get_volatility",
         "get_performance",
         "get_action_history",
@@ -618,6 +619,34 @@ def build_server(
         return _call(
             "futures",
             lambda: c().get_futures_reference(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_portfolio_allocation(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+        """Compare current weights with optimized allocation scenarios.
+
+        Supply currency USD, start and end sessions and holdings
+        [{symbol, weight, min_weight, max_weight}]; weights plus
+        cash_weight equal 1 and cash is held fixed earning risk_free_rate.
+        Long-only minimum-variance, risk-parity (equal risk contribution)
+        and maximum-Sharpe allocations are estimated from the same
+        adjusted daily return history under the floors and caps.
+        covariance is sample (default) or shrinkage toward the diagonal
+        with the stated intensity; expected_returns are historical means
+        (default) or caller annual figures for every holding. Both are
+        in-sample estimates, disclosed as such. holdout_fraction
+        (default 0.25) reserves the latest returns: scenarios are
+        estimated on the earlier part and realized holdout performance
+        is reported separately from the estimates. Each scenario shows
+        weights, risk contributions, estimated return/volatility/Sharpe
+        and one-way turnover versus current; frontier_points sweeps
+        risk aversion for efficient-frontier points. Infeasible floors
+        or caps return feasible=false with the conflicting totals and
+        no scenarios, never a relaxed solution. Not a recommendation."""
+        return _call(
+            "allocation",
+            lambda: c().get_portfolio_allocation(inputs=inputs, no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 

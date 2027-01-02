@@ -121,3 +121,73 @@ def test_possible_operating_lease_scope_difference() -> None:
     result = check_period(left.fiscal_date, {"a": left, "b": right}, 0)
     assert result.exclusions["net_ppe"] == "possible_operating_lease_inclusion"
     assert "net_ppe" not in result.differences
+
+
+@pytest.mark.parametrize("case", ["verified", "disagreement", "different_filing", "ambiguous"])
+def test_independent_calendar_evidence(tmp_path: Path, case: str) -> None:
+    from onefinance.core.models import StatementCitation
+    from tests.unit.test_valuation import SHEET
+
+    issuer, calendar = date(2026, 10, 2), date(2026, 9, 30)
+    fy = row_fixture().income[0]
+
+    def row(source: str, statement: str, end: date) -> Statement:
+        filed = source == "edgar"
+        if statement == "income":
+            values = {"revenue": 500 if filed else 501}
+        else:
+            values = {"total_assets": 1000, "cash_and_equivalents": 50}
+            if case == "disagreement" and not filed:
+                values["total_assets"] += 1
+        accession = "other" if case == "different_filing" and statement == "balance" else "one"
+        refs = {
+            key: StatementCitation(
+                source_field=key,
+                unit="USD",
+                raw_value=v,
+                end=end,
+                accession=accession if filed else None,
+            )
+            for key, v in values.items()
+        }
+        base = fy if statement == "income" else SHEET
+        return base.model_copy(
+            update={
+                "source": source,
+                "fiscal_date": end,
+                "period_basis": "issuer" if filed else "calendar",
+                "period_kind": "quarterly" if statement == "income" else "instant",
+                "citations": refs,
+                **{k: float(v) for k, v in values.items()},
+            }
+        )
+
+    def fetch(
+        s: str, statement: str, period: str, *, provider: str, no_cache: bool
+    ) -> list[Statement]:
+        rows = [row(provider, statement, issuer if provider == "edgar" else calendar)]
+        if case == "ambiguous" and provider == "edgar" and statement == "income":
+            rows.append(row(provider, statement, date(2026, 9, 29)))
+        return rows
+
+    with research_client(tmp_path) as client:
+        client.get_financials = Mock(side_effect=fetch)  # type: ignore[method-assign]
+        out = client.get_statement_check(
+            "ABC",
+            primary="yfinance",
+            secondary="edgar",
+            period="quarterly",
+            limit=1,
+            tolerance_pct=0,
+        )
+        if case == "verified":
+            (p,) = out.periods
+            assert p.fiscal_date == issuer and p.calendar_link
+            assert p.calendar_link.calendar_end == calendar
+            assert p.calendar_link.citations["edgar"]["total_assets"].raw_value == 1000
+            assert p.observations["yfinance"].citations["revenue"].end == calendar
+            assert p.differences == {"revenue": 1}
+        else:
+            assert len(out.periods) == 2 and all(
+                p.period_exclusion == "unmatched_fiscal_date" for p in out.periods
+            )

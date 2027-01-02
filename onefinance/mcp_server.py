@@ -901,7 +901,8 @@ def build_server(
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Cross-check independently sourced annual or quarterly financials.
-        Compare identical fiscal dates. Differences are primary minus secondary.
+        Compare exact fiscal ends or independently verified EDGAR and Yahoo calendar links.
+        Differences are primary minus secondary. Inspect periods[].calendar_link for both dates.
         Check unmatched dates, exclusions and both providers' citations.
         """
         return _call(

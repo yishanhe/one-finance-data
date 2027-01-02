@@ -1269,7 +1269,7 @@ class OneFinanceClient:
         tolerance_pct: float = 0.5,
         no_cache: bool = False,
     ) -> StatementCheck:
-        """Compare normalized fields from two forced statement providers by fiscal end."""
+        """Compare exact fiscal ends or verified EDGAR and Yahoo calendar links."""
         from onefinance.core.statement_check import statement_check
 
         return statement_check(

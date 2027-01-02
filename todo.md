@@ -563,10 +563,15 @@ existing ofclient commands and sharing inputs across analyses.
   Reuse dated, cited result fields in later risk and valuation calculations.
   Preserve units, input IDs and formulas so an agent can verify derived values
   without refetching the underlying observations.
-- [ ] R104 **Calendar month-end reconciliation** (Adapter)
+- [x] R104 **Calendar month-end reconciliation** (Adapter)
   Yahoo dated AAPL FY2026 at September 30, while EDGAR reported September 26.
   Link calendar labels to issuer fiscal periods only with independent evidence.
   Preserve both dates and leave ambiguous pairs unmatched.
+
+- [ ] R154 **Parent and consolidated equity in statement checks** (Adapter)
+  KO Q3 2026 shows Yahoo gross equity against EDGAR parent equity. Check
+  source fields and compare the same ownership scope. Keep minority interest
+  separate and preserve evidence for mismatched definitions.
 
 - [ ] R023 **Foreign issuer coverage** (Adapter)
   Extend fiscal units, IFRS concepts, 20-F and 6-K extraction where supported.

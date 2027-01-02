@@ -2351,6 +2351,18 @@ payments under `outlays`, retaining signed observations. Common-only and
 total dividends are kept separate. Differences and exclusions produce
 partial quality.
 
+**Calendar labels.** `ofclient statement-check AAPL --secondary yfinance --limit 1`
+keeps the filed fiscal end and Yahoo month end in `periods[].calendar_link`
+when they differ by less than a week and the issuer date is unique. Dates
+alone never establish a match. For income and cash flow, both providers
+must report identical total assets and cash equivalents on their balance
+sheets. For balance sheets, revenue and operating income must agree. These
+two distinct, nonzero amounts require confirmed currency, original
+citations and a common SEC accession with the statement under review.
+This can add one fetch per provider. Each observation retains its own date.
+Missing or conflicting evidence leaves dates unmatched. The tolerance
+applies only after the periods are linked.
+
 **Dated sector comparisons.** Supply the same membership JSON as for
 `scan --membership`. Set `sector` on each interval. Add `industry` to filter
 within a sector and `cik` to verify the historical issuer. For example, save

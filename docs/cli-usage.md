@@ -2521,6 +2521,18 @@ in duplicate detection and stays out of the report.
   These counts measure observed posts and cannot establish ownership or
   trading activity.
 
+**Calendar labels.** `ofclient statement-check AAPL --secondary yfinance --limit 1`
+keeps the filed fiscal end and Yahoo month end in `periods[].calendar_link`
+when they differ by less than a week and the issuer date is unique. Dates
+alone never establish a match. For income and cash flow, both providers
+must report identical total assets and cash equivalents on their balance
+sheets. For balance sheets, revenue and operating income must agree. These
+two distinct, nonzero amounts require confirmed currency, original
+citations and a common SEC accession with the statement under review.
+This can add one fetch per provider. Each observation retains its own date.
+Missing or conflicting evidence leaves dates unmatched. The tolerance
+applies only after the periods are linked.
+
 ## Reusing comparison inputs
 
 Use `ofclient comps AAPL --peers MSFT --include-research` to return the

@@ -369,7 +369,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient shares MSFT --limit 1",
         "ofclient shares NVDA --fields periods.0.dilution_pct",
     ],
-    "statement-check": ["ofclient statement-check AAPL --secondary fmp --limit 1"],
+    "statement-check": [
+        "ofclient statement-check AAPL --secondary fmp --limit 1",
+        "ofclient statement-check AAPL --secondary yfinance --limit 1",
+    ],
     "comps-replay": ["ofclient comps-replay comparison.json"],
     "mcp": ["ofclient mcp", "ofclient mcp --profile research"],
     "comps": [
@@ -1183,7 +1186,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
-    from onefinance.core.statement_check import PeriodCheck, StatementCheck
+    from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import WINDOWS, RealizedWindow, Volatility
@@ -1594,6 +1597,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["period_fields"] = describe(SharePeriod)["fields"]
         if name == "statement-check":
             base["period_fields"] = describe(PeriodCheck)["fields"]
+            base["calendar_link_fields"] = describe(CalendarLink)["fields"]
         if name in {"comps", "comps-replay"}:
             from onefinance.core.manifest import VERSION, Calculation, RunManifest
 

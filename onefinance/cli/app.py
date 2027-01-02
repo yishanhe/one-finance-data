@@ -1902,6 +1902,7 @@ def statement_check(
 ) -> None:
     """Compare independent statements by fiscal end with source citations.
     Differences are primary minus secondary. Inspect unmatched periods and exclusions.
+    Calendar links require matching evidence on a second EDGAR and Yahoo statement.
 
     EXAMPLES
       ofclient statement-check AAPL --secondary fmp --limit 1

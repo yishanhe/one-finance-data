@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date, datetime
 from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
-from onefinance.core.models import FinanceModel
+from onefinance.core.models import FinanceModel, StatementCitation
 from onefinance.core.units import Statement, comparable_values
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 
+class CalendarLink(FinanceModel):
+    issuer_end: date
+    calendar_end: date
+    evidence_statement: str
+    citations: dict[str, dict[str, StatementCitation]]
+    fetched_at: datetime
+
+
 class PeriodCheck(FinanceModel):
+    calendar_link: CalendarLink | None = None
     fiscal_date: date
     observations: dict[str, Statement]
     matched: list[str]
@@ -47,8 +57,123 @@ class StatementCheck(FinanceModel):
         )
 
 
+def _calendar_links(
+    client: OneFinanceClient,
+    symbol: str,
+    statement: str,
+    period: str,
+    by_date: dict[date, dict[str, Statement]],
+    issuer_dates: set[date],
+    errors: dict[str, str],
+    no_cache: bool,
+) -> dict[date, CalendarLink]:
+    """Require independent, cited observations on a different statement."""
+    candidates = {}
+    for end, rows in by_date.items():
+        issuer = rows.get("edgar")
+        if len(rows) != 1 or not issuer or issuer.period_basis != "issuer":
+            continue
+        for label, other in by_date.items():
+            calendar = other.get("yfinance")
+            if (
+                len(other) == 1
+                and calendar
+                and calendar.period_basis == "calendar"
+                and label.day == monthrange(label.year, label.month)[1]
+                and abs((label - end).days) < 7
+                and sum(abs((d - label).days) < 7 for d in issuer_dates) == 1
+                and issuer.period_kind == calendar.period_kind
+                and issuer.period_kind in {period, "instant"}
+                and issuer.currency_confirmed
+                and calendar.currency_confirmed
+                and issuer.currency == calendar.currency
+            ):
+                candidates[end] = label
+    if not candidates:
+        return {}
+
+    # Never use the line being checked to decide whether its period matches.
+    if statement == "balance":
+        witness, fields = "income", ("revenue", "operating_income")
+    else:
+        witness, fields = "balance", ("total_assets", "cash_and_equivalents")
+    evidence: dict[str, dict[date, Statement]] = {}
+    for source in ("edgar", "yfinance"):
+        discrete = source == "edgar" and period == "quarterly" and witness == "income"
+        try:
+            observed = client.get_financials(
+                symbol,
+                witness,
+                "discrete" if discrete else period,
+                provider=source,
+                no_cache=no_cache,
+            )
+        except FinanceError as exc:
+            errors[f"calendar_link.{source}"] = exc.effective_code
+            return {}
+        if any(r.symbol != symbol or r.source != source for r in observed):
+            errors[f"calendar_link.{source}"] = "SOURCE_OR_SYMBOL_MISMATCH"
+            return {}
+        evidence[source] = {r.fiscal_date: r for r in observed}
+        if len(evidence[source]) != len(observed):
+            errors[f"calendar_link.{source}"] = "AMBIGUOUS_FISCAL_DATE"
+            return {}
+    links = {}
+    for end, label in candidates.items():
+        filed = evidence["edgar"].get(end)
+        vendor = evidence["yfinance"].get(label)
+        target = by_date[end]["edgar"]
+        if not filed or not vendor or filed.currency != target.currency:
+            continue
+        if (
+            filed.period_kind != ("instant" if witness == "balance" else period)
+            or vendor.period_kind != filed.period_kind
+        ):
+            continue
+        if filed.period_basis != "issuer" or vendor.period_basis != "calendar":
+            continue
+        try:
+            amounts = [comparable_values([filed, vendor], k) for k in fields]
+        except InsufficientDataError:
+            continue
+        if any(x != y or not x for x, y in amounts) or amounts[0] == amounts[1]:
+            continue
+        refs = {r.source: {k: r.citations[k] for k in fields} for r in (filed, vendor)}
+        if any(
+            ref.end != row.fiscal_date
+            or ref.formula
+            or ref.raw_value != getattr(row, key)
+            or not ref.source_field
+            or (ref.start and row.fiscal_start and ref.start != row.fiscal_start)
+            for row in (filed, vendor)
+            for key, ref in refs[row.source].items()
+        ):
+            continue
+        accessions = {c.accession for c in refs["edgar"].values()}
+        if (
+            len(accessions) != 1
+            or None in accessions
+            or not any(
+                c.components.get("current", c).accession in accessions
+                for c in target.citations.values()
+            )
+        ):
+            continue
+        links[end] = CalendarLink(
+            issuer_end=end,
+            calendar_end=label,
+            evidence_statement=witness,
+            citations=refs,
+            fetched_at=min(filed.fetched_at, vendor.fetched_at),
+        )
+    return links
+
+
 def check_period(
-    end: date, observations: dict[str, Statement], tolerance_pct: float
+    end: date,
+    observations: dict[str, Statement],
+    tolerance_pct: float,
+    link: CalendarLink | None = None,
 ) -> PeriodCheck:
     rows = list(observations.values())
     differences: dict[str, float] = {}
@@ -66,6 +191,8 @@ def check_period(
         reason = "incompatible_period_start"
     else:
         left, right = rows
+        left_end = left.fiscal_date if link else end
+        right_end = right.fiscal_date if link else end
         fields = left.citations.keys() | right.citations.keys()
         if not fields:
             reason = "no_citations"
@@ -75,7 +202,7 @@ def check_period(
                 exclusions[key] = "missing_observation"
                 continue
             fact_starts = {d for d in (a.start, b.start, *starts) if d}
-            if a.end != end or b.end != end or len(fact_starts) > 1:
+            if a.end != left_end or b.end != right_end or len(fact_starts) > 1:
                 exclusions[key] = "incompatible_fact_dates"
                 continue
             try:
@@ -117,6 +244,7 @@ def check_period(
             else:
                 matched.append(key)
     return PeriodCheck(
+        calendar_link=link,
         fiscal_date=end,
         observations=observations,
         matched=matched,
@@ -157,6 +285,7 @@ def statement_check(
         raise InvalidArgumentError("Choose two distinct statement providers.")
     errors: dict[str, str] = {}
     by_date: dict[date, dict[str, Statement]] = {}
+    issuer_dates: set[date] = set()
     for source in (primary, secondary):
         discrete = source == "edgar" and period == "quarterly" and statement != "balance"
         try:
@@ -179,6 +308,8 @@ def statement_check(
         if len({r.fiscal_date for r in rows}) != len(rows):
             errors[source] = "AMBIGUOUS_FISCAL_DATE"
             continue
+        if source == "edgar":
+            issuer_dates = {r.fiscal_date for r in rows}
         for row in sorted(rows, key=lambda r: r.fiscal_date, reverse=True)[:limit]:
             by_date.setdefault(row.fiscal_date, {})[source] = row
     if not by_date:
@@ -186,9 +317,18 @@ def statement_check(
             "No independent statements available: "
             + ", ".join(f"{k}={v}" for k, v in errors.items())
         )
+    links = _calendar_links(
+        client, symbol, statement, period, by_date, issuer_dates, errors, no_cache
+    )
+    for end, link in links.items():
+        combined = {**by_date[end], **by_date.pop(link.calendar_end)}
+        by_date[end] = {primary: combined[primary], secondary: combined[secondary]}
     periods = [
-        check_period(end, by_date[end], tolerance_pct) for end in sorted(by_date, reverse=True)
+        check_period(end, by_date[end], tolerance_pct, links.get(end))
+        for end in sorted(by_date, reverse=True)
     ]
+    stamps = [row.fetched_at for p in periods for row in p.observations.values()]
+    stamps.extend(link.fetched_at for link in links.values())
     return StatementCheck(
         symbol=symbol,
         statement=statement,
@@ -198,6 +338,6 @@ def statement_check(
         tolerance_pct=tolerance_pct,
         periods=periods,
         errors=errors,
-        fetched_at=min(row.fetched_at for p in periods for row in p.observations.values()),
+        fetched_at=min(stamps),
         sources=sorted({s for p in periods for s in p.observations}),
     )

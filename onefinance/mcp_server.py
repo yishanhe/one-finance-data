@@ -816,7 +816,8 @@ def build_server(
         Use scope=metrics for issuer table rows, narrative_values and definition leads.
         Check dates, units and scope. RPO expected_recognition is a forecast. Omit query for all
         metrics or supply a key such as arr, retention, rpo, backlog or net_interest_margin.
-        Amounts use display units. Numeric mentions can include forecasts.
+        Amounts use display units. For balance metrics, check duplicate_of (zero-based
+        narrative index) and table_match before counting. Repeats can add forecasts.
 
         Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4.
         """

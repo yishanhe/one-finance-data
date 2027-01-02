@@ -493,7 +493,7 @@ existing ofclient commands and sharing inputs across analyses.
   matching periods, cited signed adjustments and a verified subtotal. Keep
   unexplained differences visible. Link repeated presentations to avoid
   counting the same breakdown twice.
-- [ ] R150 **Repeated and comparative operating metrics** (Adapter)
+- [x] R150 **Repeated and comparative operating metrics** (Adapter)
   Link repeated statements and rounded narrative figures to more precise
   table cells when units, dates and scope agree. Handle paired figures
   with shared month and day only when the issuer gives explicit ordering.

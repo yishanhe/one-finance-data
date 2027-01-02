@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from datetime import date
+from decimal import Decimal
 
 from pydantic import ConfigDict
 
-from onefinance.core.filing_grid import Cell, Grid, cell_amount, grids
-from onefinance.core.metric_prose import NarrativeValue, narrative_values
+from onefinance.core.filing_grid import Cell, Grid, cell_amount, column_period, grids
+from onefinance.core.metric_prose import (
+    BALANCE_KEYS,
+    DATE_PATTERN,
+    MetricCellRef,
+    NarrativeValue,
+    balance_scope,
+    narrative_values,
+)
 from onefinance.core.models import FinanceModel
 
 _PATTERNS = {
@@ -145,6 +154,70 @@ def _values(grid: Grid, row: list[Cell]) -> list[MetricValue]:
     return values
 
 
+_SCALES = {"thousand": 3, "million": 6, "billion": 9, "trillion": 12}
+
+
+def _balance_cell(
+    value: NarrativeValue, rows: list[MetricRow], metric: str
+) -> MetricCellRef | None:
+    # Require the issuer to state both the unit and subject on the row and
+    # the date on the column. A year alone does not identify a balance.
+    if not value.unit.startswith("$ "):
+        return None
+    scale = _SCALES[value.unit[2:]]
+    amount = Decimal(value.reported_number.replace(",", "")).scaleb(scale)
+    precision = scale - len(value.reported_number.partition(".")[2])
+    half_step = Decimal("0.5").scaleb(precision)
+    matches = []
+    for row in rows:
+        label = re.fullmatch(
+            rf"(?P<scope>total company |total |commercial |current )?(?:{metric}) "
+            r"\(in (?P<unit>thousand|million|billion|trillion)s\)(?: *\(\d+\))?",
+            row.label,
+            re.I,
+        )
+        if not label or row.section or row.title:
+            continue
+        if balance_scope(label["scope"]) != value.scope:
+            continue
+        cell_scale = _SCALES[label["unit"].lower()]
+        for cell in row.values:
+            if cell.marker != "$" or len(cell.headers) != 1:
+                continue
+            header = cell.headers[0]
+            if not re.fullmatch(DATE_PATTERN, header, re.I):
+                continue
+            if column_period(header)[1] != value.as_of:
+                continue
+            number = cell.displayed.translate(str.maketrans("", "", "$, "))
+            if not re.fullmatch(r"\d+(?:\.\d+)?", number):
+                continue
+            exact = Decimal(number).scaleb(cell_scale)
+            # Exclude ambiguous half increments and cells with no extra precision.
+            finer = cell_scale - len(number.partition(".")[2]) < precision
+            if finer and abs(exact - amount) < half_step:
+                matches.append(MetricCellRef(table=row.table, row=row.row, column=cell.column))
+    return matches[0] if len(matches) == 1 else None
+
+
+def _link_balances(values: list[NarrativeValue], rows: list[MetricRow], metric: str) -> None:
+    first: dict[tuple[date, str, str, Decimal], int] = {}
+    for i, value in enumerate(values):
+        key = (
+            value.as_of,
+            value.scope,
+            value.unit,
+            Decimal(value.reported_number.replace(",", "")),
+        )
+        index = first.setdefault(key, i)
+        values[i] = value.model_copy(
+            update={
+                "duplicate_of": index if index != i else None,
+                "table_match": _balance_cell(value, rows, metric),
+            }
+        )
+
+
 def operating_metrics(
     markup: str, text: str, accession: str, query: str | None
 ) -> list[OperatingMetric]:
@@ -203,6 +276,8 @@ def operating_metrics(
     for key, pattern in selected.items():
         passages, count = _passages(text, pattern)
         prose = narrative_values(text, key, _PATTERNS[key]) if pattern.search(text) else []
+        if key in BALANCE_KEYS:
+            _link_balances(prose, rows[key], _PATTERNS[key])
         if rows[key] or passages or prose:
             results.append(
                 OperatingMetric(

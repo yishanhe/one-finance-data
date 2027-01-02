@@ -2000,8 +2000,10 @@ or `get_filing_tables("SNOW", scope="metrics", query="retention")`. Omit the
 query for all supported measures. `metrics[].narrative_values` extracts
 dated figures with their original sentences. For example, use
 `ofclient filing-tables MSFT --scope metrics --query rpo` for company and
-commercial balances and expected revenue recognition. Keep the issuer's measure, unit and
-period together. Metric amounts use the table's display units. Inspect
+commercial balances and expected revenue recognition. For SNOW or ORCL,
+check `duplicate_of` before counting a balance and `table_match` for a
+more precise cell. Keep the issuer's measure, unit and period together.
+Metric amounts use the table's display units. Inspect
 `metadata.amount_basis` before combining them with segment figures.
 See [operating metric keys and limits](docs/cli-usage.md#operating-metrics).
 

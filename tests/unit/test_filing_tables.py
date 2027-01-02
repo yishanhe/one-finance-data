@@ -334,6 +334,59 @@ def test_changes_and_recognition_windows_do_not_replace_levels() -> None:
     assert "month 36" in rpo.text
 
 
+def test_comparative_balances_link_to_repetitions_without_losing_forecasts() -> None:
+    text = (
+        "Remaining performance obligations were $9.8 billion and $8.7 billion "
+        "as of May 31, 2026 and 2025, respectively. "
+        "As of May 31, 2026, our RPO was approximately $9.8 billion, "
+        "of which we expect to recognize 40% over the next twelve months. "
+        "Current RPO was $9.8 billion as of May 31, 2026."
+    )
+    table = """<table><tr><th></th><th>May 31, 2026</th><th>May 31, 2025</th></tr>
+    <tr><td>Remaining performance obligations (in millions)(5)</td>
+    <td>$9,771.5</td><td>$8,673.2</td></tr></table>"""
+    (metric,) = operating_metrics(table, text, "test", "rpo")
+    latest, prior, repeated, current = metric.narrative_values
+    assert (latest.as_of.year, latest.amount, prior.as_of.year, prior.amount) == (
+        2026,
+        9.8,
+        2025,
+        8.7,
+    )
+    assert latest.text == prior.text == text[latest.start : latest.end]
+    assert latest.table_match and latest.table_match.model_dump() == {
+        "table": 0,
+        "row": 1,
+        "column": 1,
+    }
+    assert prior.table_match and prior.table_match.column == 2
+    assert repeated.duplicate_of == 0 and repeated.table_match == latest.table_match
+    assert not latest.expected_recognition and repeated.expected_recognition[0].percent == 40
+    assert current.duplicate_of is None and current.table_match is None
+
+
+@pytest.mark.parametrize(
+    "cell,year,copies",
+    [
+        ("$9,771.5", 2026, 1),  # $9.80 is more precise than $9.8
+        ("$9,795", 2026, 1),  # rounding tie
+        ("9,801", 2026, 1),
+        ("$9,801", 2025, 1),
+        ("$9,801", 2026, 2),
+    ],
+)
+def test_no_unverified_table_link(cell: str, year: int, copies: int) -> None:
+    table = (
+        f"<table><tr><th></th><th>May 31, {year}</th></tr>"
+        f"<tr><td>ARR (in millions)</td><td>{cell}</td></tr></table>"
+    )
+    (metric,) = operating_metrics(
+        table * copies, "ARR was $9.80 billion as of May 31, 2026.", "test", "arr"
+    )
+    (value,) = metric.narrative_values
+    assert value.reported_number == "9.80" and value.table_match is None
+
+
 @pytest.mark.parametrize(
     "forecast",
     [
@@ -362,6 +415,8 @@ def test_unverified_conversion_keeps_only_the_balance(forecast: str) -> None:
         "The European subsidiary's RPO was $20 million as of May 31, 2026.",
         "Forecast: RPO was $30 million as of June 30, 2026.",
         "Our RPO was $10 million and $12 million as of May 31, 2026 and 2025.",
+        "RPO were $10 million and $12 million as of February 29, 2024 and 2023, respectively.",
+        "RPO were $10 million and €12 million as of May 31, 2026 and 2025, respectively.",
         "RPO increased 15% as of May 31, 2026.",
     ],
 )

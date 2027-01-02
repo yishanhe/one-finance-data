@@ -339,6 +339,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient filing-tables AAPL --scope segments --filings 2",
         "ofclient filing-tables NVDA --scope segments --query operating_income",
         "ofclient filing-tables CRWD --scope metrics --query arr",
+        "ofclient filing-tables SNOW --scope metrics --query rpo",
         "ofclient filing-tables MSFT --scope metrics --query rpo "
         "--fields metrics.0.narrative_values",
         "ofclient filing-tables AAPL --scope debt --shock-bps 150",
@@ -1463,7 +1464,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 SwapExposure,
             )
             from onefinance.core.debt_covenants import CovenantTest
-            from onefinance.core.metric_prose import NarrativeValue, RecognitionWindow
+            from onefinance.core.metric_prose import (
+                MetricCellRef,
+                NarrativeValue,
+                RecognitionWindow,
+            )
             from onefinance.core.operating_metrics import (
                 METRICS,
                 MetricPassage,
@@ -1489,6 +1494,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["metric_row_fields"] = describe(MetricRow)["fields"]
             base["metric_value_fields"] = describe(MetricValue)["fields"]
             base["metric_passage_fields"] = describe(MetricPassage)["fields"]
+            base["metric_cell_ref_fields"] = describe(MetricCellRef)["fields"]
             base["narrative_value_fields"] = describe(NarrativeValue)["fields"]
             base["recognition_window_fields"] = describe(RecognitionWindow)["fields"]
 

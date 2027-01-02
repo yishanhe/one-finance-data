@@ -2006,7 +2006,8 @@ zero-based table, row and column with the default tables scope.
 ```bash
 ofclient filing-tables CRWD --scope metrics --query arr
 ofclient filing-tables MSFT --scope metrics --query rpo --fields metrics.0.narrative_values
-ofclient filing-tables SNOW --scope metrics --filings 2
+ofclient filing-tables SNOW --scope metrics --query rpo --fields metrics.0.narrative_values
+ofclient filing-tables ORCL --scope metrics --query rpo --form 10-Q
 ofclient filing-tables PNC --scope metrics --query net_interest_margin
 ```
 
@@ -2044,8 +2045,21 @@ Remaining performance obligations (RPO) can have company, commercial and
 current balances. These can overlap. Never add them together. Each
 `expected_recognition` entry gives the issuer's forecast percentage and
 time window. A shared forecast requires explicit wording covering both
-scopes. The parser leaves the remainder unallocated. Repeated disclosures
-and rounded restatements can appear in both tables and prose.
+scopes. The parser leaves the remainder unallocated.
+
+For RPO, ARR and backlog, check these links within each filing and metric.
+
+- `duplicate_of` gives the zero-based index of the first narrative balance
+  with the same date, scope, unit and amount. Count the balance once. Read
+  each citation for forecasts and changes, even on repeated balances.
+- `table_match` gives the table, row and column of a single more precise
+  dollar amount consistent with the rounding of `reported_number`. For
+  example, $9,771.5 million rounds to $9.8 billion. The row must identify
+  the measure, scope and scale, with a full date in the column header.
+  Ambiguous matches and exact half increments leave the link null.
+- Two amounts can share a month and day when the issuer supplies two
+  years and explicitly pairs them with “respectively”. Both observations
+  cite the same sentence. Otherwise inspect the original passage.
 
 `passages` offers up to three definition candidates and three nearby numeric
 mentions with half-open offsets in filing text. Check `passage_matches` for

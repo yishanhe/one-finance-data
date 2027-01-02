@@ -1729,6 +1729,7 @@ def filing_tables(
       ofclient filing-tables AAPL --scope segments --filings 2
       ofclient filing-tables NVDA --scope segments --query operating_income
       ofclient filing-tables CRWD --scope metrics --query arr
+      ofclient filing-tables SNOW --scope metrics --query rpo
       ofclient filing-tables MSFT --scope metrics --query rpo --fields metrics.0.narrative_values
       ofclient filing-tables AAPL --scope debt --shock-bps 150
       ofclient filing-tables PEP --scope debt --fields debt.0.foreign_face_amounts

@@ -210,6 +210,15 @@ def check_period(
             except InsufficientDataError as exc:
                 exclusions[key] = exc.message
                 continue
+            if key == "total_equity":
+                # EDGAR and Finnhub may use the consolidated tag when parent data is absent.
+                gross = {
+                    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                    "Total Equity Gross Minority Interest",
+                }
+                if (a.source_field in gross) != (b.source_field in gross):
+                    exclusions[key] = "different_equity_scope"
+                    continue
             if key == "net_ppe":
                 # Some vendor Net PPE totals include the operating lease ROU asset.
                 lease_a = getattr(left, "operating_lease_rou_asset", None)

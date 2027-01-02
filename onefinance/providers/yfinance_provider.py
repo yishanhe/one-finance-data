@@ -128,7 +128,7 @@ _BALANCE_FIELDS: FieldMap = {
     "minority_interest": "Minority Interest",
     "total_assets": "Total Assets",
     "total_liabilities": "Total Liabilities Net Minority Interest",
-    "total_equity": "Total Equity Gross Minority Interest",
+    "total_equity": "Stockholders Equity",
     "consolidated_equity": "Total Equity Gross Minority Interest",
     "cash_and_equivalents": "Cash And Cash Equivalents",
     "total_debt": "Total Debt",

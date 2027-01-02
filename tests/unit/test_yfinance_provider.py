@@ -1116,7 +1116,9 @@ class TestGetFinancials:
                 col: {
                     "Total Assets": 359500e6,
                     "Total Liabilities Net Minority Interest": 265000e6,
+                    "Stockholders Equity": 92500e6,
                     "Total Equity Gross Minority Interest": 94500e6,
+                    "Minority Interest": 2000e6,
                     "Cash And Cash Equivalents": 35934e6,
                     "Total Debt": 96000e6,
                     "Accounts Receivable": 20,
@@ -1133,6 +1135,9 @@ class TestGetFinancials:
         bs = results[0]
         assert isinstance(bs, BalanceSheet)
         assert bs.total_assets == 359500e6
+        assert bs.total_equity == 92500e6 and bs.consolidated_equity == 94500e6
+        assert bs.minority_interest == 2000e6
+        assert bs.citations["total_equity"].source_field == "Stockholders Equity"
         assert bs.accounts_receivable == 20 and bs.net_receivables == 30
         assert bs.net_ppe == 100 and bs.noncurrent_deferred_tax_assets == 9
         assert bs.period == "2024-FY"

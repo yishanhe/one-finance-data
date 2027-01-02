@@ -32,6 +32,9 @@ def statement_query(
         params["prospectus"] = True
         params["prospectus_version"] = 3
     if as_of is None and not vintages and not prospectus and not flows and period != "ltm":
+        # Yahoo previously put equity including minority interests in both fields.
+        if statement == "balance" and provider in (None, "yfinance"):
+            params["equity_scope_version"] = 2
         return params
     if provider not in (None, "edgar"):
         raise InvalidArgumentError(

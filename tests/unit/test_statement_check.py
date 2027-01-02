@@ -109,6 +109,44 @@ def test_dividend_scope_and_sign() -> None:
     assert check_period(end, rows, 0).exclusions["dividends_paid"] == "different_dividend_scope"
 
 
+def test_equity_scope_preserves_consolidated_comparison() -> None:
+    from tests.unit.test_valuation import SHEET
+
+    ref = SHEET.citations["minority_interest"]
+    gross = ref.model_copy(
+        update={
+            "source_field": (
+                "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+            ),
+            "raw_value": 105.0,
+        }
+    )
+    parent = ref.model_copy(update={"source_field": "Stockholders Equity", "raw_value": 100.0})
+    filed = SHEET.model_copy(
+        update={
+            "source": "edgar",
+            "total_equity": 105.0,
+            "consolidated_equity": 105.0,
+            "citations": {"total_equity": gross, "consolidated_equity": gross},
+        }
+    )
+    yahoo = filed.model_copy(
+        update={
+            "source": "yfinance",
+            "total_equity": 100.0,
+            "citations": {
+                "total_equity": parent,
+                "consolidated_equity": gross.model_copy(
+                    update={"source_field": "Total Equity Gross Minority Interest"}
+                ),
+            },
+        }
+    )
+    result = check_period(filed.fiscal_date, {"edgar": filed, "yfinance": yahoo}, 0)
+    assert result.matched == ["consolidated_equity"] and not result.differences
+    assert result.exclusions == {"total_equity": "different_equity_scope"}
+
+
 def test_possible_operating_lease_scope_difference() -> None:
     from onefinance.providers.fmp import FMPProvider
     from tests.unit.test_valuation import NOW

@@ -1611,6 +1611,10 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "research":
             base["row_fields"] = describe(ResearchRow)["fields"]
         if name == "financials":
+            base["yfinance_equity"] = {
+                "total_equity": "parent stockholders",
+                "consolidated_equity": "includes minority interest",
+            }
             base["history"] = {
                 "provider": "edgar",
                 "cutoff": "--as-of YYYY-MM-DD (completed US session, 16:00 ET)",

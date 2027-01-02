@@ -568,7 +568,7 @@ existing ofclient commands and sharing inputs across analyses.
   Link calendar labels to issuer fiscal periods only with independent evidence.
   Preserve both dates and leave ambiguous pairs unmatched.
 
-- [ ] R154 **Parent and consolidated equity in statement checks** (Adapter)
+- [x] R154 **Parent and consolidated equity in statement checks** (Adapter)
   KO Q3 2026 shows Yahoo gross equity against EDGAR parent equity. Check
   source fields and compare the same ownership scope. Keep minority interest
   separate and preserve evidence for mismatched definitions.

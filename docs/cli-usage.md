@@ -2521,6 +2521,14 @@ in duplicate detection and stays out of the report.
   These counts measure observed posts and cannot establish ownership or
   trading activity.
 
+Yahoo now reports parent stockholders' equity in `total_equity`.
+Use `consolidated_equity` for the former gross amount including
+`minority_interest`. A missing parent amount stays null. EDGAR and
+Finnhub can fall back to the consolidated tag. When the two scopes
+differ, `statement-check` excludes `total_equity` with
+`different_equity_scope` and still compares like-for-like consolidated
+amounts when available.
+
 **Calendar labels.** `ofclient statement-check AAPL --secondary yfinance --limit 1`
 keeps the filed fiscal end and Yahoo month end in `periods[].calendar_link`
 when they differ by less than a week and the issuer date is unique. Dates

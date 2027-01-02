@@ -940,6 +940,7 @@ def build_server(
         and preferred_dividends from net income adjustments.
         Balance separates net_receivables from accounts_receivable and
         current_deferred_revenue from noncurrent_deferred_revenue.
+        Yahoo total_equity excludes minority interest. consolidated_equity includes it.
         prospectus=true adds cited actuals from the latest eligible S-1, S-1/A or
         424B4 to EDGAR reports. Use ytd for cumulative interim amounts. Check
         period_days for weekly calendars and currency_confirmed before comparison.

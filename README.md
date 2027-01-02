@@ -56,6 +56,7 @@ These are computed locally from free data, so they work with no API key:
 | `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
 | `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
 | `bond-relative-value` / `get_bond_relative_value` | Caller bond terms or a constructed Treasury par reference: cash flows, clean/dirty prices, accrued, duration, convexity, DV01/key-rate DV01, G-spread vs the Treasury par curve, full-reprice rate shocks, yield-to-call/worst; identifier format-only, OAS not computed. |
+| `fixed-income-portfolio` / `get_fixed_income_portfolio` | Caller bond holdings aggregated: cash-flow ladder, rating/sector/maturity mix, key-rate DV01, weighted duration/yield/spread, benchmark differences, full-reprice stress P&L, coverage by weight with unpriced listed. |
 | `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `article-detail` / `get_article_detail` | Feed-native article ID resolved within its own feed; provider feeds are metadata-only with revisions-unavailable flag, caller-authorized licensed feed rows give versioned evidence; separate from R123 extracts. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -572,6 +573,7 @@ ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even
 ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitivities
 ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # private vs public peers
 ofclient bond-relative-value --tenor-years 10 # constructed Treasury par reference bond
+ofclient fixed-income-portfolio --inputs portfolio.json # bond portfolio ladder/mix/stress
 ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL # feed-native ID, metadata-only flag
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
@@ -2308,6 +2310,28 @@ complete call schedule; OAS is disclosed as not computed because no
 volatility model is supplied. Caller terms are not sent to
 providers or written to the shared cache, `illustrative: true`
 labels non-actual terms, and no investment conclusion is made.
+
+**Fixed-income portfolios.** `ofclient fixed-income-portfolio
+--inputs portfolio.json` or `get_fixed_income_portfolio(inputs)`
+aggregates caller holdings — bond terms plus par amount, market
+value or weight — priced by the bond engine above. The report
+carries the annual and quarterly cash-flow ladder (coupon and
+principal separately), credit mix by rating bucket (S&P/Fitch and
+Moody's grades mapped to AAA through CC/C/D, unrated stated),
+sector and maturity bucket, key-rate DV01 exposure by tenor,
+market-value-weighted modified duration, convexity, yield and
+spread, differences against a caller benchmark portfolio or an
+explicitly labelled Treasury par-bond proxy at the weighted-average
+maturity (sector and rating differences are null under the proxy,
+not zero), and stress P&L by full repricing under parallel,
+key-rate and spread-widening scenarios. Coverage is stated by
+portfolio weight: holdings that cannot be priced are listed with
+their reason, priced weights sum to `coverage_by_weight_pct`
+rather than being renormalised to 100, and ladder coverage is
+stated separately when a holding has weight but no par scale.
+Market values are dirty. Caller holdings are not sent to providers
+or written to the shared cache, `illustrative: true` labels
+non-actual positions, and no investment conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

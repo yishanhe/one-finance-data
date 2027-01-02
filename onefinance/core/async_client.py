@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.catalysts import CatalystCalendar
@@ -2173,6 +2174,17 @@ class AsyncOneFinanceClient:
         """Bond cash flows, prices, duration, spread and rate shocks."""
         return await asyncio.to_thread(
             self._client.get_bond_relative_value, inputs, no_cache=no_cache
+        )
+
+    async def get_fixed_income_portfolio(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FixedIncomePortfolio:
+        """Aggregate a caller fixed-income portfolio."""
+        return await asyncio.to_thread(
+            self._client.get_fixed_income_portfolio, inputs, no_cache=no_cache
         )
 
     async def get_treasury_curve(

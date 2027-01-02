@@ -7763,6 +7763,72 @@ def bond_relative_value(
         )
 
 
+@app.command("fixed-income-portfolio")
+def fixed_income_portfolio(
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON holdings: bond terms plus par/market value/weight. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Fixed-income portfolio aggregation over caller holdings.
+    --inputs supplies holdings with bond terms plus par amount,
+    market value or weight, an optional caller benchmark portfolio
+    and stress scenarios. The report aggregates the annual and
+    quarterly cash-flow ladder, credit mix by rating bucket, sector
+    and maturity bucket, key-rate DV01 exposure, weighted duration,
+    convexity, yield and spread, benchmark differences (caller
+    benchmark or a labelled Treasury par-bond proxy) and stress P&L
+    by full repricing under parallel, key-rate and spread-widening
+    scenarios. Coverage is stated by portfolio weight: unpriced
+    holdings are listed with reasons and priced weights sum to the
+    coverage percentage, never renormalised to 100. Caller holdings
+    are not sent to providers or cached in the shared layer. No
+    investment conclusion.
+
+    EXAMPLES
+      ofclient fixed-income-portfolio --inputs portfolio.json
+      ofclient fixed-income-portfolio --inputs portfolio.json --fields coverage_by_weight_pct,stress
+    """
+    from pathlib import Path
+
+    try:
+        if not path:
+            raise InvalidArgumentError("Supply --inputs with caller holdings.")
+        raw = json.loads(
+            sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        )
+        inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+        if not isinstance(inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_fixed_income_portfolio(inputs, no_cache=no_cache)
+        _emit(
+            make_envelope(
+                "fixed-income-portfolio",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("fixed-income-portfolio", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "fixed-income-portfolio",
+            InvalidArgumentError("Cannot read fixed-income-portfolio JSON."),
+        )
+
+
 @app.command("macro-search")
 def macro_search(
     query: str = typer.Argument(..., help="Name, alias, key or code, e.g. cpi"),

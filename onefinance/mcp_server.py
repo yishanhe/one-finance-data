@@ -2980,6 +2980,29 @@ def build_server(
         )
 
     @tool
+    def get_fixed_income_portfolio(
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Aggregate a caller fixed-income portfolio.
+
+        inputs.holdings carry bond terms plus par amount, market
+        value or weight. Returns the annual/quarterly cash-flow
+        ladder, rating/sector/maturity mix, key-rate DV01 exposure,
+        weighted duration/convexity/yield/spread, benchmark
+        differences (caller benchmark portfolio or labelled
+        Treasury par proxy) and stress P&L by full repricing.
+        Coverage is by portfolio weight; unpriced holdings are
+        listed and never renormalised away. No investment
+        conclusion.
+        """
+        return _call(
+            "fixed-income-portfolio",
+            lambda: c().get_fixed_income_portfolio(inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_treasury_curve(
         start: date | None = None,
         end: date | None = None,

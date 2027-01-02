@@ -707,7 +707,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R090 **Bond relative value** (Source)
   Support identifier resolution, cash flows, clean and dirty prices, accrued
   interest, duration, convexity, benchmark spread and rate shocks.
-- [ ] R091 **Fixed-income portfolios** (Source)
+- [x] R091 **Fixed-income portfolios** (Source)
   Aggregate cash-flow ladders, credit mix, key-rate exposure, benchmark
   differences and stress P&L with coverage by portfolio weight.
 - [ ] R092 **Swap curves** (Source)

@@ -2648,6 +2648,28 @@ volatility model is supplied. Caller terms are not sent to
 providers or written to the shared cache, `illustrative: true`
 labels non-actual terms, and no investment conclusion is made.
 
+**Fixed-income portfolios.** `ofclient fixed-income-portfolio
+--inputs portfolio.json` or `get_fixed_income_portfolio(inputs)`
+aggregates caller holdings — bond terms plus par amount, market
+value or weight — priced by the bond engine above. The report
+carries the annual and quarterly cash-flow ladder (coupon and
+principal separately), credit mix by rating bucket (S&P/Fitch and
+Moody's grades mapped to AAA through CC/C/D, unrated stated),
+sector and maturity bucket, key-rate DV01 exposure by tenor,
+market-value-weighted modified duration, convexity, yield and
+spread, differences against a caller benchmark portfolio or an
+explicitly labelled Treasury par-bond proxy at the weighted-average
+maturity (sector and rating differences are null under the proxy,
+not zero), and stress P&L by full repricing under parallel,
+key-rate and spread-widening scenarios. Coverage is stated by
+portfolio weight: holdings that cannot be priced are listed with
+their reason, priced weights sum to `coverage_by_weight_pct`
+rather than being renormalised to 100, and ladder coverage is
+stated separately when a holding has weight but no par scale.
+Market values are dirty. Caller holdings are not sent to providers
+or written to the shared cache, `illustrative: true` labels
+non-actual positions, and no investment conclusion is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

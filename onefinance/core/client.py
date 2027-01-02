@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.catalysts import CatalystCalendar
@@ -4643,6 +4644,32 @@ class OneFinanceClient:
         from onefinance.core.bond import build_bond_relative_value
 
         return build_bond_relative_value(self, inputs, no_cache=no_cache)
+
+    def get_fixed_income_portfolio(
+        self,
+        inputs: dict[str, Any] | None = None,
+        *,
+        no_cache: bool = False,
+    ) -> FixedIncomePortfolio:
+        """Aggregate a caller fixed-income portfolio.
+
+        Holdings carry bond terms plus par amount, market value or
+        weight; each is priced by the bond engine. The report gives
+        the annual and quarterly cash-flow ladder, credit mix by
+        rating bucket, sector and maturity bucket, key-rate DV01
+        exposure, market-value-weighted duration, convexity, yield
+        and spread, differences against a caller benchmark portfolio
+        or a labelled Treasury par-bond proxy, and stress P&L by
+        full repricing under parallel, key-rate and spread-widening
+        scenarios. Coverage is stated by portfolio weight: unpriced
+        holdings are listed with reasons and priced weights sum to
+        the coverage percentage, never renormalised to 100. Caller
+        holdings are not sent to providers or cached in the shared
+        layer. No investment conclusion.
+        """
+        from onefinance.core.bond_portfolio import build_fixed_income_portfolio
+
+        return build_fixed_income_portfolio(self, inputs, no_cache=no_cache)
 
     def get_treasury_curve(
         self,

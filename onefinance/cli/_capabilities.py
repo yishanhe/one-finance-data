@@ -63,6 +63,7 @@ _FRESHNESS: dict[str, str] = {
     "macro-series": "A",
     "treasury": "A",
     "bond-relative-value": "A",
+    "fixed-income-portfolio": "A",
     "earnings-date": "A",
     "estimates": "A",
     "consensus-sources": "A",
@@ -318,6 +319,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
     "search": ["ofclient search apple"],
+    "fixed-income-portfolio": [
+        "ofclient fixed-income-portfolio --inputs portfolio.json",
+        "ofclient fixed-income-portfolio --inputs portfolio.json "
+        "--fields coverage_by_weight_pct,stress",
+    ],
     "bond-relative-value": [
         "ofclient bond-relative-value --tenor-years 10",
         "ofclient bond-relative-value --inputs bond.json --fields clean_price,benchmark",
@@ -1382,6 +1388,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.article_detail import ArticleDetail
     from onefinance.core.bands import ValuationBands
     from onefinance.core.bond import BondRelativeValue
+    from onefinance.core.bond_portfolio import FixedIncomePortfolio
     from onefinance.core.brief import MorningBrief
     from onefinance.core.buyer_candidates import BuyerCandidates
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
@@ -1546,6 +1553,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "lbo-scenarios": LboScenarios,
         "private-benchmark": PrivateBenchmark,
         "bond-relative-value": BondRelativeValue,
+        "fixed-income-portfolio": FixedIncomePortfolio,
         "article-detail": ArticleDetail,
         "snapshot": TickerSnapshot,
     }
@@ -2307,6 +2315,40 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "schedule; OAS disclosed as not computed. Caller terms are "
                 "not sent to providers or cached in the shared layer; no "
                 "investment conclusion.",
+            )
+        if name == "fixed-income-portfolio":
+            from onefinance.core.bond_portfolio import (
+                BenchmarkDifferences,
+                HoldingRow,
+                KeyRateExposureRow,
+                LadderBucket,
+                MixBucket,
+                PortfolioInputs,
+                StressResult,
+            )
+
+            base.update(
+                python_method="get_fixed_income_portfolio",
+                mcp_tool="get_fixed_income_portfolio",
+                input_schema=PortfolioInputs.model_json_schema(),
+                holding_fields=describe(HoldingRow)["fields"],
+                ladder_fields=describe(LadderBucket)["fields"],
+                mix_fields=describe(MixBucket)["fields"],
+                key_rate_fields=describe(KeyRateExposureRow)["fields"],
+                benchmark_difference_fields=describe(BenchmarkDifferences)["fields"],
+                stress_fields=describe(StressResult)["fields"],
+                statuses=["ok", "partial"],
+                coverage="Caller holdings (bond terms plus par amount, market "
+                "value or weight) priced by the bond engine: annual/quarterly "
+                "cash-flow ladder, rating-bucket/sector/maturity credit mix, "
+                "key-rate DV01 exposure, market-value-weighted duration, "
+                "convexity, yield and spread, benchmark differences against a "
+                "caller benchmark portfolio or a labelled Treasury par-bond "
+                "proxy, and stress P&L by full repricing under parallel, "
+                "key-rate and spread-widening scenarios. Coverage by "
+                "portfolio weight with unpriced holdings listed, never "
+                "renormalised; caller holdings are not sent to providers or "
+                "cached in the shared layer; no investment conclusion.",
             )
         if name == "private-benchmark":
             from onefinance.core.private_benchmark import (

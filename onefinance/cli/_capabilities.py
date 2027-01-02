@@ -219,7 +219,7 @@ _EXAMPLES: dict[str, list[str]] = {
     "insiders": [
         "ofclient insiders AAPL --since 2024-01-01",
         "ofclient insiders AAPL --activity --codes P,S --filings 10",
-        "ofclient insiders AAPL --activity --as-of 2022-08-22 --filings 2",
+        "ofclient insiders AAPL --activity --as-of 2022-08-22 --filings 2 --max-archives 8",
     ],
     "ratios": [
         "ofclient ratios AAPL --period annual",
@@ -1608,6 +1608,7 @@ def _output_contract(name: str) -> dict[str, Any]:
                 FormRow,
                 InsiderActivity,
                 InsiderCluster,
+                OwnershipSnapshot,
                 OwnershipTransaction,
                 ReportingOwner,
             )
@@ -1618,6 +1619,9 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["row_reference_fields"] = describe(FormRow)["fields"]
             base["owner_fields"] = describe(ReportingOwner)["fields"]
             base["cluster_fields"] = describe(InsiderCluster)["fields"]
+            base["ownership_snapshot_fields"] = describe(OwnershipSnapshot)["fields"]
+            base["coverage_fields"] = describe(m.SecSubmissionsCoverage)["fields"]
+            base["unsearched_range_fields"] = describe(m.UnsearchedRange)["fields"]
         if name == "filing-tables":
             from onefinance.core.debt import (
                 ConversionShares,

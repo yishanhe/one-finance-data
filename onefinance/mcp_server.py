@@ -1648,14 +1648,19 @@ def build_server(
         filings: int = 10,
         offset: int = 0,
         limit: int = 30,
+        max_archives: int = 8,
         no_cache: bool = False,
     ) -> dict[str, Any]:
-        """Inspect 1 to 50 recent SEC Form 4 filings with transaction codes and owners.
+        """Inspect 1 to 50 SEC Form 4 filings with transaction codes and owners.
 
-        Filter transaction dates inclusively. as_of limits filing acceptance through
-        the New York date. P,S may include private trades. Inspect unresolved_amendments,
-        failures and more_filings. Matched 4/A lines replace originals. Duplicate reports
-        count once in net_usd. plan_net_usd requires linked 10b5-1 footnotes.
+        Filter transaction dates inclusively. as_of is the stable cutoff for
+        filing acceptance (New York date) and archive paging; max_archives
+        (0-50) bounds older SEC archive files read. P,S may include private
+        trades. Inspect coverage.unsearched_ranges, unresolved_amendments,
+        failures, more_filings and ownership_snapshot revision status.
+        Matched 4/A lines replace originals; paged_originals lists originals
+        fetched from older filings. Duplicate reports count once in net_usd.
+        plan_net_usd requires linked 10b5-1 footnotes.
         """
         return _call(
             "insiders",
@@ -1668,6 +1673,7 @@ def build_server(
                 filings=filings,
                 offset=offset,
                 limit=limit,
+                max_archives=max_archives,
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),

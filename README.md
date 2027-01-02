@@ -2161,9 +2161,12 @@ The EV calculation uses those timestamps for equity value.
 
 **Insider transactions.** Use `ofclient insiders AAPL --activity --codes P,S`
 to inspect matched Form 4/A corrections, duplicate reports and linked
-10b5-1 footnotes. Check `unresolved_amendments` and `more_filings` before
-using `net_usd`. The [Form 4 activity guide](docs/cli-usage.md#form-4-activity)
-explains the difference between the full sample and `plan_net_usd`.
+10b5-1 footnotes. Older filings page through SEC archives under the
+`--as-of` cutoff (`--max-archives` bounds the files read). Check
+`coverage.unsearched_ranges`, `unresolved_amendments`, `more_filings` and
+`ownership_snapshot` revision status before using `net_usd`. The
+[Form 4 activity guide](docs/cli-usage.md#form-4-activity) explains the
+difference between the full sample and `plan_net_usd`.
 
 **Dated research evidence.** Use `ofclient snapshot AAPL --as-of 2026-12-30`,
 `get_snapshot("AAPL", as_of="2026-12-30")` or MCP `get_ticker_snapshot`

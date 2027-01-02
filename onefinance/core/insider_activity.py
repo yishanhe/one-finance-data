@@ -16,7 +16,12 @@ from lxml import etree  # type: ignore[import-untyped]
 from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
-from onefinance.core.models import FinanceModel, SecFiling, SecFilingDocument
+from onefinance.core.models import (
+    FinanceModel,
+    SecFiling,
+    SecFilingDocument,
+    SecSubmissionsCoverage,
+)
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -119,6 +124,32 @@ class InsiderCluster(FinanceModel):
     accessions: list[str]
 
 
+class OwnershipSnapshot(FinanceModel):
+    """Latest reported post-trade balance for one owner set and position.
+
+    ``revision_status`` is ``revised`` when a matched 4/A line feeds the
+    snapshot, ``unresolved_amendment`` when an unmatched 4/A covers the same
+    owners and security, and ``as_filed`` otherwise. ``chain_status`` checks
+    consecutive ``shares_after`` values against the intervening signed share
+    counts: ``consistent``, ``gap`` (the sample cannot reconcile the balance,
+    which missing intervening filings can also cause) or ``unverified``.
+    """
+
+    owner_ciks: list[str]
+    security: str
+    derivative: bool
+    ownership: str | None
+    ownership_detail: str | None
+    shares_after: float | None
+    trade_date: date
+    filing_date: date
+    accession: str
+    revision_status: str
+    chain_status: str
+    discrepancy_shares: float | None
+    cross_checked: bool
+
+
 class InsiderActivity(FinanceModel):
     symbol: str
     since: date | None
@@ -145,14 +176,24 @@ class InsiderActivity(FinanceModel):
     offset: int
     next_offset: int | None
     transactions: list[OwnershipTransaction]
+    coverage: SecSubmissionsCoverage
+    paged_originals: list[str] = []
+    ownership_snapshot: list[OwnershipSnapshot] = []
 
     def metadata(self) -> dict[str, Any]:
+        complete = (
+            self.coverage.history_complete
+            and not self.more_filings
+            and not self.failures
+            and not self.unresolved_amendments
+        )
         return dict(
             sources=["edgar"],
             rows=len(self.transactions),
-            coverage="recent_submissions",
-            data_quality="partial",
-            history_complete=False,
+            coverage=self.coverage.scope,
+            data_quality="complete" if complete else "partial",
+            history_complete=complete,
+            submissions_coverage=self.coverage.model_dump(mode="json"),
         )
 
 
@@ -173,12 +214,19 @@ def filters(
     filings: int,
     offset: int,
     limit: int,
+    max_archives: int = 8,
 ) -> tuple[date | None, date | None, date | None, list[str]]:
     start, end, cutoff = _date(since), _date(until), _date(as_of)
     if start and end and start > end:
         raise InvalidArgumentError("since must not follow until.")
     if not 1 <= filings <= 50 or offset < 0 or not 1 <= limit <= 200:
         raise InvalidArgumentError("Use 1 to 50 filings, nonnegative offset and 1 to 200 rows.")
+    if (
+        isinstance(max_archives, bool)
+        or not isinstance(max_archives, int)
+        or not (0 <= max_archives <= 50)
+    ):
+        raise InvalidArgumentError("Use 0 to 50 SEC archive files.")
     selected = sorted({s.strip().upper() for s in codes.split(",")}) if codes is not None else []
     if any(code not in _CODES for code in selected):
         raise InvalidArgumentError("Supply comma-separated SEC transaction codes such as P,S.")
@@ -501,6 +549,85 @@ def _raw_url(f: SecFiling) -> str:
     return match[1] + match[4]
 
 
+def _ownership_snapshot(
+    rows: list[OwnershipTransaction],
+    revisions: dict[str, _Report],
+    unresolved: dict[str, str],
+) -> list[OwnershipSnapshot]:
+    """Latest post-trade balance per position, checked against revisions."""
+    pending = [
+        row
+        for accession, report in revisions.items()
+        if accession in unresolved
+        for row in report.rows
+    ]
+    groups: dict[tuple[Any, ...], list[OwnershipTransaction]] = defaultdict(list)
+    for row in rows:
+        if row.duplicate_of:
+            continue
+        key = (
+            _owners(row),
+            row.security.casefold(),
+            row.derivative,
+            row.ownership,
+            row.ownership_detail,
+        )
+        groups[key].append(row)
+    snapshot = []
+    for (owners, _security, derivative, ownership, detail), group in groups.items():
+        ordered = sorted(group, key=lambda r: (r.trade_date, r.filing_date, r.accession, r.row))
+        latest = ordered[-1]
+        checked = False
+        discrepancy: float | None = None
+        for prior, current in zip(ordered, ordered[1:], strict=False):
+            if prior.shares_after is None or current.shares_after is None or current.shares is None:
+                continue
+            checked = True
+            expected = Decimal(str(prior.shares_after)) + Decimal(str(current.shares)) * (
+                1 if current.direction == "A" else -1
+            )
+            gap = abs(Decimal(str(current.shares_after)) - expected)
+            if gap > Decimal("0.001"):
+                discrepancy = max(discrepancy or 0.0, float(gap))
+        if any(
+            _owners(row) & owners
+            and row.security.casefold() == latest.security.casefold()
+            and row.derivative == derivative
+            for row in pending
+        ):
+            revision_status = "unresolved_amendment"
+        elif any(row.replaces for row in ordered):
+            revision_status = "revised"
+        else:
+            revision_status = "as_filed"
+        chain_status = (
+            "gap" if discrepancy is not None else "consistent" if checked else "unverified"
+        )
+        snapshot.append(
+            OwnershipSnapshot(
+                owner_ciks=sorted(owners),
+                security=latest.security,
+                derivative=derivative,
+                ownership=ownership,
+                ownership_detail=detail,
+                shares_after=latest.shares_after,
+                trade_date=latest.trade_date,
+                filing_date=latest.filing_date,
+                accession=latest.accession,
+                revision_status=revision_status,
+                chain_status=chain_status,
+                discrepancy_shares=discrepancy,
+                cross_checked=(
+                    latest.shares_after is not None
+                    and revision_status != "unresolved_amendment"
+                    and chain_status == "consistent"
+                ),
+            )
+        )
+    snapshot.sort(key=lambda s: (s.trade_date, s.accession), reverse=True)
+    return snapshot
+
+
 def build_activity(
     client: OneFinanceClient,
     symbol: str,
@@ -512,10 +639,26 @@ def build_activity(
     offset: int,
     limit: int,
     no_cache: bool,
+    max_archives: int = 8,
 ) -> InsiderActivity:
     symbol = normalize_symbol(symbol)
-    start, end, cutoff, selected = filters(since, until, as_of, codes, filings, offset, limit)
-    reports = client.get_sec_filings(symbol, form="4,4/A", provider="edgar", no_cache=no_cache)
+    start, end, cutoff, selected = filters(
+        since, until, as_of, codes, filings, offset, limit, max_archives
+    )
+    # R132 archive search. ``until=cutoff`` is the stable cutoff: filings
+    # accepted after as_of never enter, so paging older filings with the same
+    # as_of returns the same window. Coverage discloses unsearched ranges.
+    found = client.get_sec_filing_history(
+        symbol,
+        form="4,4/A",
+        since=start,
+        until=cutoff,
+        limit=filings,
+        max_archives=max_archives,
+        no_cache=no_cache,
+    )
+    coverage = found.coverage
+    reports = found.filings
     eligible: dict[str, SecFiling] = {}
     failures = {}
     for f in reports:
@@ -540,31 +683,36 @@ def build_activity(
     unresolved: dict[str, str] = {}
     first_error: FinanceError | None = None
     last_request = 0.0
+
+    def load(f: SecFiling) -> _Report:
+        nonlocal last_request
+        url = _raw_url(f)
+
+        def fetch(
+            provider: BaseProvider, filing: SecFiling = f, xml_url: str = url
+        ) -> SecFilingDocument:
+            nonlocal last_request
+            delay = last_request + 0.11 - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            last_request = time.monotonic()
+            return provider.get_sec_filing_text(filing.model_copy(update={"url": xml_url}))
+
+        doc: SecFilingDocument = client._cached_fetch(
+            cache_key=make_key("sec_ownership_xml", symbol=symbol, url=url),
+            symbol=symbol,
+            endpoint="sec_filing_text",
+            provider_name="edgar",
+            no_cache=no_cache,
+            fetch_fn=fetch,
+        )
+        return _parse(f, doc)
+
     for accession, f in list(eligible.items())[:filings]:
         if f.form_type == "4/A":
             amendments.append(accession)
         try:
-            url = _raw_url(f)
-
-            def fetch(
-                provider: BaseProvider, filing: SecFiling = f, xml_url: str = url
-            ) -> SecFilingDocument:
-                nonlocal last_request
-                delay = last_request + 0.11 - time.monotonic()
-                if delay > 0:
-                    time.sleep(delay)
-                last_request = time.monotonic()
-                return provider.get_sec_filing_text(filing.model_copy(update={"url": xml_url}))
-
-            doc: SecFilingDocument = client._cached_fetch(
-                cache_key=make_key("sec_ownership_xml", symbol=symbol, url=url),
-                symbol=symbol,
-                endpoint="sec_filing_text",
-                provider_name="edgar",
-                no_cache=no_cache,
-                fetch_fn=fetch,
-            )
-            parsed = _parse(f, doc)
+            parsed = load(f)
         except FinanceError as exc:
             first_error = first_error or exc
             failures[accession] = exc.effective_code
@@ -582,14 +730,73 @@ def build_activity(
         else:
             scanned.append(accession)
             originals[accession] = parsed
-    if not scanned and first_error:
-        raise first_error
-    if not scanned and failures:
-        raise InsufficientDataError("No verifiable Form 4 XML in the selected window.")
     replacements: dict[FormRow, OwnershipTransaction] = {}
     for accession, amendment in reversed(revisions.items()):
         if reason := _correct(originals, amendment, replacements):
             unresolved[accession] = reason
+    # Page older filings for amendments whose original fell outside the
+    # budget or before ``since``: search the original submission date through
+    # the archives, still bounded by the as_of cutoff. Fetched originals are
+    # disclosed in paged_originals and do not consume the filings budget.
+    paged_originals: list[str] = []
+    for accession, reason in list(unresolved.items()):
+        pending_amendment = revisions.get(accession)
+        if (
+            reason != "original_not_found"
+            or pending_amendment is None
+            or not pending_amendment.original_date
+        ):
+            continue
+        try:
+            older = client.get_sec_filing_history(
+                symbol,
+                form="4",
+                since=pending_amendment.original_date,
+                until=pending_amendment.original_date,
+                limit=10,
+                max_archives=max_archives,
+                no_cache=no_cache,
+            )
+        except FinanceError as exc:
+            failures[accession] = exc.effective_code
+            continue
+        fetched = 0
+        for candidate in older.filings:
+            if fetched >= 5:
+                break
+            if (
+                not candidate.accession
+                or candidate.accession in originals
+                or candidate.form_type != "4"
+                or candidate.filing_date != pending_amendment.original_date
+            ):
+                continue
+            if cutoff and (
+                not candidate.accepted_at
+                or not candidate.accepted_at.tzinfo
+                or candidate.accepted_at.astimezone(ZoneInfo("America/New_York")).date() > cutoff
+            ):
+                continue
+            fetched += 1
+            try:
+                originals[candidate.accession] = load(candidate)
+            except FinanceError as exc:
+                failures[candidate.accession] = exc.effective_code
+                continue
+            except (ValueError, etree.XMLSyntaxError):
+                failures[candidate.accession] = "unverified_form"
+                continue
+            paged_originals.append(candidate.accession)
+        if reason := _correct(originals, pending_amendment, replacements):
+            unresolved[accession] = reason
+            if not older.coverage.request_satisfied:
+                failures[accession] = "original_search_incomplete"
+        else:
+            del unresolved[accession]
+    if not originals and first_error:
+        raise first_error
+    if not originals and failures:
+        raise InsufficientDataError("No verifiable Form 4 XML in the selected window.")
     rows = [
         replacements.get(r.reference(), r)
         for report in originals.values()
@@ -607,7 +814,7 @@ def build_activity(
     planned = [r for r in priced if r.plan_footnotes or r.reference() in plan_refs]
 
     def net(trades: list[OwnershipTransaction]) -> float | None:
-        if not trades or unpriced or unresolved or failures:
+        if not trades or unpriced or unresolved or failures or not coverage.request_satisfied:
             return None
         return float(sum(Decimal(str(r.signed_usd)) for r in trades))
 
@@ -643,7 +850,7 @@ def build_activity(
         plan_transactions=len(planned),
         plan_net_usd=net(planned),
         failures=failures,
-        more_filings=len(eligible) > filings,
+        more_filings=len(eligible) > filings or bool(coverage.unsearched_ranges),
         code_counts=dict(Counter(r.code for r in rows)),
         distinct_owners=len({o.cik for r in rows for o in r.owners}),
         buyers=len(sides["P"]),
@@ -656,4 +863,7 @@ def build_activity(
         offset=offset,
         next_offset=offset + limit if offset + limit < len(rows) else None,
         transactions=rows[offset : offset + limit],
+        coverage=coverage,
+        paged_originals=paged_originals,
+        ownership_snapshot=_ownership_snapshot(rows, revisions, unresolved),
     )

@@ -1408,13 +1408,28 @@ class OneFinanceClient:
         filings: int = 10,
         offset: int = 0,
         limit: int = 30,
+        max_archives: int = 8,
         no_cache: bool = False,
     ) -> InsiderActivity:
-        """Review EDGAR Form 4 XML. Filter transaction dates separately from filing availability."""
+        """Review EDGAR Form 4 XML, paging SEC archives under a stable as_of cutoff.
+
+        Filter transaction dates separately from filing availability. Check
+        coverage.unsearched_ranges, unresolved_amendments and the ownership
+        snapshot revision status before using net_usd."""
         from onefinance.core.insider_activity import build_activity
 
         return build_activity(
-            self, symbol, since, until, as_of, codes, filings, offset, limit, no_cache
+            self,
+            symbol,
+            since,
+            until,
+            as_of,
+            codes,
+            filings,
+            offset,
+            limit,
+            no_cache,
+            max_archives,
         )
 
     def get_insider_trades(

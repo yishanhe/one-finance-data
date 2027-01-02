@@ -2272,6 +2272,9 @@ def insiders(
     limit: int | None = typer.Option(
         None, "--limit", help="Activity page size, 1 to 200 (default 30)."
     ),
+    max_archives: int | None = typer.Option(
+        None, "--max-archives", help="Activity SEC archive files to read, 0 to 50 (default 8)."
+    ),
     no_cache: bool = no_cache_option(),
     provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
     fmt: str = output_option(),
@@ -2284,8 +2287,10 @@ def insiders(
     Fetch insider trades or inspect SEC Form 4 XML with --activity.
 
     Activity filters apply before paging. P/S can include private trades.
-    Matched 4/A rows replace original transactions. Check more_filings,
-    unresolved_amendments and failures before interpreting the net.
+    Matched 4/A rows replace original transactions. Older filings page
+    through SEC archives under the --as-of cutoff; check
+    coverage.unsearched_ranges, more_filings, unresolved_amendments and
+    ownership_snapshot revision status before interpreting the net.
     plan_net_usd includes only trades with linked 10b5-1 evidence.
 
     EXAMPLES
@@ -2300,12 +2305,13 @@ def insiders(
         skip = 0 if offset is None else offset
         size = 30 if limit is None else limit
         if not activity and any(
-            v is not None for v in (until, as_of, codes, filings, offset, limit)
+            v is not None for v in (until, as_of, codes, filings, offset, limit, max_archives)
         ):
             raise InvalidArgumentError("Use --activity for Form 4 filters and pagination.")
         if activity and provider not in (None, "edgar"):
             raise InvalidArgumentError("Form 4 activity requires EDGAR.")
-        since_d, _, _, _ = filters(since, until, as_of, codes, count, skip, size)
+        archives = 8 if max_archives is None else max_archives
+        since_d, _, _, _ = filters(since, until, as_of, codes, count, skip, size, archives)
         client = _make_client(config)
         if dry_run or _env_bool("OFCLIENT_DRY_RUN"):
             from onefinance.cache.keys import make_key
@@ -2319,7 +2325,8 @@ def insiders(
                             "provider": "edgar",
                             "activity": True,
                             "max_documents": count,
-                            "requests": ["sec_filings", "sec_filing_text"],
+                            "max_archives": archives,
+                            "requests": ["sec_submissions", "sec_filing_text"],
                         },
                     )
                 )
@@ -2338,6 +2345,7 @@ def insiders(
                     filings=count,
                     offset=skip,
                     limit=size,
+                    max_archives=archives,
                     no_cache=no_cache,
                 )
             _emit(

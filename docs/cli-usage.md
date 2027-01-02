@@ -2471,29 +2471,50 @@ contexts, table coordinates and dimensions before comparing figures.
 ```bash
 ofclient insiders AAPL --activity --since 2026-10-01 --until 2026-12-30 --as-of 2026-12-31 --filings 20
 ofclient insiders AAPL --activity --codes P,S --offset 0 --limit 10
-ofclient insiders AAPL --activity --as-of 2022-08-22 --filings 2
+ofclient insiders AAPL --activity --as-of 2022-08-22 --filings 2 --max-archives 8
 ```
 
 Use `get_insider_activity` from Python, Async or MCP. The default CLI and
-`get_insider_trades` retain their provider-based list. Activity uses recent
-EDGAR submissions for the issuer CIK, which can include other share classes.
-Check the reported security and symbol. Each row links to a raw XML table
-by accession, `derivative` and zero-based `row`.
+`get_insider_trades` retain their provider-based list. Activity searches
+EDGAR submissions for the issuer CIK, paging older archive files (bounded by
+`--max-archives`, default 8, at most 50) when the recent window cannot fill
+the filing budget or reach `--since`. `--as-of` is the stable cutoff for that
+paging: filings accepted after it never enter, so repeating a query with the
+same `--as-of` returns the same window. The issuer CIK can include other
+share classes. Check the reported security and symbol. Each row links to a
+raw XML table by accession, `derivative` and zero-based `row`.
+`coverage` (mirrored in `metadata.submissions_coverage`) reports the searched
+scope and `unsearched_ranges` with reasons such as `target_satisfied` (older
+filings beyond the budget) or `archive_fetch_failed`; an unsatisfied coverage
+request leaves `net_usd` unknown.
 
 - `--as-of` requires a known acceptance time and limits the filing date,
   acceptance and transaction through the end of the New York date, including
   after-hours filings. `--filings` examines the latest 1–50 eligible filings
   (default 10). `--since` and `--until` bound trade dates inclusively.
-  A late filing can disclose an earlier trade. Inspect `more_filings` and
-  `scanned` even for an empty result. History is always partial.
+  A late filing can disclose an earlier trade. Inspect `more_filings`,
+  `scanned` and `coverage.unsearched_ranges` even for an empty result.
+  History is complete only when `metadata.history_complete` is true.
 - A [Form 4/A correction](https://www.sec.gov/files/form4.pdf) can cover
   individual lines. The client requires the original filing date, issuer,
   owners, acceptance order, explicit correction text and a unique match for
   every revised line. `replaces` links to the original XML row and
   `correction_note` gives the explanation. Other original lines remain.
   Missing originals, ambiguous matches and unsupported changes appear in
-  `unresolved_amendments`. Increase `--filings` if the original falls
-  outside the sample. Both originals and amendments use the filing budget.
+  `unresolved_amendments`. When the original falls outside the sample, the
+  client pages older filings by the original submission date through the
+  archives (still under the `--as-of` cutoff) and lists fetched originals in
+  `paged_originals`; those do not consume the filing budget. Originals and
+  amendments inside the sample both use the filing budget.
+- `ownership_snapshot` gives the latest reported post-trade balance per
+  owner set, security and ownership nature, checked against revision status:
+  `revised` when a matched 4/A line feeds it, `unresolved_amendment` when an
+  unmatched 4/A covers the same owners and security, otherwise `as_filed`.
+  `chain_status` reconciles consecutive `shares_after` values against the
+  signed share counts (`consistent`, `gap` with `discrepancy_shares`, or
+  `unverified`); a gap can also mean intervening filings outside the sample.
+  `cross_checked` requires a known balance, no unresolved amendment and a
+  consistent chain. An unknown balance stays null, never zero.
 - Code and date filters precede aggregation and paging. Follow `next_offset`
   with unchanged filters (default 30 rows, maximum 200). The feed can change
   between requests. Counts and net cover the full filtered sample.

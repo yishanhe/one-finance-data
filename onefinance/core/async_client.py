@@ -801,9 +801,14 @@ class AsyncOneFinanceClient:
         filings: int = 10,
         offset: int = 0,
         limit: int = 30,
+        max_archives: int = 8,
         no_cache: bool = False,
     ) -> InsiderActivity:
-        """Review EDGAR Form 4 XML. Filter transaction dates separately from filing availability."""
+        """Review EDGAR Form 4 XML, paging SEC archives under a stable as_of cutoff.
+
+        Filter transaction dates separately from filing availability. Check
+        coverage.unsearched_ranges, unresolved_amendments and the ownership
+        snapshot revision status before using net_usd."""
         return await asyncio.to_thread(
             self._client.get_insider_activity,
             symbol,
@@ -814,6 +819,7 @@ class AsyncOneFinanceClient:
             filings=filings,
             offset=offset,
             limit=limit,
+            max_archives=max_archives,
             no_cache=no_cache,
         )
 

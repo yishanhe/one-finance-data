@@ -1,3 +1,4 @@
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -6,7 +7,13 @@ import pytest
 
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import InvalidArgumentError
-from onefinance.core.models import SecFiling, SecFilingDocument
+from onefinance.core.models import (
+    SecFiling,
+    SecFilingDocument,
+    SecSubmissionsCoverage,
+    SecSubmissionsResult,
+    UnsearchedRange,
+)
 from onefinance.providers.edgar import SecEdgarProvider
 from tests.unit.test_cli_cache_metadata import invoke
 from tests.unit.test_exhibits import FILING, doc
@@ -26,7 +33,60 @@ def filing(number: int) -> SecFiling:
     )
 
 
-def transaction(code: str, price: str = "2.15", note: bool = False) -> str:
+def submissions(
+    reports: list[SecFiling],
+    *,
+    unsearched: list[UnsearchedRange] | None = None,
+    satisfied: bool = True,
+) -> Callable[..., SecSubmissionsResult]:
+    """Emulate the R132 archive search over a fixed filing list."""
+
+    def fetch(
+        symbol: str,
+        *,
+        forms: Collection[str] | None = None,
+        since: date | None = None,
+        until: date | None = None,
+        accession: str | None = None,
+        min_matches: int | None = None,
+        include_archives: bool | None = None,
+        max_archive_requests: int = 8,
+    ) -> SecSubmissionsResult:
+        rows, seen = [], set()
+        for f in reports:
+            if forms and f.form_type.upper() not in {x.upper() for x in forms}:
+                continue
+            if since and f.filing_date < since or until and f.filing_date > until:
+                continue
+            if f.accession in seen:
+                continue
+            seen.add(f.accession)
+            rows.append(f)
+        ranges = unsearched
+        if ranges is None:
+            ranges = (
+                [UnsearchedRange(reason="target_satisfied", archive_count=1)]
+                if min_matches and len(rows) > min_matches
+                else []
+            )
+        coverage = SecSubmissionsCoverage(
+            cik="0000000123",
+            cik_verified=True,
+            scope="recent_and_archives" if max_archive_requests else "recent_only",
+            max_archive_requests=max_archive_requests,
+            request_satisfied=satisfied,
+            history_complete=satisfied and not ranges,
+            gaps=[] if satisfied else ["archive_fetch_failed"],
+            unsearched_ranges=ranges,
+        )
+        return SecSubmissionsResult(
+            symbol=symbol, cik="0000000123", filings=rows, coverage=coverage
+        )
+
+    return fetch
+
+
+def transaction(code: str, price: str = "2.15", note: bool = False, after: str = "92") -> str:
     base = "derivative" if code == "M" else "nonDerivative"
     direction = "D" if code in ("S", "F") else "A"
     ref = '<footnoteId id="t"/>' if note else ""
@@ -44,7 +104,7 @@ def transaction(code: str, price: str = "2.15", note: bool = False) -> str:
         <transactionPricePerShare><value>{price}</value></transactionPricePerShare>
         <transactionAcquiredDisposedCode><value>{direction}</value></transactionAcquiredDisposedCode>
         </transactionAmounts>
-        <postTransactionAmounts><sharesOwnedFollowingTransaction><value>92</value>
+        <postTransactionAmounts><sharesOwnedFollowingTransaction><value>{after}</value>
         </sharesOwnedFollowingTransaction></postTransactionAmounts>
         <ownershipNature><directOrIndirectOwnership><value>D</value>
         </directOrIndirectOwnership></ownershipNature></{base}Transaction>"""
@@ -109,7 +169,9 @@ async def test_activity_aggregates_before_paging_and_separates_tax_sales(tmp_pat
     p = SecEdgarProvider()
     with (
         OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
-        patch.object(p, "get_sec_filings", return_value=[filing(i) for i in (3, 2, 2, 1)]),
+        patch.object(
+            p, "get_sec_submissions", side_effect=submissions([filing(i) for i in (3, 2, 2, 1)])
+        ),
         patch.object(p, "get_sec_filing_text", side_effect=xml),
     ):
         page = c.get_insider_activity(
@@ -133,7 +195,10 @@ async def test_activity_aggregates_before_paging_and_separates_tax_sales(tmp_pat
         assert by_category["grant_or_award"].url.endswith("/000000012326000001/form4.xml")
         assert not c.get_insider_activity("ABC", since="2026-01-02").transactions
         cli = invoke(c, ["insiders", "ABC", "--activity", "--codes", "p", "--limit", "1"])
-        assert cli["metadata"]["history_complete"] is False
+        assert cli["metadata"]["history_complete"] is True
+        assert cli["metadata"]["submissions_coverage"]["scope"] == "recent_and_archives"
+        assert cli["data"]["coverage"]["unsearched_ranges"] == []
+        assert cli["data"]["ownership_snapshot"]
         assert cli["data"]["next_offset"] == 1 and cli["data"]["net_usd"] == 64.5
         result = await build_server(c).call_tool(
             "get_insider_activity", {"symbol": "ABC", "codes": "P", "offset": 1}
@@ -165,7 +230,7 @@ def test_missing_prices_amendments_and_unverified_forms_suppress_net(tmp_path: P
     p = SecEdgarProvider()
     with (
         OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
-        patch.object(p, "get_sec_filings", return_value=reports),
+        patch.object(p, "get_sec_submissions", side_effect=submissions(reports)),
         patch.object(p, "get_sec_filing_text", side_effect=xml),
     ):
         assert c.get_insider_activity("ABC", filings=1).more_filings
@@ -185,6 +250,10 @@ def test_missing_prices_amendments_and_unverified_forms_suppress_net(tmp_path: P
             c.get_insider_activity("ABC", codes="P,buy")
         with pytest.raises(InvalidArgumentError):
             c.get_insider_activity("ABC", since="2026-01-03", until="2026-01-01")
+        with pytest.raises(InvalidArgumentError):
+            c.get_insider_activity("ABC", max_archives=51)
+        with pytest.raises(InvalidArgumentError):
+            c.get_insider_activity("ABC", max_archives=-1)
 
 
 @pytest.mark.parametrize(
@@ -221,7 +290,7 @@ def test_amendment_corrects_only_linked_rows_as_of_acceptance(
     p = SecEdgarProvider()
     with (
         OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
-        patch.object(p, "get_sec_filings", return_value=[amended, original]),
+        patch.object(p, "get_sec_submissions", side_effect=submissions([amended, original])),
         patch.object(p, "get_sec_filing_text", side_effect=xml),
     ):
         assert c.get_insider_activity("ABC", as_of="2026-01-02").net_usd == 10
@@ -238,8 +307,17 @@ def test_amendment_corrects_only_linked_rows_as_of_acceptance(
             assert sale.replaces.accession == original.accession
             assert sale.plan_footnotes == ["t"] and sale.accession == amended.accession
             partial = c.get_insider_activity("ABC", filings=1)
-            assert partial.unresolved_amendments == {amended.accession: "original_not_found"}
-            assert partial.more_filings and partial.net_usd is None
+            assert partial.paged_originals == [original.accession]
+            assert partial.more_filings
+            assert partial.coverage.unsearched_ranges[0].reason == "target_satisfied"
+            if reason:
+                assert partial.unresolved_amendments == {amended.accession: reason}
+                assert partial.net_usd is None
+            else:
+                assert not partial.unresolved_amendments and partial.net_usd == 20
+                snapshot = partial.ownership_snapshot[0]
+                assert snapshot.revision_status == "revised"
+                assert snapshot.accession == amended.accession
 
 
 @pytest.mark.parametrize("indirect", [False, True])
@@ -267,7 +345,9 @@ def test_shared_position_counts_once_without_collapsing_independent_fills(
     p = SecEdgarProvider()
     with (
         OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
-        patch.object(p, "get_sec_filings", return_value=[filing(i) for i in (3, 2, 1)]),
+        patch.object(
+            p, "get_sec_submissions", side_effect=submissions([filing(i) for i in (3, 2, 1)])
+        ),
         patch.object(p, "get_sec_filing_text", side_effect=xml),
     ):
         result = c.get_insider_activity("ABC")
@@ -277,3 +357,75 @@ def test_shared_position_counts_once_without_collapsing_independent_fills(
         duplicate = result.transactions[-1]
         assert duplicate.duplicate_of and duplicate.duplicate_of.accession == filing(2).accession
         assert duplicate.signed_usd is None
+
+
+def test_unsearched_archive_range_disclosed_and_suppresses_net(tmp_path: Path) -> None:
+    gap = UnsearchedRange(
+        start=date(2019, 1, 1),
+        end=date(2020, 12, 31),
+        reason="archive_fetch_failed",
+        archive_count=2,
+    )
+    p = SecEdgarProvider()
+    with (
+        OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
+        patch.object(
+            p,
+            "get_sec_submissions",
+            side_effect=submissions([filing(1)], unsearched=[gap], satisfied=False),
+        ),
+        patch.object(
+            p, "get_sec_filing_text", side_effect=lambda f: form(f, [1], transaction("P"))
+        ),
+    ):
+        page = c.get_insider_activity("ABC", since="2019-01-01", as_of="2026-01-02")
+        assert page.coverage.unsearched_ranges == [gap]
+        assert page.more_filings and page.net_usd is None
+        assert page.metadata()["history_complete"] is False
+        assert page.metadata()["submissions_coverage"]["gaps"] == ["archive_fetch_failed"]
+
+
+def test_ownership_snapshot_chain_and_unresolved_revision(tmp_path: Path) -> None:
+    amended = filing(3).model_copy(
+        update={
+            "form_type": "4/A",
+            "filing_date": date(2026, 1, 3),
+            "accepted_at": datetime(2026, 1, 3, 20, tzinfo=UTC),
+        }
+    )
+
+    def xml(f: SecFiling) -> SecFilingDocument:
+        if f.accession == filing(1).accession:
+            return form(f, [1], transaction("P", after="100"))
+        if f.accession == filing(2).accession:
+            return form(f, [1], transaction("S", after="90"))
+        return form(
+            f,
+            [1],
+            transaction("S", "9", after="80") + transaction("A"),
+            amendment="Corrects the sale price in the original report.",
+        )
+
+    p = SecEdgarProvider()
+    with (
+        OneFinanceClient(p, cache_dir=tmp_path, audit=False) as c,
+        patch.object(p, "get_sec_submissions", side_effect=submissions([filing(2), filing(1)])),
+        patch.object(p, "get_sec_filing_text", side_effect=xml),
+    ):
+        snapshot = c.get_insider_activity("ABC").ownership_snapshot[0]
+        assert snapshot.shares_after == 90 and snapshot.chain_status == "consistent"
+        assert snapshot.revision_status == "as_filed" and snapshot.cross_checked
+    with (
+        OneFinanceClient(p, cache_dir=tmp_path / "b", audit=False) as c,
+        patch.object(
+            p,
+            "get_sec_submissions",
+            side_effect=submissions([amended, filing(2)]),
+        ),
+        patch.object(p, "get_sec_filing_text", side_effect=xml),
+    ):
+        page = c.get_insider_activity("ABC")
+        assert page.unresolved_amendments == {amended.accession: "unmatched_or_ambiguous_line"}
+        snapshot = page.ownership_snapshot[0]
+        assert snapshot.revision_status == "unresolved_amendment"
+        assert not snapshot.cross_checked and snapshot.shares_after == 90

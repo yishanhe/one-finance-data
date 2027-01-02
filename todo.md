@@ -470,11 +470,13 @@ existing ofclient commands and sharing inputs across analyses.
   - [ ] Use R132 to page older filings with a stable cutoff and disclose
     unsearched ranges. Check the ownership snapshot against revision status.
 - [ ] R138 **Debt exposure after hedging and foreign issuance** (Adapter)
-  Extend R053 to non-USD face amounts, explicit FX conversions, swap direction,
-  reset schedules, floors and caps. Reconcile contractual borrowing exposure
-  with post-swap exposure. Verify gross exposure without combining overlapping
-  facilities. Cite covenant thresholds and issuer-defined test ratios before
-  calculating headroom.
+  - [x] Keep non-USD face amounts and explicit FX conversions separate.
+    Match swap direction to borrowing rows and calculate post-swap floating
+    principal only for verified single-instrument terms.
+  - [ ] Verify gross exposure without combining overlapping facilities.
+    Reconcile contract and hedge reset schedules, floors and caps.
+  - [ ] Cite covenant thresholds and issuer-defined test ratios before
+    calculating headroom.
 - [ ] R137 **Operating metrics disclosed only in prose** (Adapter)
   Extend R051 with cited values for explicit narrative disclosures. Separate
   company-wide and commercial RPO in the same paragraph. Distinguish current

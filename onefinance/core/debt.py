@@ -52,7 +52,12 @@ _TERMS = {
     "convertible_valuation": r"convertible notes? (?:are|were) (?:recognized|measured|recorded) at",
     "note_principal": r"(?:rollover|convertible) notes?[^.]{0,85}principal (?:balance|amount)",
     "floating_rate": r"\b(?:floating|variable)[ -]rate (?:debt|borrowings|notes|loans)\b",
+    "rate_swap": r"\b(?:interest[ -]rate|cross[ -]currency|pay[ -](?:floating|fixed)) swaps?\b",
+    "rate_reset": r"\b(?:resets? (?:daily|monthly|quarterly|semiannually)|"
+    r"interest rate (?:floor|cap)s?)\b",
 }
+_USD_EQUIVALENT = re.compile(r"\b(?:USD|U\.?S\.? dollars?)\s+equivalent\b", re.I)
+_PAY = re.compile(r"\bpay[ -](fixed|floating|variable)\b", re.I)
 
 
 class DebtFact(FinanceModel):
@@ -67,6 +72,22 @@ class DebtFact(FinanceModel):
     label: str | None
     headers: list[str]
     dimensions: list[str]
+
+
+class ForeignFace(FinanceModel):
+    currency: str
+    face: DebtFact
+    usd_equivalent: DebtFact | None
+    implied_usd_per_unit: float | None
+
+
+class SwapExposure(FinanceModel):
+    direction: str
+    scope: str
+    contractual_rate_type: str
+    notional: DebtFact
+    borrowing: DebtFact
+    floating_face_after_swap: float | None
 
 
 class Maturity(FinanceModel):
@@ -139,6 +160,8 @@ class DebtReport(FinanceModel):
     facilities: list[DebtFact]
     instruments: list[DebtInstrument]
     face_amounts: list[DebtFact]
+    foreign_face_amounts: list[ForeignFace]
+    swap_exposures: list[SwapExposure]
     rate_mix: list[RateMix]
     cash_to_next_principal: float | None
     operating_interest_coverage: float | None
@@ -263,6 +286,12 @@ def _passages(text: str) -> list[DebtPassage]:
     return results
 
 
+def _rate_type(terms: str) -> str:
+    fixed = bool(re.search("fixed[ -]?rate", terms, re.I))
+    floating = bool(re.search(r"floating|variable[ -]?rate|\bSOFR\b", terms, re.I))
+    return "unknown" if floating == fixed else "floating" if floating else "fixed"
+
+
 def _instrument(carrying: DebtFact, cells: list[Cell], end: date, grid: Grid) -> DebtInstrument:
     stated = set()
     effective = set()
@@ -297,17 +326,109 @@ def _instrument(carrying: DebtFact, cells: list[Cell], end: date, grid: Grid) ->
     ):
         maturities.append(due[0])
     terms = " ".join([label, *carrying.dimensions])
-    fixed = bool(re.search("fixed[ -]?rate", terms, re.I))
-    floating = bool(re.search(r"floating|variable[ -]?rate|\bSOFR\b", terms, re.I))
-    rate = "unknown" if floating == fixed else "floating" if floating else "fixed"
     return DebtInstrument(
         carrying_amount=carrying,
-        rate_type=rate,
+        rate_type=_rate_type(terms),
         stated_rates_pct=sorted(stated),
         effective_rates_pct=sorted(effective),
         maturity_labels=list(dict.fromkeys(maturities)),
         convertible=True if re.search("convertible", terms, re.I) else None,
     )
+
+
+def _foreign_faces(
+    foreign: list[tuple[str, DebtFact]], equivalents: list[DebtFact], issues: list[str]
+) -> list[ForeignFace]:
+    output = []
+    for currency, face in foreign:
+        matching = [
+            usd
+            for usd in equivalents
+            if face.table is not None
+            and (usd.table, usd.row, usd.context) == (face.table, face.row, face.context)
+        ]
+        # A shared row may contain several currencies and a combined dollar total.
+        unique = sum((f.table, f.row) == (face.table, face.row) for _, f in foreign) == 1
+        equivalent = matching[0] if unique and len(matching) == 1 else None
+        if not equivalent:
+            issues.append("foreign_face_without_usd_equivalent")
+        output.append(
+            ForeignFace(
+                currency=currency,
+                face=face,
+                usd_equivalent=equivalent,
+                implied_usd_per_unit=equivalent.value / face.value
+                if equivalent and face.value > 0
+                else None,
+            )
+        )
+    return output
+
+
+def _swap_exposures(
+    swaps: list[DebtFact], borrowings: list[DebtFact], issues: list[str]
+) -> list[SwapExposure]:
+    """Match within one filing row. A carrying value cannot establish unswapped principal."""
+    output = []
+    for swap in swaps:
+        headers = " ".join(swap.headers)
+        directions = {
+            "fixed" if s.lower() == "fixed" else "floating" for s in _PAY.findall(headers)
+        }
+        matches = [
+            debt
+            for debt in borrowings
+            if (debt.table, debt.row, debt.context) == (swap.table, swap.row, swap.context)
+        ]
+        if len(directions) != 1 or len(matches) != 1 or not re.search(r"\bswaps?\b", headers, re.I):
+            issues.append("unmatched_swap_scope_or_direction")
+            continue
+        debt = matches[0]
+        direction = directions.pop()
+        rate = _rate_type(" ".join([debt.label or "", *debt.dimensions]))
+        floating = None
+        if (
+            debt.tag == "us-gaap:DebtInstrumentFaceAmount"
+            and debt.dimensions
+            and re.search(
+                r"outstanding (?:principal|face)|principal outstanding",
+                " ".join(debt.headers),
+                re.I,
+            )
+            and 0 <= swap.value <= debt.value
+            and not re.search(r"cross[ -]?currency", headers + " " + swap.tag, re.I)
+            and sum(s.table == swap.table and s.row == swap.row for s in swaps) == 1
+        ):
+            if (
+                direction == "floating"
+                and rate == "fixed"
+                and re.search(r"receive[ -]fixed\b", headers, re.I)
+            ):
+                floating = swap.value
+            if (
+                direction == "fixed"
+                and rate == "floating"
+                and re.search(r"receive[ -](?:floating|variable)\b", headers, re.I)
+            ):
+                floating = debt.value - swap.value
+        if floating is None:
+            issues.append("post_swap_principal_unverified")
+        scope = "consolidated"
+        if debt.dimensions:
+            scope = "parent" if "srt:ParentCompanyMember" in debt.dimensions else "dimensional"
+        output.append(
+            SwapExposure(
+                direction="pay_" + direction,
+                scope=scope,
+                contractual_rate_type=rate,
+                notional=swap,
+                borrowing=debt,
+                floating_face_after_swap=floating,
+            )
+        )
+    if len({s.scope for s in output}) > 1:
+        issues.append("non_additive_swap_scopes")
+    return output
 
 
 def _mix(rows: list[DebtInstrument], shock: float, issues: list[str]) -> list[RateMix]:
@@ -438,6 +559,10 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
     facilities = []
     instruments = []
     face_amounts = []
+    foreign: list[tuple[str, DebtFact]] = []
+    equivalents: list[DebtFact] = []
+    swaps: list[DebtFact] = []
+    borrowings: list[DebtFact] = []
     offering = []
     conversions = []
     outside: list[dict[str, str]] = []
@@ -452,8 +577,10 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
         if not end or ":" not in name or not raw.get("contextref"):
             return
         tag = name.split(":")[-1]
+        swap = "Notional" in tag and "Swap" in tag and "InterestRate" in tag
         if (
-            tag not in _BALANCES
+            not swap
+            and tag not in _BALANCES
             and tag not in _FLOWS
             and tag not in _PRINCIPAL
             and tag not in _SERVICE
@@ -472,18 +599,31 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
         headers = source.headings(row[0].row, column) if source and row and column else []
         # Accept an issuer extension for a combined payment only where the
         # exact year tag and column label independently identify the measure.
-        if not name.startswith("us-gaap:") and not (
-            tag in _SERVICE
-            and any(
-                re.search(r"(?:borrowings|debt|principal) and interest", h, re.I) for h in headers
+        if (
+            not swap
+            and not name.startswith("us-gaap:")
+            and not (
+                tag in _SERVICE
+                and any(
+                    re.search(r"(?:borrowings|debt|principal) and interest", h, re.I)
+                    for h in headers
+                )
             )
         ):
             return
-        if raw.get("unit") != "iso4217:USD":
+        unit = raw.get("unit", "")
+        if unit != "iso4217:USD" and not (
+            tag == "DebtInstrumentFaceAmount"
+            and re.fullmatch(r"iso4217:[A-Z]{3}", unit)
+            and unit not in ("iso4217:XXX", "iso4217:XTS")
+        ):
             issues.append("excluded_non_usd_or_unknown_unit")
             return
         value = inline_amount(raw)
-        if value is None or (value < 0 and (tag in _PRINCIPAL or tag in _SERVICE)):
+        if value is None or (
+            value < 0
+            and (tag in _PRINCIPAL or tag in _SERVICE or tag == "DebtInstrumentFaceAmount" or swap)
+        ):
             issues.append("unreadable:" + tag)
             return
         dims = sorted(v for k, v in raw.items() if k.startswith("dimension:"))
@@ -508,6 +648,28 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
             headers=headers,
             dimensions=dims,
         )
+        if swap or tag == "DebtInstrumentFaceAmount":
+            if not filing.cik or not raw.get("identifier"):
+                issues.append("unverified_debt_issuer")
+                return
+        if swap:
+            if source and row:
+                swaps.append(fact)
+            return
+        if unit != "iso4217:USD":
+            foreign.append((unit.split(":")[1], fact))
+            return
+        if tag == "DebtInstrumentFaceAmount" and any(_USD_EQUIVALENT.search(h) for h in headers):
+            equivalents.append(fact)
+            return
+        if (
+            source
+            and row
+            and raw.get("identifier")
+            and filing.cik
+            and tag in ("LongTermDebt", "DebtInstrumentCarryingAmount", "DebtInstrumentFaceAmount")
+        ):
+            borrowings.append(fact)
         if tag == "DebtInstrumentFaceAmount":
             face_amounts.append(fact)
             return
@@ -575,6 +737,8 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
         facilities=facilities,
         instruments=instruments,
         face_amounts=face_amounts,
+        foreign_face_amounts=_foreign_faces(foreign, equivalents, issues),
+        swap_exposures=_swap_exposures(swaps, borrowings, issues),
         rate_mix=mix,
         cash_to_next_principal=cash.value / due.value if cash and due and due.value > 0 else None,
         operating_interest_coverage=coverage,

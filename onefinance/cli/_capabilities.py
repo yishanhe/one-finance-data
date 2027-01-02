@@ -339,6 +339,8 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient filing-tables AAPL --scope segments --filings 2",
         "ofclient filing-tables CRWD --scope metrics --query arr",
         "ofclient filing-tables AAPL --scope debt --shock-bps 150",
+        "ofclient filing-tables PEP --scope debt --fields debt.0.foreign_face_amounts",
+        "ofclient filing-tables DIS --scope debt --fields debt.0.swap_exposures",
     ],
     "drivers": ["ofclient drivers MSFT --limit 1"],
     "shares": [
@@ -1450,9 +1452,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 DebtInstrument,
                 DebtPassage,
                 DebtReport,
+                ForeignFace,
                 Maturity,
                 OfferingBalance,
                 RateMix,
+                SwapExposure,
             )
             from onefinance.core.operating_metrics import (
                 METRICS,
@@ -1468,6 +1472,8 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["maturity_fields"] = describe(Maturity)["fields"]
             base["instrument_fields"] = describe(DebtInstrument)["fields"]
             base["rate_mix_fields"] = describe(RateMix)["fields"]
+            base["foreign_face_fields"] = describe(ForeignFace)["fields"]
+            base["swap_exposure_fields"] = describe(SwapExposure)["fields"]
             base["offering_balance_fields"] = describe(OfferingBalance)["fields"]
             base["conversion_share_fields"] = describe(ConversionShares)["fields"]
             base["debt_passage_fields"] = describe(DebtPassage)["fields"]

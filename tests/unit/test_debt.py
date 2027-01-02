@@ -153,6 +153,57 @@ def test_prospectus_keeps_conversion_out_of_actual_debt() -> None:
     assert not report.balances and report.scheduled_principal is None
 
 
+@pytest.mark.parametrize("context", ["loan", "end"])
+def test_foreign_face_needs_explicit_matching_dollar_equivalent(context: str) -> None:
+    extra = f"""<table><tr><td>Notes</td><td>Principal</td><td>USD equivalent</td></tr>
+    <tr><td>2037</td><td>{_amount("DebtInstrumentFaceAmount", 50, "loan", "eur")}</td>
+    <td>{_amount("DebtInstrumentFaceAmount", 56, context)}</td></tr></table>
+    {_amount("LongTermDebt", 80, "end", "eur")}"""
+    html = _markup(extra).replace(
+        "</ix:header>",
+        '<xbrli:unit id="eur"><xbrli:measure>iso4217:EUR</xbrli:measure></xbrli:unit></ix:header>',
+    )
+    result = debt_report(REPORT, doc(HOME + "doc.htm", html), 100)
+    (fx,) = result.foreign_face_amounts
+    assert fx.currency == "EUR" and fx.face.value == 50e6
+    assert [r.value for r in result.face_amounts] == [20e6]
+    assert result.balances["long_term_debt"].value == 59e6
+    if context == "loan":
+        assert fx.usd_equivalent and fx.usd_equivalent.value == 56e6
+        assert fx.implied_usd_per_unit == pytest.approx(1.12)
+    else:
+        assert fx.usd_equivalent is None and fx.implied_usd_per_unit is None
+        assert "foreign_face_without_usd_equivalent" in result.issues
+
+
+@pytest.mark.parametrize(
+    ("rate", "terms", "amount", "expected"),
+    [
+        ("Floating", "Pay fixed receive floating", 4, 16e6),
+        ("Fixed", "Pay variable receive fixed", 4, 4e6),
+        ("Fixed", "Pay floating receive fixed cross-currency", 4, None),
+        ("Fixed", "Pay floating receive fixed", 21, None),
+        ("Fixed", "Pay floating", 4, None),
+    ],
+)
+def test_swap_requires_both_legs_on_matching_principal(
+    rate: str, terms: str, amount: int, expected: float | None
+) -> None:
+    extra = f"""<table><tr><td>Debt</td><td>Outstanding principal</td><td>{terms} swaps</td></tr>
+    <tr><td>{rate}-rate notes</td><td>{_amount("DebtInstrumentFaceAmount", 20, "loan")}</td>
+    <td>{_amount("InterestRateSwapNotionalAmount", amount, "loan")}</td></tr>
+    <tr><td>Other</td><td>{_amount("DebtInstrumentFaceAmount", 20, "loan")}</td>
+    <td>{_amount("InterestRateSwapNotionalAmount", 5, "end")}</td></tr></table>"""
+    html = _markup(extra).replace("abc:FloatingRateNotesMember", "abc:SeniorNotesMember")
+    report = debt_report(REPORT, doc(HOME + "doc.htm", html), 100)
+    (swap,) = report.swap_exposures
+    assert swap.notional.value == amount * 1e6
+    assert swap.floating_face_after_swap == expected
+    assert swap.direction == ("pay_fixed" if rate == "Floating" else "pay_floating")
+    assert "unmatched_swap_scope_or_direction" in report.issues
+    assert report.rate_mix[0].floating_annual_interest_change_proxy == 250000
+
+
 @pytest.mark.parametrize("scope,shock", [("debt", float("nan")), ("debt", 10001), ("tables", 100)])
 def test_invalid_shock(tmp_path: Path, scope: str, shock: float) -> None:
     with research_client(tmp_path) as client, pytest.raises(InvalidArgumentError):

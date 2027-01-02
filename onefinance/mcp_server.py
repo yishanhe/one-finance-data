@@ -803,6 +803,8 @@ def build_server(
         """Search SEC tables, text, segments, operating metrics or debt.
 
         Use scope=debt for maturities, liquidity and credit terms per filing.
+        Keep foreign_face_amounts in their stated currencies. Swap exposures
+        can overlap across parent, consolidated and instrument rows.
         shock_bps defaults to +100 for debt. Keep refinancing and floating exposures
         separate. A prospectus pro forma balance is not a later reported balance.
 

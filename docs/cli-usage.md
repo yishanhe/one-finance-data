@@ -2031,6 +2031,8 @@ in metrics mode.
 ```bash
 ofclient filing-tables AAPL --scope debt --shock-bps 150
 ofclient filing-tables DIS --scope debt --fields debt.0.maturities
+ofclient filing-tables PEP --scope debt --fields debt.0.foreign_face_amounts
+ofclient filing-tables DIS --scope debt --fields debt.0.swap_exposures
 ofclient filing-tables ANT --scope debt --form 10-Q,10-K,424B4 --filings 3
 ```
 
@@ -2061,6 +2063,20 @@ contexts, table coordinates and dimensions before comparing figures.
   percent. Rate ranges retain their endpoints. A stated coupon alone does
   not establish the reset terms. `rate_mix` groups explicitly fixed,
   floating and unclassified carrying amounts by table. Avoid summing tables.
+- `foreign_face_amounts` keeps each non-USD face value in its own currency.
+  A dollar equivalent requires a single foreign face and a tagged USD
+  equivalent in the same row and context. `implied_usd_per_unit` divides
+  that equivalent by positive face value. No market FX rate is substituted.
+  These observations stay separate from the USD schedule and ratios.
+- `swap_exposures` matches an interest rate swap notional and a borrowing
+  in the same row and XBRL context. Read the pay direction from the column
+  heading. Never add dimensional, parent and consolidated scopes together.
+  `floating_face_after_swap` requires outstanding USD face value, a known
+  contractual rate type and both legs of a single matching swap. For
+  fixed-rate debt that pays floating and receives fixed, it equals the
+  swap notional. For floating debt that pays fixed and receives floating,
+  it equals principal less notional. Cross-currency swaps, carrying values
+  and notionals greater than principal leave this field unknown.
 - `shock_bps` defaults to +100 and accepts finite changes from −10,000 to
   +10,000 basis points. The annual refinancing change assumes all principal
   in that bucket rolls at the new spread for a full year. The floating

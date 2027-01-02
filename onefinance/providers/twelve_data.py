@@ -15,6 +15,7 @@ import logging
 import os
 from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -152,6 +153,7 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
             "1mo": "1month",
         }
         res = resolution_map.get(interval, "1day")
+        intraday = interval in {"15m", "1h"}
 
         data = self._get(
             "time_series",
@@ -160,9 +162,10 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                 "interval": res,
                 "start_date": start.isoformat(),
                 # A date alone can cut off the requested session at midnight.
-                "end_date": f"{end} 23:59:59" if interval == "1d" else end.isoformat(),
+                "end_date": f"{end} 23:59:59" if interval == "1d" or intraday else end.isoformat(),
                 "outputsize": 5000,
                 "order": "ASC",
+                **({"adjust": "splits"} if intraday else {}),
             },
         )
 
@@ -172,16 +175,16 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
 
         # The time series identifies the returned listing. Keep the requested
         # ticker separate so strict comparisons can detect redirects.
-        meta = data.get("meta") if interval == "1d" else None
+        meta = data.get("meta") if interval == "1d" or intraday else None
 
         def label(key: str) -> str | None:
             value = meta.get(key) if isinstance(meta, dict) else None
             return value.strip() if isinstance(value, str) and value.strip() else None
 
-        if label("interval") not in (None, "1day"):
+        if label("interval") not in (None, res):
             raise ProviderError(
                 code="PROVIDER_ERROR",
-                message="Twelve Data returned a different interval for daily prices",
+                message="Twelve Data returned a different price interval",
                 provider=self.name,
                 retry_safe=False,
             )
@@ -189,17 +192,35 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
         exchange = label("exchange")
         timezone = label("exchange_timezone")
         unit = label("currency")
+        zone = None
+        if intraday:
+            try:
+                zone = ZoneInfo(timezone or "")
+            except (ValueError, ZoneInfoNotFoundError) as exc:
+                raise ProviderError(
+                    "PROVIDER_ERROR",
+                    "Missing or invalid exchange timezone",
+                    provider=self.name,
+                    retry_safe=False,
+                ) from exc
         bars: list[PriceBar] = []
         for item in values:
             try:
                 dt_str = item["datetime"]
-                if len(dt_str) > 10:
+                if zone is not None:
+                    # The time series defaults to local exchange wall time.
+                    local = datetime.fromisoformat(dt_str)
+                    if local.tzinfo is None:
+                        local = local.replace(tzinfo=zone)
+                    bar_ts = local.astimezone(UTC)
+                    bar_date = local.astimezone(zone).date()
+                elif len(dt_str) > 10:
                     bar_ts = parse_iso_datetime_utc(dt_str)
                     bar_date = bar_ts.date()
                 else:
                     bar_date = parse_iso_date(dt_str)
                     bar_ts = None
-                if interval == "1d" and not start <= bar_date <= end:
+                if not start <= bar_date <= end and (intraday or interval == "1d"):
                     continue
 
                 bars.append(
@@ -222,9 +243,8 @@ class TwelveDataProvider(HttpProviderMixin, BaseProvider):
                         exchange_timezone=timezone,
                         quote_unit=unit,
                         volume=int(float(item.get("volume", 0))),
-                        # Daily bars are split-adjusted (AAPL 2020-08-28: 124.81,
-                        # not ~499); intraday bars are not verified.
-                        split_adjusted=True if bar_ts is None else None,
+                        # Explicit intraday split adjustment verified on NVDA 2024-06-07.
+                        split_adjusted=True if intraday or bar_ts is None else None,
                         source=_SOURCE,
                         fetched_at=now,
                     )

@@ -346,6 +346,8 @@ def build_server(
         strict: bool = False,
         provider: str | None = None,
         no_cache: bool = False,
+        before: str | None = None,
+        limit: int | None = None,
     ) -> dict[str, Any]:
         """OHLCV bars between start and end (inclusive). Use get_quote for the live price.
 
@@ -358,13 +360,25 @@ def build_server(
         complete verified USD daily histories from one source (default yfinance).
         For twelve_data, use strict with both adjustment flags off. Chart labels
         describe the series and can span historical ticker changes.
+
+        For 15m or 1h use yfinance (default) or twelve_data. UTC timestamp is
+        bar start. Check complete_at_fetch, revision, missing_starts_utc and
+        truncation_reasons. Pass next_before as before to go backwards.
+        Limit counts scheduled starts, default 200 and maximum 1000.
         """
-        if interval != "1d":
-            if strict or adjusted_ohlc:
+        if interval not in {"1d", "15m", "1h"}:
+            if (
+                strict
+                or adjusted_ohlc
+                or adjusted
+                or cross_check
+                or before is not None
+                or limit is not None
+            ):
                 raise ToolError(
                     json.dumps(
                         InvalidArgumentError(
-                            "Strict and adjusted OHLC require daily bars."
+                            "This interval only supports raw bars without paging."
                         ).to_dict()
                     )
                 )
@@ -384,6 +398,9 @@ def build_server(
                     end,
                     adjusted=adjusted,
                     adjusted_ohlc=adjusted_ohlc,
+                    interval=interval,
+                    before=before,
+                    limit=limit,
                     strict=strict,
                     provider=provider,
                     no_cache=no_cache,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -419,6 +419,27 @@ class TestIntradayBars:
             }
         ]
     }
+
+    @pytest.mark.parametrize(
+        "interval,local,utc",
+        [
+            ("15m", "2026-10-30 09:30:00", "2026-10-30T13:30:00Z"),
+            ("1h", "2026-11-02 09:30:00", "2026-11-02T14:30:00Z"),
+            ("1h", "2026-11-02T14:30:00Z", "2026-11-02T14:30:00Z"),
+        ],
+    )
+    def test_exchange_timestamp(
+        self, provider: TwelveDataProvider, interval: str, local: str, utc: str
+    ) -> None:
+        data = dict(
+            meta=dict(exchange_timezone="America/New_York", symbol="AAPL"),
+            values=[dict(self._intraday_data["values"][0], datetime=local)],
+        )
+        day = date.fromisoformat(local[:10])
+        with patch.object(provider._client, "get", return_value=_mock_response(data)):
+            (bar,) = provider.get_price_history("AAPL", day, day, interval)
+        assert bar.date == day and bar.timestamp == datetime.fromisoformat(utc)
+        assert bar.timestamp.tzinfo == UTC and bar.split_adjusted is True
 
     def test_intraday_timestamp_parsed(self, provider: TwelveDataProvider) -> None:
         with patch.object(

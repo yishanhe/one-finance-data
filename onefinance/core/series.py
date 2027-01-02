@@ -46,7 +46,10 @@ class PriceReference:
 
 
 class PriceSeries(BaseModel):
-    """Daily bars plus the facts needed to use them safely.
+    """Daily bars or a regular-session intraday page with coverage metadata.
+
+    Intraday records use UTC start timestamps, local dates, end_utc, revision
+    and complete_at_fetch. The following annotations apply to daily records.
 
     ``metadata`` is ``price_metadata`` (split basis, interior gaps, data_quality)
     plus ``missing_trailing_sessions``, ``unsettled_bars``, ``stale`` and
@@ -81,6 +84,8 @@ class PriceSeries(BaseModel):
     def records(self, mode: Literal["json", "python"] = "json") -> list[dict[str, Any]]:
         """One dict per bar: the bar fields plus the per-bar annotations."""
         meta = self.metadata
+        if meta.get("interval") in {"15m", "1h"}:
+            return [bar.model_dump(mode=mode) for bar in self.bars]
         gaps = meta["missing_sessions"]
         gap_dates = [date.fromisoformat(d) for d in gaps] if gaps is not None else None
         trailing = meta["missing_trailing_sessions"]

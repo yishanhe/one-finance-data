@@ -108,6 +108,8 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient price AAPL --range 1y",
         "ofclient price AAPL,MSFT --range 1m --strict --adjusted-ohlc",
         "ofclient price NVDA --range 1m --provider twelve_data --strict",
+        "ofclient price AAPL --interval 15m --range 5d --limit 26",
+        "ofclient price NVDA --interval 1h --range 1m --provider twelve_data",
         "ofclient price NVDA,AMD --max-workers 2",
     ],
     "indicators": [
@@ -1260,6 +1262,31 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "indicators":
             base["fields"].insert(0, "symbol")
         if name == "price":
+            from onefinance.core.intraday import IntradayBar
+
+            base["intraday"] = dict(
+                intervals=["15m", "1h"],
+                providers=["yfinance", "twelve_data"],
+                data_shape="list",
+                **describe(IntradayBar),
+                metadata_fields=[
+                    "interval",
+                    "source",
+                    "session_calendar",
+                    "start",
+                    "end",
+                    "history_start",
+                    "page_start_utc",
+                    "page_end_utc",
+                    "next_before",
+                    "truncation_reasons",
+                    "bars",
+                    "expected_bars",
+                    "missing_starts_utc",
+                    "provisional_starts_utc",
+                    "data_quality",
+                ],
+            )
             base["fields"].extend(
                 [
                     "missing_before",

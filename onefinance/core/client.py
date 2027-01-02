@@ -575,8 +575,14 @@ class OneFinanceClient:
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
+        interval: str = "1d",
+        before: str | datetime | None = None,
+        limit: int | None = None,
     ) -> PriceSeries:
-        """Daily bars with quality annotations, for distribution and backtest work.
+        """Daily or paged intraday bars with quality annotations.
+
+        For interval="15m" or "1h", limit counts scheduled regular-session bars.
+        Pass metadata["next_before"] as before for the previous page.
 
         Uses ``get_price_history`` (same cache and providers). The result keeps the
         split basis, missing sessions and staleness: ``records()`` for rows,
@@ -588,9 +594,25 @@ class OneFinanceClient:
         """
         from onefinance.core.series import build_price_series, require_comparable
 
+        sym = normalize_symbol(symbol)
+        if interval != "1d":
+            from onefinance.core.intraday import intraday_series, market_date, plan_window
+
+            if adjusted or adjusted_ohlc or strict or cross_check:
+                raise InvalidArgumentError(
+                    "Adjustment, strict and cross-check require daily prices."
+                )
+            try:
+                first = _parse_date(start)
+                last = _parse_date(end) if end is not None else market_date()
+            except ValueError as exc:
+                raise InvalidArgumentError("Use ISO dates for intraday start and end.") from exc
+            window = plan_window(sym, first, last, interval, provider, before, limit)
+            return intraday_series(self, sym, first, last, window, ttl=ttl, no_cache=no_cache)
+        if before is not None or limit is not None:
+            raise InvalidArgumentError("before and limit require 15m or 1h prices.")
         start_d = _parse_date(start)
         end_d = _parse_date(end)
-        sym = normalize_symbol(symbol)
         if strict and provider is None:
             provider = "yfinance"
         bars = self.get_price_history(

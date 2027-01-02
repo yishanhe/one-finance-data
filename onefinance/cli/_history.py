@@ -33,6 +33,9 @@ def history_response(
     adjusted_ohlc: bool = False,
     strict: bool = False,
     cross_check: bool = False,
+    interval: str = "1d",
+    before: str | None = None,
+    limit: int | None = None,
     with_quote: bool = True,
     indicator_series: str | None = None,
     series_options: dict[str, Any] | None = None,
@@ -40,7 +43,12 @@ def history_response(
     """Run each distinct ticker once, preserving first-seen order and partial results."""
     batch = "," in symbol
     symbols = list(dict.fromkeys(part.strip().upper() for part in symbol.split(",")))
-    if strict and provider is None:
+    intraday = interval != "1d"
+    if intraday and (adjusted or adjusted_ohlc or strict or cross_check):
+        raise InvalidArgumentError("Adjustment, strict and cross-check require daily prices.")
+    if not intraday and (limit is not None or before is not None):
+        raise InvalidArgumentError("before and limit require 15m or 1h prices.")
+    if (strict or intraday) and provider is None:
         provider = "yfinance"
     settings = series_options or {}
     if indicator_series is not None:
@@ -56,12 +64,32 @@ def history_response(
         for sym in symbols:
             normalize_symbol(sym)
             start, end = dates(sym) if callable(dates) else dates
+            if intraday:
+                from onefinance.core.intraday import plan_window
+
+                window = plan_window(sym, start, end, interval, provider, before, limit)
+                if not window.fetch_dates:
+                    plans.append(
+                        dict(
+                            symbol=sym,
+                            cache_key=None,
+                            cache_hit_predicted=False,
+                            would_fetch=False,
+                            would_fetch_history=False,
+                            would_fetch_quote=False,
+                            truncation_reasons=window.reasons,
+                        )
+                    )
+                    continue
+                start, end = window.fetch_dates
             scope = CacheManager.price_scope(
-                "1d", client.cache.price_splits(sym, persist=False), provider
+                interval,
+                {} if intraday else client.cache.price_splits(sym, persist=False),
+                provider,
             )
             key = make_key("price_history", symbol=sym, start=start, end=end, interval=scope)
             bars = None if no_cache else client.cache.get(key)
-            if bars is None and not no_cache:
+            if not intraday and bars is None and not no_cache:
                 bars = client.cache.find_covering_price_range(sym, scope, start, end)
             need_quote = (
                 command == "indicators"
@@ -94,6 +122,19 @@ def history_response(
     def fetch(sym: str) -> tuple[Any, dict[str, Any]]:
         sym = normalize_symbol(sym)
         start, end = dates(sym) if callable(dates) else dates
+        if intraday:
+            page = client.get_price_series(
+                sym,
+                start,
+                end,
+                interval=interval,
+                before=before,
+                limit=limit,
+                no_cache=no_cache,
+                provider=provider,
+                ttl=ttl,
+            )
+            return page.records(), {"rows": len(page.bars), **page.metadata}
         if command == "price":
             bars = client.get_price_history(
                 sym, start=start, end=end, no_cache=no_cache, provider=provider, ttl=ttl

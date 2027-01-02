@@ -339,6 +339,20 @@ symbol goes to stderr as one JSON line. Series facts (`missing_sessions`,
 `missing_trailing_sessions`, `unsettled_bars`, the split events) are in the JSON
 `metadata`, in `series.metadata`, and in the MCP `get_price_history` metadata.
 
+### Intraday prices
+
+```bash
+ofclient price AAPL --interval 15m --range 5d --limit 26
+ofclient price NVDA --interval 1h --range 1m --provider twelve_data
+```
+
+For US regular sessions, `timestamp` is the UTC start and `date` is the New
+York session date. Check `complete_at_fetch` before using a live bar and
+`revision` when refreshing it. Look for gaps in `metadata.missing_starts_utc`.
+Pass `metadata.next_before` as `--before` to fetch older bars. Python and
+Async use `get_price_series`. MCP uses `get_price_history`.
+See [intraday paging, coverage and limits](docs/cli-usage.md#intraday-prices).
+
 ### Comparing daily prices
 
 ```bash

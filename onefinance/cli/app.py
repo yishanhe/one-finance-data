@@ -270,10 +270,19 @@ def _resolve_dates(
     start: str | None,
     end: str | None,
     range_: str | None,
+    *,
+    intraday: bool = False,
 ) -> tuple[date, date]:
-    today = date.today()
+    if intraday:
+        from onefinance.core.intraday import market_date
+
+        if range_ is not None and (start or end):
+            raise InvalidArgumentError("Choose --range or explicit intraday dates.")
+        today = market_date()
+    else:
+        today = date.today()
     if range_ in _SESSION_RANGES:
-        sessions = completed_sessions(_SESSION_RANGES[range_] + 1)
+        sessions = completed_sessions(_SESSION_RANGES[range_] + (0 if intraday else 1))
         return sessions[0], sessions[-1]
     if range_:
         _range_map = {
@@ -290,8 +299,9 @@ def _resolve_dates(
                 f"Unknown range '{range_}'. Allowed: 1d, 5d, 1m, 3m, 6m, 1y, 2y, 5y"
             )
         return today - timedelta(days=days), today
-    s = date.fromisoformat(start) if start else today - timedelta(days=365)
     e = date.fromisoformat(end) if end else today
+    default = e - timedelta(days=30) if intraday else today - timedelta(days=365)
+    s = date.fromisoformat(start) if start else default
     return s, e
 
 
@@ -448,8 +458,17 @@ def price(
         "--range",
         help=(
             "Shorthand range: 1d|5d|1m|3m|6m|1y|2y|5y. 1d/5d = last 1/5 completed NYSE "
-            "sessions plus the prior close (N+1 bars, for N-session returns)."
+            "sessions. Daily prices include the prior close for N-session returns."
         ),
+    ),
+    interval: str = typer.Option(
+        "1d", "--interval", help="1d, 15m or 1h. Intraday uses US regular hours."
+    ),
+    before: str | None = typer.Option(
+        None, "--before", help="Exclusive intraday start cutoff. Use metadata.next_before."
+    ),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Latest 1–1000 scheduled intraday bars, default 200."
     ),
     adjusted: bool = typer.Option(False, "--adjusted", help="Replace close with adj_close"),
     adjusted_ohlc: bool = typer.Option(
@@ -475,7 +494,7 @@ def price(
     dry_run: bool = typer.Option(False, "--dry-run", help=_HELP_DRY_RUN),
 ) -> None:
     """
-    Fetch daily OHLCV price bars. Type A endpoint — cached with smart TTL
+    Fetch daily or intraday OHLCV price bars. Daily prices use a smart TTL
     (30d for historical, 6h after close, 1m during trading hours).
 
     WHEN TO USE
@@ -492,9 +511,17 @@ def price(
       ofclient price AAPL,MSFT --range 5y --adjusted --format csv
       ofclient price AAPL,MSFT --range 1m --adjusted-ohlc --strict
       ofclient price NVDA --range 1m --provider twelve_data --strict
+      ofclient price AAPL --interval 15m --range 5d --limit 26
+      ofclient price NVDA --interval 1h --range 1m --provider twelve_data
       ofclient price AAPL --range 1y --cross-check   # yfinance closes vs Nasdaq
 
-    QUALITY COLUMNS (every row, also in CSV)
+    INTRADAY
+      Regular sessions, oldest first. Choose yfinance (default) or twelve_data.
+      timestamp is UTC start, date is local. Check end_utc, complete_at_fetch,
+      revision and metadata.missing_starts_utc. Use --before to page backwards.
+      1d and 5d ranges use completed sessions without a prior close.
+
+    DAILY QUALITY COLUMNS (every row, also in CSV)
       missing_before  NYSE sessions missing before this bar (null: not NYSE)
       stale           fetched before the session closed, or last bar with later
                       completed sessions missing (null when unknown)
@@ -509,7 +536,7 @@ def price(
     effective_dry_run = dry_run or _env_bool("OFCLIENT_DRY_RUN")
 
     try:
-        s, e = _resolve_dates(start, end, range_)
+        s, e = _resolve_dates(start, end, range_, intraday=interval != "1d")
     except (InvalidArgumentError, ValueError) as exc:
         _error_exit("price", InvalidArgumentError(str(exc)))
 
@@ -528,8 +555,11 @@ def price(
             adjusted_ohlc=adjusted_ohlc,
             strict=strict,
             cross_check=cross_check,
+            interval=interval,
+            before=before,
+            limit=limit,
         )
-        if range_ in _SESSION_RANGES and response["status"] == "success":
+        if interval == "1d" and range_ in _SESSION_RANGES and response["status"] == "success":
             sessions = _SESSION_RANGES[range_]
             bars = response["metadata"].get("bars")  # absent for a multi-symbol batch
             response["metadata"].update(

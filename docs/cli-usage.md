@@ -1173,6 +1173,67 @@ including distribution_pressure. breadth and rotation use the same cutoff
 and member pool. Check errors and metadata.partial before comparing dates.
 No combined trading score is assigned.
 
+## Intraday prices
+
+```bash
+ofclient price AAPL --interval 15m --range 5d --limit 26
+ofclient price NVDA --interval 1h --range 1m --provider twelve_data
+ofclient price AAPL,MSFT --interval 15m --range 1d --format csv
+```
+
+Use `--interval 15m` or `1h` for US regular hours. Yahoo is the default.
+Use `--provider twelve_data` for an independent feed. Both use split-adjusted
+prices. Volume stays as reported. A feed can revise historical bars or use
+a different volume basis. No other feed fills gaps. Adjustment, cross-check
+and strict comparison flags apply only to daily prices.
+
+- Dates include both endpoints in New York. The default start is 30 calendar
+  days before the end, which defaults to today. Use explicit dates to keep a
+  range fixed across requests. The `1d` and `5d` ranges select the last one
+  or five completed sessions. Use today's date explicitly for a live session.
+- Each page selects the latest scheduled starts before the optional
+  `--before` timestamp, which must include a UTC offset. `--limit` counts
+  scheduled bars, including gaps, from 1 to 1000 (default 200). Output is
+  chronological within each page. Send the same dates, interval and provider
+  with `metadata.next_before` as `--before` until the cursor is null. A page
+  can be empty while older data remains. Batch metadata is per symbol.
+- `timestamp` is the UTC start. `date` is the local trading date. The last
+  `end_utc` follows the actual XNYS close, including early closes. A normal
+  session has 26 quarter-hour starts or seven hourly starts. The last hourly
+  bar covers 30 minutes. Neither premarket nor after-hours bars are included.
+- `complete_at_fetch` means that the scheduled end had passed at fetch time.
+  This cannot guarantee that all trades have arrived. For the same provider,
+  symbol, interval and start, a changed `revision` indicates changed bar
+  content. This fingerprint excludes fetch time. Save previous observations
+  to compare revisions and use `--no-cache` for a fresh observation.
+- Compare `metadata.bars` with `expected_bars`. Check `page_start_utc`,
+  `page_end_utc`, `missing_starts_utc` and `provisional_starts_utc`. Coverage
+  counts scheduled starts through now. Missing bars stay missing.
+  `truncation_reasons` can include `page_limit` or `provider_history_limit`.
+  Yahoo checks the requested midnight against rolling 60-day (15m) and
+  730-day (1h) limits. `history_start` gives the earliest full date requested
+  under this policy. Twelve Data access depends on the subscription and
+  has no assumed floor. A historical page does not reconstruct an earlier
+  version of the feed.
+
+```python
+from onefinance.core.client import OneFinanceClient
+
+with OneFinanceClient() as client:
+    query = dict(symbol="AAPL", start="2026-11-25", end="2026-11-27", interval="1h", limit=4)
+    page = client.get_price_series(**query)
+    while True:
+        print(page.metadata["missing_starts_utc"], page.records())
+        if not (cursor := page.metadata["next_before"]):
+            break
+        page = client.get_price_series(**query, before=cursor)
+```
+
+Use the same arguments with Async `get_price_series` or MCP
+`get_price_history`. In Python and Async, `get_price_series` supplies metadata and
+`series_to_df` indexes intraday records by UTC start. The low-level Python
+`get_price_history` continues to return provider bars without pagination.
+
 ## Comparing daily prices
 
 ```bash

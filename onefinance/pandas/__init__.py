@@ -46,13 +46,13 @@ def bars_to_df(bars: Sequence[PriceBar]) -> pd.DataFrame:
 
 
 def series_to_df(series: PriceSeries) -> pd.DataFrame:
-    """Convert a ``PriceSeries`` to a DataFrame indexed by date, with the per-bar annotations.
+    """Index a price series by daily date or intraday UTC start, with per-bar annotations.
 
     ``DataFrame.attrs`` holds the series metadata (split basis, missing sessions, staleness).
     """
     df = pd.DataFrame.from_records(series.records(mode="python"))
     if not df.empty:
-        df.set_index("date", inplace=True)
+        df.set_index("timestamp" if series.metadata.get("interval") else "date", inplace=True)
     df.attrs = dict(series.metadata)
     return cast(pd.DataFrame, df)
 

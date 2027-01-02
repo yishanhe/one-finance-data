@@ -907,6 +907,9 @@ class CacheManager:
         interval: str, splits: Mapping[date, float], provider: str | None = None
     ) -> str:
         """Keep exact, stale and overlapping histories on the same provider and split basis."""
+        if interval in {"15m", "1h"} and provider in (None, "twelve_data"):
+            # Earlier Twelve Data histories treated exchange wall times as UTC.
+            interval = make_key(interval, twelve_data="local-splits")
         if provider is not None:
             interval = make_key(interval, provider=provider)
         if not splits:

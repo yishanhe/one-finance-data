@@ -505,7 +505,7 @@ existing ofclient commands and sharing inputs across analyses.
   volume split basis when only the provider's original count is available.
   Test cross-listed securities, subunits and symbol changes without inferring
   historical listing identity from the current company profile.
-- [ ] R121 **Intraday price windows** (Adapter)
+- [x] R121 **Intraday price windows** (Adapter)
   Verify existing interval support end to end and expose 15m and 1h bars in
   `price` with UTC start, local session date, revision, coverage and truncation
   reasons. Page backwards without overlapping boundaries. Test DST, early

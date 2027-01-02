@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -180,12 +180,18 @@ class AsyncOneFinanceClient:
         no_cache: bool = False,
         provider: str | None = None,
         ttl: int | None = None,
+        interval: str = "1d",
+        before: str | datetime | None = None,
+        limit: int | None = None,
     ) -> PriceSeries:
         return await asyncio.to_thread(
             self._client.get_price_series,
             symbol,
             start,
             end,
+            interval=interval,
+            before=before,
+            limit=limit,
             adjusted=adjusted,
             adjusted_ohlc=adjusted_ohlc,
             strict=strict,

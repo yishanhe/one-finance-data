@@ -2118,6 +2118,42 @@ def build_server(
         )
 
     @tool
+    def get_accounting_events(
+        symbol: str,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Accounting/governance events from EDGAR: evidence, no verdict.
+
+        Auditor switches (8-K 4.01), nonreliance (4.02), management
+        transitions (5.02), amendments, material-weakness wording
+        and related-party disclosure flips, each cited by accession,
+        item, filing vs event date and excerpt span. Conclusion is
+        always null; coverage states what was not parsed.
+        """
+        return _call(
+            "accounting-events",
+            lambda: c().get_accounting_events(
+                symbol,
+                since=since,
+                until=until,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

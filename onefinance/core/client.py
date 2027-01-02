@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 if TYPE_CHECKING:
     from concurrent.futures import Future
 
+    from onefinance.core.accounting_events import AccountingEvents
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
@@ -3034,6 +3035,50 @@ class OneFinanceClient:
             symbol,
             as_of=as_of_date,
             limit=limit,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    def get_accounting_events(
+        self,
+        symbol: str,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> AccountingEvents:
+        """Accounting/governance event index from EDGAR, evidence only.
+
+        Auditor switches (8-K 4.01), nonreliance (4.02), management
+        transitions (5.02), amendments, material-weakness wording in
+        10-K/10-Q and related-party disclosure-state flips in
+        10-K/DEF 14A. Each event cites accession, item, filing vs
+        event date and a verbatim excerpt span; conclusion stays
+        null and severity is only the filing's own term. Bounded by
+        max_documents/max_archives with coverage disclosed; caller
+        supplements stay separate.
+        """
+        from onefinance.core.accounting_events import build_accounting_events
+
+        try:
+            since_date = date.fromisoformat(since) if since else None
+            until_date = date.fromisoformat(until) if until else None
+        except ValueError as exc:
+            raise InvalidArgumentError("Use ISO dates for since and until.") from exc
+        return build_accounting_events(
+            self,
+            symbol,
+            since=since_date,
+            until=until_date,
+            limit=limit,
+            offset=offset,
+            max_documents=max_documents,
+            max_archives=max_archives,
             inputs=inputs,
             no_cache=no_cache,
         )

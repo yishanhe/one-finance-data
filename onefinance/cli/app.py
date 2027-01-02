@@ -5173,6 +5173,82 @@ def short_positioning(
         _error_exit("short-positioning", InvalidArgumentError("Cannot read short JSON."))
 
 
+@app.command("accounting-events")
+def accounting_events(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. SMCI"),
+    since: str | None = typer.Option(None, "--since", help="Earliest filing date (ISO)."),
+    until: str | None = typer.Option(None, "--until", help="Latest filing date (ISO)."),
+    limit: int = typer.Option(50, "--limit", help="Events page size (1-200)."),
+    offset: int = typer.Option(0, "--offset", help="Events page offset."),
+    max_documents: int = typer.Option(
+        12, "--max-documents", help="Most primary documents to parse (0-30)."
+    ),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    path: str | None = typer.Option(
+        None, "--inputs", help="JSON object with caller supplements. Use - for stdin."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Accounting and governance events: EDGAR evidence index.
+    Auditor switches (8-K Item 4.01), nonreliance notices (4.02),
+    management transitions (5.02), amendments (8-K/A, 10-K/A,
+    10-Q/A, DEF 14A/A), material-weakness wording in 10-K/10-Q and
+    related-party disclosure-state flips in 10-K/DEF 14A. Every
+    event cites accession, item, filing vs event date and a
+    verbatim excerpt span; conclusion stays null — evidence, not
+    a verdict. Coverage states what was not parsed.
+
+    EXAMPLES
+      ofclient accounting-events SMCI --since 2024-01-01
+      ofclient accounting-events AAPL --fields events,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_accounting_events(
+                symbol,
+                since=since,
+                until=until,
+                limit=limit,
+                offset=offset,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "accounting-events",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("accounting-events", exc)
+    except (OSError, ValueError):
+        _error_exit("accounting-events", InvalidArgumentError("Cannot read accounting JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

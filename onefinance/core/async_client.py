@@ -50,6 +50,7 @@ from onefinance.core.news import NewsPage
 from onefinance.providers.base import BaseProvider
 
 if TYPE_CHECKING:
+    from onefinance.core.accounting_events import AccountingEvents
     from onefinance.core.action_history import ActionHistory
     from onefinance.core.adjustments import AdjustmentBridge
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
@@ -1247,6 +1248,33 @@ class AsyncOneFinanceClient:
             symbol,
             as_of=as_of,
             limit=limit,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_accounting_events(
+        self,
+        symbol: str,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> AccountingEvents:
+        """Accounting/governance event index from EDGAR, evidence only."""
+        return await asyncio.to_thread(
+            self._client.get_accounting_events,
+            symbol,
+            since=since,
+            until=until,
+            limit=limit,
+            offset=offset,
+            max_documents=max_documents,
+            max_archives=max_archives,
             inputs=inputs,
             no_cache=no_cache,
         )

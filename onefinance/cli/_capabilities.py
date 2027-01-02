@@ -101,6 +101,7 @@ _FRESHNESS: dict[str, str] = {
     "proxy-governance": "A",
     "ownership-changes": "A",
     "short-positioning": "A",
+    "accounting-events": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -449,6 +450,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "short-positioning": [
         "ofclient short-positioning MSTR",
         "ofclient short-positioning GME --as-of 2026-12-20 --fields rows,coverage",
+    ],
+    "accounting-events": [
+        "ofclient accounting-events SMCI --since 2024-01-01",
+        "ofclient accounting-events AAPL --fields events,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1255,6 +1260,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.audit.models import AuditEntry, AuditStats
     from onefinance.cli._audit_views import audit_stats_json
     from onefinance.core import models as m
+    from onefinance.core.accounting_events import AccountingEvents
     from onefinance.core.adjustments import AdjustmentBridge, AdjustmentPeriod, RepeatedAdjustment
     from onefinance.core.analyst_sentiment import AnalystSentimentChanges
     from onefinance.core.bands import ValuationBands
@@ -1390,6 +1396,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "proxy-governance": ProxyGovernance,
         "ownership-changes": OwnershipChanges,
         "short-positioning": ShortPositioning,
+        "accounting-events": AccountingEvents,
         "snapshot": TickerSnapshot,
     }
 
@@ -1802,6 +1809,36 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "session) unless caller-stated; as_of is point-in-time. "
                 "Float is caller point-in-time or implied from Yahoo "
                 "short % and labeled; borrow fees null pending source.",
+            )
+        if name == "accounting-events":
+            from onefinance.core.accounting_events import (
+                AccountingInputs,
+                Event,
+            )
+            from onefinance.core.accounting_events import Coverage as AccountingCoverage
+
+            base.update(
+                python_method="get_accounting_events",
+                mcp_tool="get_accounting_events",
+                input_schema=AccountingInputs.model_json_schema(),
+                event_fields=describe(Event)["fields"],
+                coverage_fields=describe(AccountingCoverage)["fields"],
+                event_kinds=[
+                    "auditor_change",
+                    "nonreliance",
+                    "management_transition",
+                    "amendment",
+                    "material_weakness",
+                    "related_party_change",
+                ],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="EDGAR submissions (bounded archives) for "
+                "8-K/10-K/10-Q/DEF 14A and amendments; auditor change "
+                "(4.01), nonreliance (4.02) and management transition "
+                "(5.02) from item codes with excerpts inside the "
+                "max_documents bound; material-weakness and "
+                "related-party states are the filings' own wording. "
+                "Conclusion always null; caller supplements separate.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

@@ -537,6 +537,7 @@ ofclient unit-economics CRM                 # CAC payback and LTV sensitivities
 ofclient proxy-governance AAPL              # DEF 14A leadership, tenure, independence, stakes
 ofclient ownership-changes --manager-cik 1067983  # 13F positions, concentration, entries/exits
 ofclient short-positioning MSTR            # settlement-dated short interest trend + lag
+ofclient accounting-events SMCI --since 2024-01-01  # auditor/nonreliance/mgmt/amendment evidence
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2025,6 +2026,26 @@ settlement date and labeled implied when applied to other
 settlements. Borrow fees have no keyless source: `borrow_fee_pct`
 stays null with `borrow_fee_status: pending_source`, and caller
 `borrow_fees` are listed separately, never merged into trend rows.
+
+**Accounting and governance events.** `ofclient accounting-events
+SMCI --since 2024-01-01`, `ofclient accounting-events AAPL` or
+`get_accounting_events(symbol, since=..., limit=...)` indexes
+accounting and governance evidence from EDGAR submissions (bounded
+by `--max-archives`) and a bounded set of primary documents
+(`--max-documents`): auditor switches (8-K Item 4.01), nonreliance
+notices (Item 4.02), management transitions (Item 5.02), amendments
+(8-K/A, 10-K/A, 10-Q/A, DEF 14A/A), material-weakness disclosure
+state in 10-K/10-Q and related-party disclosure-state flips between
+consecutive 10-K/DEF 14A filings. Every event cites accession,
+form, item, filing date versus event/period date and a verbatim
+excerpt with its span; `stated_wording` and `stated_severity` keep
+only the filing's own terms, and `conclusion` is always null — the
+index distinguishes evidence from conclusions and never states
+that a company's accounting is or is not a problem. Events page
+with `--limit`/`--offset`; coverage reports filings by form,
+documents parsed/failed/skipped by the bound and categories
+searched, so an unparsed document is disclosed, not hidden.
+Caller `supplements` stay separate.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

@@ -618,7 +618,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R057 **Short positioning** (History)
   Trend settlement-dated short float, days to cover and changes against float
   and price. Show availability lag. Keep borrow fees separate pending a source.
-- [ ] R058 **Accounting and governance events** (Adapter)
+- [x] R058 **Accounting and governance events** (Adapter)
   Index auditor switches, nonreliance notices, amendments, management
   transitions, material weaknesses and related-party changes. Distinguish
   evidence from conclusions.

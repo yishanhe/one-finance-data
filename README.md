@@ -1995,8 +1995,10 @@ how to interpret partial coverage and recast comparative figures.
 
 **Operating metrics.** Try `ofclient filing-tables CRWD --scope metrics --query arr`
 or `get_filing_tables("SNOW", scope="metrics", query="retention")`. Omit the
-query for all supported measures. Each result includes dated table rows or
-passages from the primary document. Keep the issuer's measure, unit and
+query for all supported measures. `metrics[].narrative_values` extracts
+dated figures with their original sentences. For example, use
+`ofclient filing-tables MSFT --scope metrics --query rpo` for company and
+commercial balances and expected revenue recognition. Keep the issuer's measure, unit and
 period together. Metric amounts use the table's display units. Inspect
 `metadata.amount_basis` before combining them with segment figures.
 See [operating metric keys and limits](docs/cli-usage.md#operating-metrics).

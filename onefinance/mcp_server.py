@@ -810,9 +810,10 @@ def build_server(
         shock_bps defaults to +100 for debt. Keep refinancing and floating exposures
         separate. A prospectus pro forma balance is not a later reported balance.
 
-        Use scope=metrics for issuer table rows and definition leads. Omit query for all
+        Use scope=metrics for issuer table rows, narrative_values and definition leads.
+        Check dates, units and scope. RPO expected_recognition is a forecast. Omit query for all
         metrics or supply a key such as arr, retention, rpo, backlog or net_interest_margin.
-        Table amounts use display units. Numeric mentions can include forecasts.
+        Amounts use display units. Numeric mentions can include forecasts.
 
         Comma-separated forms from 10-K, 10-Q, 8-K, S-1, S-1/A, 424B4.
         """

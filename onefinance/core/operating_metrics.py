@@ -8,6 +8,7 @@ from collections import defaultdict
 from pydantic import ConfigDict
 
 from onefinance.core.filing_grid import Cell, Grid, cell_amount, grids
+from onefinance.core.metric_prose import NarrativeValue, narrative_values
 from onefinance.core.models import FinanceModel
 
 _PATTERNS = {
@@ -64,6 +65,7 @@ class OperatingMetric(FinanceModel):
     accession: str
     metric: str
     rows: list[MetricRow]
+    narrative_values: list[NarrativeValue]
     passages: list[MetricPassage]
     passage_matches: int
 
@@ -84,7 +86,9 @@ def _passages(text: str, pattern: re.Pattern[str]) -> tuple[list[MetricPassage],
             after,
             re.I,
         )
-        if not definition and not re.search(r"\d[.,\d%]|\$\d", before[-20:] + after):
+        if not definition and not re.search(
+            r"\d[.,\d%]|\$\d|\d+\s+(?:million|billion|percent)", before[-20:] + after, re.I
+        ):
             continue
         count += 1
         dest = definitions if definition else mentions
@@ -198,12 +202,14 @@ def operating_metrics(
     results = []
     for key, pattern in selected.items():
         passages, count = _passages(text, pattern)
-        if rows[key] or passages:
+        prose = narrative_values(text, key, _PATTERNS[key]) if pattern.search(text) else []
+        if rows[key] or passages or prose:
             results.append(
                 OperatingMetric(
                     accession=accession,
                     metric=key,
                     rows=rows[key],
+                    narrative_values=prose,
                     passages=passages,
                     passage_matches=count,
                 )

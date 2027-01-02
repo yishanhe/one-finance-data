@@ -481,7 +481,7 @@ existing ofclient commands and sharing inputs across analyses.
   - [ ] Match covenant schedules in separate tables and paragraphs by
     agreement, facility and effective date. Test acquisition step-ups and
     waivers before selecting an applicable threshold.
-- [ ] R137 **Operating metrics disclosed only in prose** (Adapter)
+- [x] R137 **Operating metrics disclosed only in prose** (Adapter)
   Extend R051 with cited values for explicit narrative disclosures. Separate
   company-wide and commercial RPO in the same paragraph. Distinguish current
   balances, changes and forecast conversion schedules. Require an unambiguous
@@ -493,6 +493,11 @@ existing ofclient commands and sharing inputs across analyses.
   matching periods, cited signed adjustments and a verified subtotal. Keep
   unexplained differences visible. Link repeated presentations to avoid
   counting the same breakdown twice.
+- [ ] R150 **Repeated and comparative operating metrics** (Adapter)
+  Link repeated statements and rounded narrative figures to more precise
+  table cells when units, dates and scope agree. Handle paired figures
+  with shared month and day only when the issuer gives explicit ordering.
+  Check SNOW's rounded RPO and ORCL's two-year comparison.
 - [ ] R131 **Additional comparable price feeds** (Adapter)
   Extend R116 beyond Yahoo where chart responses identify the listing,
   exchange, time zone and quotation unit. Verify adjusted close and volume

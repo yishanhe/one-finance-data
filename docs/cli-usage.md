@@ -1993,6 +1993,7 @@ zero-based table, row and column with the default tables scope.
 
 ```bash
 ofclient filing-tables CRWD --scope metrics --query arr
+ofclient filing-tables MSFT --scope metrics --query rpo --fields metrics.0.narrative_values
 ofclient filing-tables SNOW --scope metrics --filings 2
 ofclient filing-tables PNC --scope metrics --query net_interest_margin
 ```
@@ -2019,11 +2020,28 @@ currency symbol, percent sign or basis point label when detected. Never
 infer a unit from a missing marker. Rows without usable year headers or
 amounts can be absent. Table coverage is partial.
 
+`narrative_values` holds explicit dated observations in the filing text.
+Read `amount` with `unit`, `as_of`, `subject`, `scope` and `approximate`.
+For example, a displayed $5.3 billion gives amount 5.3 and unit `$ billion`.
+The dollar sign is preserved without inferring a currency code. Signed
+`yoy_change_pct` is separate from the level. A value of −8 means an 8%
+year-over-year decline. Use `text[start:end]` on the original filing text
+to verify the cited passage.
+
+Remaining performance obligations (RPO) can have company, commercial and
+current balances. These can overlap. Never add them together. Each
+`expected_recognition` entry gives the issuer's forecast percentage and
+time window. A shared forecast requires explicit wording covering both
+scopes. The parser leaves the remainder unallocated. Repeated disclosures
+and rounded restatements can appear in both tables and prose.
+
 `passages` offers up to three definition candidates and three nearby numeric
 mentions with half-open offsets in filing text. Check `passage_matches` for
 the count before limiting. These excerpts can contain estimates, changes in
 definition or unrelated numbers. A text-only hit supplies no verified table
-value. Use the text scope for a wider review. The table filter is unavailable
+value. Ambiguous subjects, missing units and undated amounts can appear
+here without a structured observation. Use the text scope for a wider review.
+The table filter is unavailable
 in metrics mode.
 
 ## Debt schedules

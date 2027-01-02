@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.operating_metrics import operating_metrics
 from tests.unit.test_exhibits import FILING, HOME, doc
 from tests.unit.test_research import research_client
 
@@ -195,6 +196,89 @@ def test_metric_evidence_preserves_issuer_basis_and_distinguishes_mentions(tmp_p
         assert comparable.section == "Comparable sales excluding fuel:"
         assert [v.amount for v in comparable.values] == [-2.4]
         assert not by_key["rpo"].rows and by_key["rpo"].passages[0].kind == "numeric_mention"
+        assert not by_key["rpo"].narrative_values
         assert page.metadata()["data_quality"] == "partial"
         with pytest.raises(InvalidArgumentError):
             client.get_filing_tables("ABC", scope="metrics", query="unknown")
+
+
+def test_dated_company_and_commercial_balances_share_only_explicit_forecast() -> None:
+    text = (
+        "Revenue allocated to remaining performance obligations, which includes unearned "
+        "revenue, was $48 billion as of June 30, 2025. Revenue allocated to remaining "
+        "performance obligations related to the commercial portion of revenue was $25 billion "
+        "as of June 30, 2025, with a weighted average duration of approximately 2.5 years. "
+        "We expect to recognize approximately 40% of both our total company remaining "
+        "performance obligation revenue and commercial remaining performance obligation revenue "
+        "over the next 12 months and the remainder thereafter. "
+        "Current RPO as of June 30, 2025 was approximately $12 million, a decrease of "
+        "8 percent year-over-year."
+    )
+    (metric,) = operating_metrics("<html/>", text, "test", "rpo")
+    total, commercial, current = metric.narrative_values
+    assert [(v.scope, v.amount) for v in metric.narrative_values] == [
+        ("company", 48),
+        ("commercial", 25),
+        ("current", 12),
+    ]
+    assert total.unit == "$ billion" and current.unit == "$ million"
+    assert total.expected_recognition == commercial.expected_recognition
+    (forecast,) = commercial.expected_recognition
+    assert forecast.approximate and forecast.percent == 40 and "12 months" in forecast.window
+    assert current.approximate and current.yoy_change_pct == -8 and not current.expected_recognition
+    for value in metric.narrative_values:
+        assert value.as_of.isoformat() == "2025-06-30"
+        assert value.text == text[value.start : value.end]
+
+
+def test_changes_and_recognition_windows_do_not_replace_levels() -> None:
+    text = (
+        "ARR increased 24% year-over-year and grew to $5.3 billion as of January 31, 2026, "
+        "of which $1.0 billion was net new ARR. As of January 31, 2026, our RPO was "
+        "$120 million, of which we expect to recognize approximately 12% as revenues over "
+        "the next twelve months, 34% over the subsequent month 13 to month 36 and the "
+        "remainder thereafter."
+    )
+    metrics = {m.metric: m for m in operating_metrics("<html/>", text, "test", None)}
+    (arr,) = metrics["arr"].narrative_values
+    assert arr.amount == 5.3 and arr.yoy_change_pct == 24
+    (rpo,) = metrics["rpo"].narrative_values
+    assert rpo.amount == 120 and [w.percent for w in rpo.expected_recognition] == [12, 34]
+    assert "month 36" in rpo.text
+
+
+@pytest.mark.parametrize(
+    "forecast",
+    [
+        "60% of the RPO in the 12 months following January 31, 2024",
+        "75% over the next twelve months and 50% over the subsequent month 13 to month 24",
+        "40% of future sales over the next twelve months",
+    ],
+)
+def test_unverified_conversion_keeps_only_the_balance(forecast: str) -> None:
+    text = (
+        f"As of May 31, 2026, our RPO was $7 billion, of which we expect to recognize {forecast}."
+    )
+    (metric,) = operating_metrics("<html/>", text, "test", "rpo")
+    (value,) = metric.narrative_values
+    assert value.amount == 7 and not value.expected_recognition
+    assert forecast in metric.passages[0].text
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Our RPO was $12 million.",
+        "RPO was 50 million as of June 30, 2025.",
+        "As of June 31, 2025, our RPO was $4 million.",
+        "We expect RPO to be $40 million as of July 31, 2026.",
+        "The European subsidiary's RPO was $20 million as of May 31, 2026.",
+        "Forecast: RPO was $30 million as of June 30, 2026.",
+        "Our RPO was $10 million and $12 million as of May 31, 2026 and 2025.",
+        "RPO increased 15% as of May 31, 2026.",
+    ],
+)
+def test_unverified_amounts_remain_passages(sentence: str) -> None:
+    (result,) = operating_metrics("<html/>", sentence, "test", "rpo")
+    assert not result.narrative_values
+    assert result.passages[0].text == sentence

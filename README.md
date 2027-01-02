@@ -528,6 +528,7 @@ ofclient statement-check AAPL --limit 1     # compare two statement providers
 ofclient comps AAPL --peers MSFT,GOOGL       # dated peer metrics and exclusions
 ofclient research AAPL MSFT --benchmark QQQ  # shared performance and fundamentals
 ofclient ev AAPL                            # enterprise value and vendor comparison
+ofclient sector-valuation JPM               # bank P/TBV+ROE, REIT FFO/NAV, software EV/sales
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -1777,6 +1778,28 @@ sample `computed_stddev`. `reported_stddev`, `computed_stddev` and
 `range_width` are separate fields and are never derived from each other;
 values are never rescaled between units, and absent categories are
 disclosed in `coverage` instead of filled.
+
+**Sector-specific valuation.** `ofclient sector-valuation JPM` or
+`get_sector_valuation("JPM")` classifies the issuer as bank, REIT,
+software or other from the profile sector/industry (override with
+`--classification`), states `classification_source`, and returns every
+sector metric: the applicable ones computed, the rest `unsuitable` with
+a reason instead of forced. Banks get price to tangible book
+(equity less preferred, goodwill and intangibles from one balance
+sheet; unreported components are listed in `missing` and not deducted,
+never zero), tangible book per share, ROE and return on tangible
+common equity on average equity. REITs get FFO (net income to common
+plus reported D&A, which is not real-estate-only), price to FFO, AFFO
+and NAV per share with price to NAV. Software gets EV/sales from the
+enterprise-value bridge (full EV, then equity plus net debt, then the
+vendor snapshot, each labeled), annual revenue growth, operating
+margin and their Rule-of-40-style sum with the formula stated. A live
+check on 2027-01-02 found no configured provider reporting FFO gains
+on sale, recurring capex or NAV asset values, so those arrive as
+caller `--inputs` JSON (`ffo`, `affo`, `nav` objects, each with
+`source` and verbatim `definition`); without them AFFO and NAV are
+`unavailable`, never approximated from total capex or book value, and
+FFO stays `partial` with the missing adjustments named.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus

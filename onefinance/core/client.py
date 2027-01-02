@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from onefinance.core.revisions import Revisions
     from onefinance.core.risk import RiskReport
     from onefinance.core.scenarios import Scenarios
+    from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
@@ -2759,6 +2760,30 @@ class OneFinanceClient:
         from onefinance.core.valuation import build_ev
 
         return build_ev(self, symbol, no_cache)
+
+    def get_sector_valuation(
+        self,
+        symbol: str,
+        *,
+        classification: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> SectorValuation:
+        """Bank P/TBV and ROE, REIT FFO/AFFO/NAV, software EV/sales framing.
+
+        Classification is caller-supplied (bank, reit, software, other) or
+        read from the profile sector/industry, with its source stated.
+        Metrics for other classifications return status unsuitable with a
+        reason. Caller inputs may carry ffo adjustments (gains_on_sale,
+        impairments), affo recurring_capex and nav asset assumptions, each
+        with source and definition preserved; without them AFFO and NAV
+        are unavailable rather than approximated.
+        """
+        from onefinance.core.sector_valuation import build_sector_valuation
+
+        return build_sector_valuation(
+            self, symbol, classification=classification, inputs=inputs, no_cache=no_cache
+        )
 
     def get_snapshot(
         self,

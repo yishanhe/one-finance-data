@@ -79,6 +79,7 @@ if TYPE_CHECKING:
     from onefinance.core.revisions import Revisions
     from onefinance.core.risk import RiskReport
     from onefinance.core.scenarios import Scenarios
+    from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
@@ -1074,6 +1075,23 @@ class AsyncOneFinanceClient:
 
     async def get_enterprise_value(self, symbol: str, *, no_cache: bool = False) -> EnterpriseValue:
         return await asyncio.to_thread(self._client.get_enterprise_value, symbol, no_cache=no_cache)
+
+    async def get_sector_valuation(
+        self,
+        symbol: str,
+        *,
+        classification: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> SectorValuation:
+        """Bank P/TBV and ROE, REIT FFO/AFFO/NAV, software EV/sales framing."""
+        return await asyncio.to_thread(
+            self._client.get_sector_valuation,
+            symbol,
+            classification=classification,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
 
     async def get_snapshot(
         self,

@@ -10,6 +10,7 @@ CAPITAL_TAGS = {
     "operating_lease_rou_asset": ["OperatingLeaseRightOfUseAsset"],
     "net_ppe": ["PropertyPlantAndEquipmentNet"],
     "gross_ppe": ["PropertyPlantAndEquipmentGross"],
+    "goodwill": ["Goodwill"],
     "intangible_assets": ["IntangibleAssetsNetExcludingGoodwill"],
     "finite_lived_intangibles": ["FiniteLivedIntangibleAssetsNet"],
     "current_deferred_revenue": ["ContractWithCustomerLiabilityCurrent"],

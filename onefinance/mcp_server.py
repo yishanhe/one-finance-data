@@ -1861,6 +1861,32 @@ def build_server(
         )
 
     @tool
+    def get_sector_valuation(
+        symbol: str,
+        classification: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Sector-specific valuation: bank P/TBV and ROE, REIT FFO/AFFO/NAV,
+        software EV/sales plus growth and margin.
+
+        Classification is caller-supplied (bank, reit, software, other) or
+        read from the profile, with classification_source stated. Metrics
+        for other classifications are unsuitable with a reason; missing
+        components are listed, never zero. Caller inputs may carry ffo
+        gains_on_sale/impairments, affo recurring_capex and nav asset
+        assumptions, each with source and definition; without them AFFO
+        and NAV are unavailable, not approximated from capex or book value.
+        """
+        return _call(
+            "sector-valuation",
+            lambda: c().get_sector_valuation(
+                symbol, classification=classification, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

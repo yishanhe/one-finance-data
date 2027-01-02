@@ -586,7 +586,7 @@ existing ofclient commands and sharing inputs across analyses.
   has every EV component in annual EDGAR rows. Map the missing debt tags first.
   Assets less liabilities and parent equity can test for a zero minority
   interest. An untagged preferred amount is unknown, not zero.
-- [ ] R033 **Sector-specific valuation** (Reuse)
+- [x] R033 **Sector-specific valuation** (Reuse)
   Offer bank P/TBV and ROE, REIT FFO and NAV, software EV/sales and growth plus
   margin where supported. Mark unsuitable metrics explicitly.
 - [ ] R034 **Sum of the parts** (Reuse)

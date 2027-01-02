@@ -92,6 +92,7 @@ _FRESHNESS: dict[str, str] = {
     "comps": "B",
     "research": "B",
     "ev": "B",
+    "sector-valuation": "B",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -404,6 +405,11 @@ _EXAMPLES: dict[str, list[str]] = {
     ],
     "research": ["ofclient research AAPL MSFT --benchmark QQQ"],
     "ev": ["ofclient ev AAPL"],
+    "sector-valuation": [
+        "ofclient sector-valuation JPM",
+        "ofclient sector-valuation PLD --inputs nav.json --fields classification,metrics",
+        "ofclient sector-valuation MSFT --classification software",
+    ],
     "snapshot": [
         "ofclient snapshot AAPL",
         "ofclient snapshot AAPL --sections valuation,consensus",
@@ -1242,6 +1248,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.revisions import Change, EstimateSnapshot, Revision, Revisions
     from onefinance.core.risk import Contribution, Position, RiskInput, RiskReport, Shock, Stress
     from onefinance.core.scenarios import Scenarios
+    from onefinance.core.sector_valuation import SectorValuation
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
     from onefinance.core.social import SocialReport
@@ -1326,6 +1333,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "comps": PeerComparison,
         "research": ResearchBatch,
         "ev": EnterpriseValue,
+        "sector-valuation": SectorValuation,
         "snapshot": TickerSnapshot,
     }
 
@@ -1460,6 +1468,25 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "contributor rows; absent categories are disclosed, and "
                 "reported_stddev, computed_stddev and range_width are "
                 "separate fields, never derived from each other.",
+            )
+        if name == "sector-valuation":
+            from onefinance.core.sector_valuation import (
+                SectorMetric,
+                SectorValuationInputs,
+            )
+
+            base.update(
+                python_method="get_sector_valuation",
+                mcp_tool="get_sector_valuation",
+                input_schema=SectorValuationInputs.model_json_schema(),
+                metric_fields=describe(SectorMetric)["fields"],
+                classifications=["bank", "reit", "software", "other"],
+                metric_statuses=["ok", "partial", "unavailable", "unsuitable"],
+                coverage="Bank price to tangible book and ROE, REIT FFO/AFFO/NAV, "
+                "software EV/sales plus growth and margin. Classification source "
+                "is stated; other classifications' metrics are unsuitable with a "
+                "reason, missing components are listed and never zero, and AFFO "
+                "and NAV require caller inputs instead of capex or book proxies.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

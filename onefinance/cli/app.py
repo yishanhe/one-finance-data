@@ -4557,6 +4557,71 @@ def ev(
         _error_exit("ev", exc)
 
 
+@app.command("sector-valuation")
+def sector_valuation(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    classification: str | None = typer.Option(
+        None,
+        "--classification",
+        help="bank, reit, software or other. Default: read the profile sector/industry.",
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller ffo adjustments, affo recurring capex "
+        "and nav assumptions, each with source and definition. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Sector-specific valuation: bank P/TBV and ROE, REIT FFO/AFFO/NAV,
+    software EV/sales plus growth and margin (Rule-of-40-style sum).
+    Classification source is stated; metrics for other classifications
+    are unsuitable with a reason, and missing components stay missing.
+    AFFO and NAV need caller --inputs; they are never approximated
+    from total capex or book value.
+
+    EXAMPLES
+      ofclient sector-valuation JPM
+      ofclient sector-valuation PLD --inputs nav.json --fields classification,metrics
+      ofclient sector-valuation MSFT --classification software
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_sector_valuation(
+                symbol, classification=classification, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "sector-valuation",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("sector-valuation", exc)
+    except (OSError, ValueError):
+        _error_exit("sector-valuation", InvalidArgumentError("Cannot read sector valuation JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

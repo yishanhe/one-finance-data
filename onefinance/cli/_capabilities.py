@@ -74,6 +74,7 @@ _FRESHNESS: dict[str, str] = {
     "dcf-model": "A",
     "risk": "A",
     "portfolio": "A",
+    "futures": "A",
     "scenarios": "A",
     "bands": "A",
     "ntm": "A",
@@ -364,6 +365,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient portfolio --input portfolio.json",
         "ofclient portfolio --input portfolio.json --fields holdings,risk,concentration",
         "ofclient portfolio --input portfolio.json --fields money_weighted,attribution",
+    ],
+    "futures": [
+        "ofclient futures --input futures.json",
+        "ofclient futures --input futures.json --fields contracts,compatibility",
     ],
     "scenarios": ["ofclient scenarios ABC --cases cases.json"],
     "bands": [
@@ -1324,6 +1329,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.exhibits import Attachment, ExhibitPage
     from onefinance.core.filing_diff import FilingDiff, Passage, PassageChange, SectionSource
     from onefinance.core.filing_tables import FilingSource, FilingTables, TableCell, TextHit
+    from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory, GuidanceRevision, ReleaseRange, Residual
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
@@ -1414,6 +1420,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "dcf-model": DiscountedCashFlow,
         "risk": RiskReport,
         "portfolio": PortfolioReport,
+        "futures": FuturesReport,
         "scenarios": Scenarios,
         "bands": ValuationBands,
         "ntm": NextTwelveMonths,
@@ -1982,6 +1989,23 @@ def _output_contract(name: str) -> dict[str, Any]:
                 risk_fields=describe(p.RiskAttribution)["fields"],
                 attribution_fields=describe(p.Attribution)["fields"],
                 group_fields=describe(p.GroupEffect)["fields"],
+            )
+        if name == "futures":
+            from onefinance.core import futures as f
+
+            base.update(
+                python_method="get_futures_reference",
+                mcp_tool="get_futures_reference",
+                input_schema=f.FuturesInput.model_json_schema(),
+                contract_fields=describe(f.ContractResult)["fields"],
+                spec_fields=describe(f.SpecView)["fields"],
+                basis_fields=describe(f.Basis)["fields"],
+                compatibility_fields=describe(f.Compatibility)["fields"],
+                adjustment_methods=["none", "backward", "forward", "ratio", "unknown"],
+                coverage=(
+                    "Provider quote facts plus caller-supplied spec and roll "
+                    "terms; unsupplied spec fields are null, never inferred."
+                ),
             )
         if name == "risk":
             from onefinance.core.trade_plan import Entry, ExitScenario, Fill, Target, TradePlan

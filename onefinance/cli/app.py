@@ -181,6 +181,7 @@ app = typer.Typer(
       Use guidance CRM --release latest for management outlook tables.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use portfolio --input portfolio.json for returns, drift, attribution and risk.
+      Use futures --input futures.json for contract specs, roll identity and basis.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
       Use calendar --catalysts AAPL MSFT for a watchlist with macro events and IPOs.
@@ -1138,6 +1139,44 @@ def portfolio(
     result = _make_client(config).get_portfolio_performance(inputs=inputs, no_cache=no_cache)
     _emit(
         make_envelope("portfolio", result.model_dump(mode="json"), result.metadata()),
+        fmt,
+        fields=fields,
+    )
+
+
+@app.command()
+def futures(
+    path: str = typer.Option(
+        ..., "--input", help="JSON with contracts, optional series and basis tolerance."
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(None, envvar="OFCLIENT_CONFIG", help=_HELP_CONFIG),
+) -> None:
+    """Futures contract reference, roll identity and settlement basis.
+
+    Required: contracts [{symbol}]. Add spot_symbol for basis, spec for
+    caller-sourced multiplier/tick/settlement/deliverable terms, roll for
+    the continuous-series switch rule and adjustment method, and
+    adjusted_deliverables for dated deliverable changes. Unsupplied spec
+    fields stay null; no exchange specification is inferred. Series with
+    different or unknown roll logic are incompatible and must not be
+    spliced. Basis needs aligned quote timestamps.
+
+    EXAMPLES
+      ofclient futures --input futures.json
+      ofclient futures --input futures.json --fields contracts,compatibility
+    """
+    from pathlib import Path
+
+    try:
+        inputs = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read futures JSON.") from exc
+    result = _make_client(config).get_futures_reference(inputs=inputs, no_cache=no_cache)
+    _emit(
+        make_envelope("futures", result.model_dump(mode="json"), result.metadata()),
         fmt,
         fields=fields,
     )

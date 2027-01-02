@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from onefinance.core.exhibits import ExhibitPage
     from onefinance.core.filing_diff import FilingDiff
     from onefinance.core.filing_tables import FilingTables
+    from onefinance.core.futures import FuturesReport
     from onefinance.core.guidance import GuidanceHistory
     from onefinance.core.identity import IdentityCheck
     from onefinance.core.insider_activity import InsiderActivity
@@ -1014,6 +1015,31 @@ class OneFinanceClient:
         from onefinance.core.portfolio import build_portfolio
 
         return build_portfolio(self, inputs, no_cache)
+
+    def get_futures_reference(
+        self, *, inputs: dict[str, Any], no_cache: bool = False
+    ) -> FuturesReport:
+        """Futures contract reference, roll identity and settlement basis.
+
+        Supply contracts [{symbol, spot_symbol, spot_multiplier, spec, roll,
+        adjusted_deliverables}]. Spec terms (multiplier, tick_size,
+        settlement cash/physical, currency, exchange, last_trade_date,
+        deliverable, adjustment_factor) are caller-supplied and sourced;
+        unsupplied fields stay null in unknown_fields -- no exchange
+        specification is inferred. Provider quote facts (price, timestamp,
+        delay, expiry, current underlying contract) are kept raw and an
+        expiry conflict with the caller is flagged. A continuous =F series
+        is identified by roll switch_rule and adjustment_method (none,
+        backward, forward, ratio or unknown); series with different or
+        unknown roll logic are incompatible and splice_allowed is false.
+        Optional series [{label, symbol, switch_rule, adjustment_method}]
+        checks histories beyond the quoted contracts. Basis is futures
+        minus spot_multiplier times spot, only when quote timestamps align
+        within max_basis_skew_seconds (default 900); otherwise null with
+        both timestamps and delays disclosed."""
+        from onefinance.core.futures import build_futures
+
+        return build_futures(self, inputs, no_cache)
 
     def get_scenarios(
         self,

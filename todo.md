@@ -641,7 +641,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R077 **Volatility surface** (Reuse)
   Calculate ATM term structure, 25-delta risk reversal and butterfly from valid
   quotes. Report interpolation rules and unavailable wings.
-- [ ] R080 **Contract and futures reference** (Source)
+- [x] R080 **Contract and futures reference** (Source)
   Source adjusted deliverables, timestamped markets, futures roll logic and
   settlement basis. Keep incompatible continuous series distinct.
 - [x] R082 **Portfolio performance and risk attribution** (Reuse)

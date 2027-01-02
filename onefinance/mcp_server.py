@@ -257,6 +257,7 @@ _RESEARCH_TOOLS = frozenset(
         "get_research",
         "get_risk_scenarios",
         "get_portfolio_performance",
+        "get_futures_reference",
         "get_volatility",
         "get_performance",
         "get_action_history",
@@ -591,6 +592,32 @@ def build_server(
         return _call(
             "portfolio",
             lambda: c().get_portfolio_performance(inputs=inputs, no_cache=no_cache),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
+    def get_futures_reference(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+        """Futures contract reference, roll identity and settlement basis.
+
+        Supply contracts [{symbol, spot_symbol, spot_multiplier, spec, roll,
+        adjusted_deliverables}]. Spec terms (multiplier, tick_size,
+        settlement cash/physical, currency, exchange, last_trade_date,
+        deliverable, adjustment_factor) are caller-supplied and sourced;
+        unsupplied fields stay null in unknown_fields -- no exchange
+        specification is inferred. Provider quote facts (price, timestamp,
+        delay, expiry, current underlying contract) are kept raw and an
+        expiry conflict with the caller is flagged. A continuous =F series
+        is identified by roll switch_rule and adjustment_method (none,
+        backward, forward, ratio or unknown); series with different or
+        unknown roll logic are incompatible and splice_allowed is false.
+        Optional series [{label, symbol, switch_rule, adjustment_method}]
+        checks histories beyond the quoted contracts. Basis is futures
+        minus spot_multiplier times spot, only when quote timestamps align
+        within max_basis_skew_seconds (default 900); otherwise null with
+        both timestamps and delays disclosed."""
+        return _call(
+            "futures",
+            lambda: c().get_futures_reference(inputs=inputs, no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 

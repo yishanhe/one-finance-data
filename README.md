@@ -39,6 +39,7 @@ These are computed locally from free data, so they work with no API key:
 | `options --leg` / `get_option_strategy` | Signed multi-leg totals, net Greeks, quote timing and expiry payoff. |
 | `performance` / `get_performance` | Total returns, drawdown, downside risk, rolling beta and correlations on shared dates. |
 | `portfolio` / `get_portfolio_performance` | Time- and money-weighted returns, drift, benchmark attribution and variance by holding from supplied weights. |
+| `futures` / `get_futures_reference` | Contract reference with caller-sourced specs, continuous-series roll identity and compatibility, and timestamp-aligned settlement basis; unsupplied specs stay null. |
 | `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions. Add `--implied` for matched ATM IV spreads. |
 | `vol-surface` / `get_volatility_surface` | ATM IV term structure and 25-delta risk reversal/butterfly per expiry, interpolated in absolute delta from valid quotes with no extrapolation; unavailable wings are null with reasons. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
@@ -516,6 +517,7 @@ ofclient maxpain AAPL --expiration 2027-01-15
 ofclient gex AAPL
 ofclient ivrank AAPL
 ofclient vol-surface SPY                    # ATM term structure, 25-delta RR/butterfly
+ofclient futures --input futures.json      # contract specs, roll identity, basis
 
 # Market-wide
 ofclient screen "sector=Technology"
@@ -3613,6 +3615,50 @@ divide by the target days and take the square root. No extrapolation is
 used. `spread_vol_points` is implied minus realized in volatility points.
 An absent bracket or an incomplete historical window leaves the spread
 null. Inspect `exclusion` and `implied.errors`.
+
+## Futures contract reference
+
+Run `ofclient futures --input futures.json` or pass the same object to
+`get_futures_reference(inputs=...)` in Python, async or MCP.
+
+```json
+{"contracts": [{"symbol": "ES=F", "spot_symbol": "^GSPC",
+  "spec": {"multiplier": 50, "tick_size": 0.25, "settlement": "cash",
+           "currency": "USD", "exchange": "CME"},
+  "roll": {"switch_rule": "5d_before_expiry", "adjustment_method": "backward"}}],
+ "series": [{"label": "vendor-a", "symbol": "ES=F",
+             "switch_rule": "5d_before_expiry", "adjustment_method": "backward"},
+            {"label": "vendor-b", "symbol": "ES=F"}]}
+```
+
+Provider facts come from the quote: price, timestamp, data delay, expiry
+and the current underlying contract of a continuous `=F` series (for
+example `ESH27.CME`), kept raw — around a roll the expiry and underlying
+can disagree, and a conflict with a caller `last_trade_date` is flagged,
+not resolved. Dated symbols such as `ESH27.CME` parse root, delivery
+month and year from the month code. Contract specifications the provider
+does not publish — multiplier, tick size, cash/physical settlement,
+deliverable, adjustment factor — are caller-supplied under `spec` and
+sourced as such; anything unsupplied stays null and is listed in
+`unknown_fields`. No exchange specification is inferred. Tick value and
+notional per contract are derived only when the caller supplied the
+multiplier (and tick). Dated `adjusted_deliverables` (for example after
+a split changes what one contract delivers) are kept on caller terms,
+with the currently effective one marked.
+
+A continuous series is identified by its roll logic: the front-month
+`switch_rule` and the `adjustment_method` (`none`, `backward`, `forward`,
+`ratio` or `unknown`). The provider does not publish either, so both are
+`unknown` unless the caller states them. `compatibility` compares every
+pair of `series` (defaulting to one per contract): different roots,
+different switch rules, different adjustment methods, or an unknown on
+either side make the pair incompatible with `splice_allowed` false —
+such histories must not be spliced or compared as one series.
+
+Settlement basis is futures minus `spot_multiplier` times spot (default
+multiplier 1), computed only when both quote timestamps align within
+`max_basis_skew_seconds` (default 900). Otherwise basis is null with the
+reason, both timestamps, the skew and each side's data delay disclosed.
 
 ## Portfolio performance
 

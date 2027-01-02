@@ -622,7 +622,7 @@ existing ofclient commands and sharing inputs across analyses.
   Index auditor switches, nonreliance notices, amendments, management
   transitions, material weaknesses and related-party changes. Distinguish
   evidence from conclusions.
-- [ ] R065 **Market size and theme exposure** (Source)
+- [x] R065 **Market size and theme exposure** (Source)
   Link sourced market size and growth to segment mix, customers, suppliers,
   competitors and geography. Distinguish documented dollar exposure from a text
   mention.

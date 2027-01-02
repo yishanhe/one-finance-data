@@ -2206,6 +2206,34 @@ documents parsed/failed/skipped by the bound and categories
 searched, so an unparsed document is disclosed, not hidden.
 Caller `supplements` stay separate.
 
+**Market size and theme exposure.** `ofclient theme-exposure NVDA
+--inputs theme.json`, `ofclient theme-exposure AAPL` or
+`get_theme_exposure(symbol, inputs=...)` links caller-sourced market
+size and growth to filed segment mix, geography revenue and customer
+concentration. Market rows are caller-sourced only: source, source
+date, definition, geography and unit are preserved verbatim, rows
+from different sources are never merged or averaged, and conflicting
+rows for one theme/year/geography are disclosed side by side in
+`conflicts`. Evidence grades stay separate: `documented_dollar`
+(filed segment/geography revenue or a customer-concentration percent,
+cited by accession) is the only grade that yields
+`documented_share_pct`; a `text_mention_only` theme carries keyword
+excerpts with `amount` and `exposure_pct` null and is never converted
+into a percent. The theme-to-segment mapping
+(`themes[].segment_members` / `geography_members`) is a caller
+assertion, labeled `caller_mapping`; with no caller themes, one theme
+per filed business segment is returned. `implied_share_pct`
+(documented revenue / sourced market size) is computed only when
+year, geography, caller-asserted definition comparability
+(`comparable_to_segment_revenue`) and unit all align; otherwise the
+row is `partial` with `reasons` and no share. Growth is preserved as
+stated (`growth_pct` requires `growth_period`); a CAGR is derived
+only from points sharing one source, definition, geography and unit.
+Customers, suppliers and competitors are caller-supplied
+relationships, graded `caller_sourced_dollar` or `caller_asserted`
+and checked for a filing mention (`verified_in_filing`), never
+inferred from text alone.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

@@ -102,6 +102,7 @@ _FRESHNESS: dict[str, str] = {
     "ownership-changes": "A",
     "short-positioning": "A",
     "accounting-events": "A",
+    "theme-exposure": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -454,6 +455,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "accounting-events": [
         "ofclient accounting-events SMCI --since 2024-01-01",
         "ofclient accounting-events AAPL --fields events,coverage",
+    ],
+    "theme-exposure": [
+        "ofclient theme-exposure NVDA --inputs theme.json",
+        "ofclient theme-exposure AAPL --fields themes,market_sizes,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1305,6 +1310,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
+    from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.unit_economics import UnitEconomics
@@ -1397,6 +1403,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "ownership-changes": OwnershipChanges,
         "short-positioning": ShortPositioning,
         "accounting-events": AccountingEvents,
+        "theme-exposure": ThemeExposure,
         "snapshot": TickerSnapshot,
     }
 
@@ -1839,6 +1846,37 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "max_documents bound; material-weakness and "
                 "related-party states are the filings' own wording. "
                 "Conclusion always null; caller supplements separate.",
+            )
+        if name == "theme-exposure":
+            from onefinance.core.theme_exposure import Coverage as ThemeCoverage
+            from onefinance.core.theme_exposure import (
+                MarketSizeRow,
+                ThemeExposureInputs,
+                ThemeRow,
+            )
+
+            base.update(
+                python_method="get_theme_exposure",
+                mcp_tool="get_theme_exposure",
+                input_schema=ThemeExposureInputs.model_json_schema(),
+                theme_fields=describe(ThemeRow)["fields"],
+                market_size_fields=describe(MarketSizeRow)["fields"],
+                coverage_fields=describe(ThemeCoverage)["fields"],
+                evidence_grades=[
+                    "documented_dollar",
+                    "text_mention_only",
+                    "no_evidence",
+                ],
+                implied_statuses=["aligned", "partial", "unavailable"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Caller-sourced market size/growth preserved "
+                "verbatim, conflicts side by side, never merged; filed "
+                "segment/geography revenue and customer concentration "
+                "are documented dollars, keyword hits are text mentions "
+                "with null amount/percent. Implied share of market only "
+                "when year, geography, definition comparability and "
+                "unit align. Relationships caller-supplied, checked "
+                "for a filing mention, never inferred.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

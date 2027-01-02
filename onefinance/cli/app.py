@@ -5249,6 +5249,71 @@ def accounting_events(
         _error_exit("accounting-events", InvalidArgumentError("Cannot read accounting JSON."))
 
 
+@app.command("theme-exposure")
+def theme_exposure(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. NVDA"),
+    form: str = typer.Option("10-K", "--form", help="Filing form: 10-K or 10-Q."),
+    filings: int = typer.Option(1, "--filings", help="Most filings to parse (1-3)."),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with themes, market_sizes and relationships. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Market size and theme exposure: documented dollars vs mentions.
+    Caller-sourced market size/growth (source, source date,
+    definition, geography, unit preserved verbatim; conflicting
+    sources disclosed side by side, never merged) linked to filed
+    segment and geography revenue and customer concentration.
+    Only documented dollars yield an exposure percent or an implied
+    share of market, and the implied share requires year, geography,
+    definition comparability and unit to align, else partial with
+    reasons and no share. Text mentions carry excerpts with amount
+    and exposure_pct null. Customers, suppliers and competitors are
+    caller-supplied and checked for a filing mention, never inferred.
+
+    EXAMPLES
+      ofclient theme-exposure NVDA --inputs theme.json
+      ofclient theme-exposure AAPL --fields themes,market_sizes,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_theme_exposure(
+                symbol, form=form, filings=filings, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "theme-exposure",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("theme-exposure", exc)
+    except (OSError, ValueError):
+        _error_exit("theme-exposure", InvalidArgumentError("Cannot read theme JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

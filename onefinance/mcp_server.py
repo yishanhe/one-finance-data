@@ -2154,6 +2154,36 @@ def build_server(
         )
 
     @tool
+    def get_theme_exposure(
+        symbol: str,
+        form: str = "10-K",
+        filings: int = 1,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Market size and theme exposure: documented dollars vs mentions.
+
+        Caller-sourced market size/growth in inputs.market_sizes
+        (source, source_date, definition, geography, unit, year,
+        size; conflicts disclosed, never merged) linked to filed
+        segment/geography revenue and customer concentration via
+        inputs.themes (keywords, segment_members, geography_members).
+        Only documented dollars yield an exposure percent or an
+        implied share of market, and only when year, geography,
+        definition comparability and unit align. Text mentions carry
+        excerpts with amount and exposure_pct null. Relationships
+        (customers/suppliers/competitors) are caller-supplied and
+        checked for a filing mention, never inferred.
+        """
+        return _call(
+            "theme-exposure",
+            lambda: c().get_theme_exposure(
+                symbol, form=form, filings=filings, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

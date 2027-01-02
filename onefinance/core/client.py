@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
     from onefinance.core.unit_economics import UnitEconomics
@@ -3081,6 +3082,34 @@ class OneFinanceClient:
             max_archives=max_archives,
             inputs=inputs,
             no_cache=no_cache,
+        )
+
+    def get_theme_exposure(
+        self,
+        symbol: str,
+        *,
+        form: str = "10-K",
+        filings: int = 1,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ThemeExposure:
+        """Market size and theme exposure, documented dollars vs mentions.
+
+        Caller-sourced market size/growth (source, source date,
+        definition, geography, unit preserved; conflicting sources
+        disclosed side by side, never merged) linked to filed segment
+        and geography revenue and customer concentration. Only
+        documented dollars yield an exposure percent or an implied
+        share of market, and the implied share needs year, geography,
+        definition comparability and unit to align, else it is
+        partial with reasons. Text mentions carry excerpts and no
+        amount or percent. Customers/suppliers/competitors are
+        caller-supplied, checked for a filing mention, never inferred.
+        """
+        from onefinance.core.theme_exposure import build_theme_exposure
+
+        return build_theme_exposure(
+            self, symbol, form=form, filings=filings, inputs=inputs, no_cache=no_cache
         )
 
     def get_snapshot(

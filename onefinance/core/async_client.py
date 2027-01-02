@@ -92,6 +92,7 @@ if TYPE_CHECKING:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.theme_exposure import ThemeExposure
     from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
     from onefinance.core.unit_economics import UnitEconomics
@@ -1275,6 +1276,25 @@ class AsyncOneFinanceClient:
             offset=offset,
             max_documents=max_documents,
             max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_theme_exposure(
+        self,
+        symbol: str,
+        *,
+        form: str = "10-K",
+        filings: int = 1,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> ThemeExposure:
+        """Market size and theme exposure, documented dollars vs mentions."""
+        return await asyncio.to_thread(
+            self._client.get_theme_exposure,
+            symbol,
+            form=form,
+            filings=filings,
             inputs=inputs,
             no_cache=no_cache,
         )

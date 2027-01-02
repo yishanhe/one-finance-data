@@ -319,7 +319,9 @@ async def test_technical_tool_defaults_match_client_and_cli(server: MCPServer) -
             if param.default == inspect.Parameter.empty:
                 assert key in schema["required"]
                 continue
-            option = "vcp" if key == "with_vcp" else key
+            option = {"with_vcp": "vcp", "inputs": "input"}.get(key, key)
+            if option not in cli:
+                option = key
             assert cli[option].get("default") == param.default, (command["name"], key)
             assert properties[key].get("default") == param.default, (command["name"], key)
 

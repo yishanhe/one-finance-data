@@ -34,11 +34,12 @@ import re
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, field_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
 
 if TYPE_CHECKING:
@@ -743,12 +744,7 @@ def build_credit_debt_cost(
             f"Unknown index bucket(s): {', '.join(unknown) or 'none'}. "
             f"Use any of {', '.join(BUCKETS)}."
         )
-    try:
-        parsed = CreditInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(CreditInputs, inputs or {})
 
     end = as_of or date.today()
     start = end - timedelta(days=history_days)

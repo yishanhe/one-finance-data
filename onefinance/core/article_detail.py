@@ -35,9 +35,10 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
-from pydantic import AwareDatetime, Field, ValidationError
+from pydantic import AwareDatetime, Field
 
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, NewsArticle
 
 if TYPE_CHECKING:
@@ -222,17 +223,10 @@ class ArticleDetail(FinanceModel):
 
 
 def _parse_caller_feed(inputs: dict[str, Any]) -> CallerFeedInputs:
-    try:
-        return CallerFeedInputs.model_validate(inputs)
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            "Invalid article-detail feed inputs: "
-            + "; ".join(
-                f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6]
-            )
-            + ". Caller feed rows require feed_id, source and license; "
-            "R123 extract fields (figures/quotes) do not belong here."
-        ) from exc
+    # Caller feed rows require feed_id, source and license; R123 extract
+    # fields (figures/quotes) do not belong here and are rejected as
+    # unknown keys.
+    return parse_inputs(CallerFeedInputs, inputs, label="article-detail feed inputs")
 
 
 def _validate_request(feed: str, article_id: str) -> None:

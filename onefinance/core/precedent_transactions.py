@@ -22,11 +22,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.comps import _percentile
-from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.errors import FinanceError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
 
 if TYPE_CHECKING:
@@ -833,12 +834,7 @@ def build_precedent_transactions(
     inputs: dict[str, Any] | None = None,
     no_cache: bool = False,
 ) -> PrecedentTransactions:
-    try:
-        parsed = PrecedentInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(PrecedentInputs, inputs or {})
     fetch = _Fetcher(client, parsed.include_provider, no_cache)
     rows = [
         _deal_row(deal, fetch, parsed.unaffected_lookback_sessions, parsed.vwap_sessions)

@@ -29,10 +29,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.bond import BondTerms, build_bond_relative_value
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -287,11 +288,7 @@ def build_bond_futures_basis(
     *,
     no_cache: bool = False,
 ) -> BondFuturesBasisReport:
-    try:
-        parsed = BondFuturesInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        raise InvalidArgumentError(f"Invalid bond-futures inputs: {first['msg']}") from exc
+    parsed = parse_inputs(BondFuturesInputs, inputs or {}, label="bond-futures inputs")
 
     missing: list[str] = []
     disclosures: list[str] = []

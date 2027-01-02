@@ -27,10 +27,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -729,12 +730,7 @@ def build_peer_read_through(
     no_cache: bool = False,
 ) -> PeerReadThrough:
     target = normalize_symbol(symbol)
-    try:
-        parsed = PeerReadThroughInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(PeerReadThroughInputs, inputs or {})
 
     if (
         parsed.driver is not None

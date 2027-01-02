@@ -8,10 +8,11 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, FiniteFloat, ValidationError, model_validator
+from pydantic import ConfigDict, Field, FiniteFloat, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, Symbol
 from onefinance.core.review import Evidence
 
@@ -94,6 +95,20 @@ class ReleaseGuidance(FinanceModel):
             if not self.packet or any(c.review_reason for c in self.candidates)
             else "complete",
         )
+
+
+class SavedReleaseGuidanceInput(FinanceModel):
+    """A saved ``release-guidance`` CLI envelope pasted back as inputs.
+
+    Extra envelope keys (``schema_version``, ``metadata``, ...) are
+    tolerated so a whole saved envelope works; ``data`` itself is strict.
+    This is the one inputs wrapper that does not forbid extra keys.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    command: Literal["release-guidance"]
+    data: ReleaseGuidance
 
 
 class Residual(FinanceModel):
@@ -310,15 +325,10 @@ def build_guidance(
         return release_history(symbol, parse_guidance(filing, doc, supplied))
     if exhibit is not None or interval is not None or inputs is None:
         raise InvalidArgumentError("Supply inputs or select a release for exhibit and interval.")
-    try:
-        if inputs.get("command") == "release-guidance":
-            saved = ReleaseGuidance.model_validate(inputs.get("data"))
-            return release_history(symbol, saved, saved_input=True)
-        packet = GuidanceInputs.model_validate(inputs)
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            "Supply dated releases and cited observations with fiscal intervals."
-        ) from exc
+    if inputs.get("command") == "release-guidance":
+        saved = parse_inputs(SavedReleaseGuidanceInput, inputs).data
+        return release_history(symbol, saved, saved_input=True)
+    packet = parse_inputs(GuidanceInputs, inputs)
     return GuidanceHistory(symbol=symbol, history=_history(symbol, packet))
 
 

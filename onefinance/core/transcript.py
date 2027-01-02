@@ -23,10 +23,11 @@ import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -741,12 +742,7 @@ def build_transcript(
             "Supply authorized transcript inputs (source, license and text or rows); "
             "no transcript source is fetched without authorization."
         )
-    try:
-        parsed = TranscriptInputs.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(TranscriptInputs, inputs)
     if parsed.symbol is not None and normalize_symbol(parsed.symbol) != symbol:
         raise InvalidArgumentError("Transcript inputs must match the requested symbol.")
     if query is not None and not query.strip():

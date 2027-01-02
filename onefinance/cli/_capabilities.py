@@ -14,6 +14,7 @@ from typer._click.core import Command, Parameter
 from typer.core import TyperGroup
 
 from onefinance.cli._options import FORMATS
+from onefinance.core.input_schemas import COMMAND_INPUT_METHODS, input_json_schema
 
 _FRESHNESS: dict[str, str] = {
     "chart": "B",
@@ -753,6 +754,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "examples": _EXAMPLES.get(name, [f"ofclient {name}"]),
     }
     capability.update(_output_contract(name))
+    if name in COMMAND_INPUT_METHODS:
+        # One registry drives the schema, so a new inputs packet cannot
+        # ship without a discoverable shape (compact mode omits it).
+        method = COMMAND_INPUT_METHODS[name]
+        capability["input_schema"] = input_json_schema(method)
+        capability["python_method"] = method
+        capability["mcp_tool"] = method
     if any(arg["name"] == "--summary" for arg in capability["arguments"]):
         capability["field_selection"] = dict(
             root="data", separator=",", wildcard="*", after_summary=True, metadata="fields"
@@ -1741,7 +1749,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             )
         if name == "consensus-sources":
             from onefinance.core.consensus_sources import (
-                CallerEstimate,
                 ConsensusEntry,
                 Coverage,
             )
@@ -1749,7 +1756,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_consensus_sources",
                 mcp_tool="get_consensus_sources",
-                input_schema=CallerEstimate.model_json_schema(),
                 entry_fields=describe(ConsensusEntry)["fields"],
                 coverage_fields=describe(Coverage)["fields"],
                 coverage="Dated provider rows plus caller DPS/margin/segment/"
@@ -1760,13 +1766,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "sector-valuation":
             from onefinance.core.sector_valuation import (
                 SectorMetric,
-                SectorValuationInputs,
             )
 
             base.update(
                 python_method="get_sector_valuation",
                 mcp_tool="get_sector_valuation",
-                input_schema=SectorValuationInputs.model_json_schema(),
                 metric_fields=describe(SectorMetric)["fields"],
                 classifications=["bank", "reit", "software", "other"],
                 metric_statuses=["ok", "partial", "unavailable", "unsuitable"],
@@ -1782,13 +1786,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 Reconciliation,
                 SegmentValue,
                 SensitivityRow,
-                SotpInputs,
             )
 
             base.update(
                 python_method="get_sum_of_parts",
                 mcp_tool="get_sum_of_parts",
-                input_schema=SotpInputs.model_json_schema(),
                 segment_fields=describe(SegmentValue)["fields"],
                 reconciliation_fields=describe(Reconciliation)["fields"],
                 net_debt_fields=describe(NetDebt)["fields"],
@@ -1813,13 +1815,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 SectionIndex,
                 Segment,
                 SpeakerIndex,
-                TranscriptInputs,
             )
 
             base.update(
                 python_method="get_transcript_evidence",
                 mcp_tool="get_transcript_evidence",
-                input_schema=TranscriptInputs.model_json_schema(),
                 segment_fields=describe(Segment)["fields"],
                 speaker_fields=describe(SpeakerIndex)["fields"],
                 section_fields=describe(SectionIndex)["fields"],
@@ -1849,7 +1849,6 @@ def _output_contract(name: str) -> dict[str, Any]:
                 FirmEvent,
                 FirmTimeline,
                 ReportedAggregate,
-                SentimentInputs,
                 Snapshot,
             )
             from onefinance.core.target_history import TargetCoverage
@@ -1857,7 +1856,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_analyst_sentiment_changes",
                 mcp_tool="get_analyst_sentiment_changes",
-                input_schema=SentimentInputs.model_json_schema(),
                 firm_fields=describe(FirmTimeline)["fields"],
                 event_fields=describe(FirmEvent)["fields"],
                 snapshot_fields=describe(Snapshot)["fields"],
@@ -1890,14 +1888,12 @@ def _output_contract(name: str) -> dict[str, Any]:
                 ComparisonGroup,
                 EvidenceItem,
                 Exposure,
-                PeerReadThroughInputs,
                 ReleaseSlot,
             )
 
             base.update(
                 python_method="get_peer_read_through",
                 mcp_tool="get_peer_read_through",
-                input_schema=PeerReadThroughInputs.model_json_schema(),
                 company_fields=describe(CompanyEvidence)["fields"],
                 evidence_fields=describe(EvidenceItem)["fields"],
                 exposure_fields=describe(Exposure)["fields"],
@@ -1928,13 +1924,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 Disclosed,
                 Economics,
                 SensitivityTable,
-                UnitEconomicsInputs,
             )
 
             base.update(
                 python_method="get_unit_economics",
                 mcp_tool="get_unit_economics",
-                input_schema=UnitEconomicsInputs.model_json_schema(),
                 disclosed_fields=describe(Disclosed)["fields"],
                 assumption_fields=describe(Assumption)["fields"],
                 economics_fields=describe(Economics)["fields"],
@@ -1957,7 +1951,6 @@ def _output_contract(name: str) -> dict[str, Any]:
                 CompensationIncentives,
                 Director,
                 Leadership,
-                ProxyInputs,
                 RelatedParty,
                 Stake,
             )
@@ -1965,7 +1958,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_proxy_governance",
                 mcp_tool="get_proxy_governance",
-                input_schema=ProxyInputs.model_json_schema(),
                 leadership_fields=describe(Leadership)["fields"],
                 director_fields=describe(Director)["fields"],
                 independence_fields=describe(BoardIndependence)["fields"],
@@ -1985,7 +1977,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "ownership-changes":
             from onefinance.core.ownership_changes import (
                 BeneficialFiling,
-                OwnershipInputs,
                 QuarterSummary,
             )
             from onefinance.core.ownership_changes import Change as OwnershipChange
@@ -1995,7 +1986,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_ownership_changes",
                 mcp_tool="get_ownership_changes",
-                input_schema=OwnershipInputs.model_json_schema(),
                 quarter_fields=describe(QuarterSummary)["fields"],
                 position_fields=describe(OwnershipPosition)["fields"],
                 change_fields=describe(OwnershipChange)["fields"],
@@ -2015,14 +2005,12 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "short-positioning":
             from onefinance.core.short_positioning import Coverage as ShortCoverage
             from onefinance.core.short_positioning import (
-                ShortPositioningInputs,
                 TrendRow,
             )
 
             base.update(
                 python_method="get_short_positioning",
                 mcp_tool="get_short_positioning",
-                input_schema=ShortPositioningInputs.model_json_schema(),
                 row_fields=describe(TrendRow)["fields"],
                 coverage_fields=describe(ShortCoverage)["fields"],
                 statuses=["ok", "partial", "unavailable"],
@@ -2036,16 +2024,14 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "short % and labeled; borrow fees null pending source.",
             )
         if name == "accounting-events":
+            from onefinance.core.accounting_events import Coverage as AccountingCoverage
             from onefinance.core.accounting_events import (
-                AccountingInputs,
                 Event,
             )
-            from onefinance.core.accounting_events import Coverage as AccountingCoverage
 
             base.update(
                 python_method="get_accounting_events",
                 mcp_tool="get_accounting_events",
-                input_schema=AccountingInputs.model_json_schema(),
                 event_fields=describe(Event)["fields"],
                 coverage_fields=describe(AccountingCoverage)["fields"],
                 event_kinds=[
@@ -2069,14 +2055,12 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.theme_exposure import Coverage as ThemeCoverage
             from onefinance.core.theme_exposure import (
                 MarketSizeRow,
-                ThemeExposureInputs,
                 ThemeRow,
             )
 
             base.update(
                 python_method="get_theme_exposure",
                 mcp_tool="get_theme_exposure",
-                input_schema=ThemeExposureInputs.model_json_schema(),
                 theme_fields=describe(ThemeRow)["fields"],
                 market_size_fields=describe(MarketSizeRow)["fields"],
                 coverage_fields=describe(ThemeCoverage)["fields"],
@@ -2101,14 +2085,10 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.special_situations import (
                 Event as SpecialEvent,
             )
-            from onefinance.core.special_situations import (
-                SpecialSituationsInputs,
-            )
 
             base.update(
                 python_method="get_special_situations",
                 mcp_tool="get_special_situations",
-                input_schema=SpecialSituationsInputs.model_json_schema(),
                 event_fields=describe(SpecialEvent)["fields"],
                 coverage_fields=describe(SpecialCoverage)["fields"],
                 event_kinds=[
@@ -2136,7 +2116,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.credit_cost import (
                 AccountingCostRow,
                 BondTradeRow,
-                CreditInputs,
                 IndexProxy,
                 RatingEvent,
             )
@@ -2145,7 +2124,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_credit_debt_cost",
                 mcp_tool="get_credit_debt_cost",
-                input_schema=CreditInputs.model_json_schema(),
                 index_proxy_fields=describe(IndexProxy)["fields"],
                 bond_trade_fields=describe(BondTradeRow)["fields"],
                 accounting_cost_fields=describe(AccountingCostRow)["fields"],
@@ -2166,7 +2144,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.deal_events import (
                 Consideration,
                 Deal,
-                DealInputs,
                 DealStep,
             )
             from onefinance.core.deal_events import Coverage as DealCoverage
@@ -2174,7 +2151,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_public_deal_events",
                 mcp_tool="get_public_deal_events",
-                input_schema=DealInputs.model_json_schema(),
                 deal_fields=describe(Deal)["fields"],
                 step_fields=describe(DealStep)["fields"],
                 consideration_fields=describe(Consideration)["fields"],
@@ -2203,7 +2179,6 @@ def _output_contract(name: str) -> dict[str, Any]:
                 Component,
                 DealRow,
                 MetricStats,
-                PrecedentInputs,
                 SamplingBias,
             )
             from onefinance.core.precedent_transactions import (
@@ -2213,7 +2188,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_precedent_transactions",
                 mcp_tool="get_precedent_transactions",
-                input_schema=PrecedentInputs.model_json_schema(),
                 deal_fields=describe(DealRow)["fields"],
                 component_fields=describe(Component)["fields"],
                 summary_fields=describe(MetricStats)["fields"],
@@ -2236,7 +2210,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "buyer-candidates":
             from onefinance.core.buyer_candidates import (
                 AcquisitionRecord,
-                BuyerInputs,
                 CandidateRow,
                 ComponentScore,
                 TargetProfile,
@@ -2248,7 +2221,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_buyer_candidates",
                 mcp_tool="get_buyer_candidates",
-                input_schema=BuyerInputs.model_json_schema(),
                 candidate_fields=describe(CandidateRow)["fields"],
                 component_fields=describe(ComponentScore)["fields"],
                 acquisition_record_fields=describe(AcquisitionRecord)["fields"],
@@ -2276,7 +2248,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "merger-analysis":
             from onefinance.core.merger_analysis import (
                 Alignment,
-                MergerInputs,
                 MoneyRow,
                 PartyRow,
                 ProForma,
@@ -2287,7 +2258,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_merger_analysis",
                 mcp_tool="get_merger_analysis",
-                input_schema=MergerInputs.model_json_schema(),
                 party_fields=describe(PartyRow)["fields"],
                 alignment_fields=describe(Alignment)["fields"],
                 sources_uses_fields=describe(SourcesUses)["fields"],
@@ -2310,7 +2280,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "lbo-scenarios":
             from onefinance.core.lbo_scenarios import (
                 ExitBlock,
-                LboInputs,
                 TrancheYear,
                 WaterfallRow,
                 YearRow,
@@ -2327,7 +2296,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_lbo_scenarios",
                 mcp_tool="get_lbo_scenarios",
-                input_schema=LboInputs.model_json_schema(),
                 sources_uses_fields=describe(LboSourcesUses)["fields"],
                 money_row_fields=describe(LboMoneyRow)["fields"],
                 schedule_fields=describe(YearRow)["fields"],
@@ -2352,7 +2320,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "bond-relative-value":
             from onefinance.core.bond import (
                 BenchmarkCurve,
-                BondInputs,
                 CallAnalysis,
                 CashFlow,
                 KeyRateExposure,
@@ -2362,7 +2329,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_bond_relative_value",
                 mcp_tool="get_bond_relative_value",
-                input_schema=BondInputs.model_json_schema(),
                 cash_flow_fields=describe(CashFlow)["fields"],
                 benchmark_fields=describe(BenchmarkCurve)["fields"],
                 shock_fields=describe(ShockResult)["fields"],
@@ -2390,14 +2356,12 @@ def _output_contract(name: str) -> dict[str, Any]:
                 KeyRateExposureRow,
                 LadderBucket,
                 MixBucket,
-                PortfolioInputs,
                 StressResult,
             )
 
             base.update(
                 python_method="get_fixed_income_portfolio",
                 mcp_tool="get_fixed_income_portfolio",
-                input_schema=PortfolioInputs.model_json_schema(),
                 holding_fields=describe(HoldingRow)["fields"],
                 ladder_fields=describe(LadderBucket)["fields"],
                 mix_fields=describe(MixBucket)["fields"],
@@ -2422,13 +2386,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 CurveSourceInfo,
                 ForwardRow,
                 PillarRow,
-                SwapCurveInputs,
             )
 
             base.update(
                 python_method="get_swap_curve",
                 mcp_tool="get_swap_curve",
-                input_schema=SwapCurveInputs.model_json_schema(),
                 curve_fields=describe(CurveSourceInfo)["fields"],
                 pillar_fields=describe(PillarRow)["fields"],
                 forward_fields=describe(ForwardRow)["fields"],
@@ -2449,7 +2411,6 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "bond-futures-basis":
             from onefinance.core.bond_futures_basis import (
                 BasketRow,
-                BondFuturesInputs,
                 FuturesInfo,
                 HistoryRowOut,
             )
@@ -2457,7 +2418,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_bond_futures_basis",
                 mcp_tool="get_bond_futures_basis",
-                input_schema=BondFuturesInputs.model_json_schema(),
                 futures_fields=describe(FuturesInfo)["fields"],
                 basket_fields=describe(BasketRow)["fields"],
                 history_fields=describe(HistoryRowOut)["fields"],
@@ -2479,12 +2439,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "conclusion.",
             )
         if name == "fx-carry":
-            from onefinance.core.fx_carry import FxCarryInputs, RateQuote, SpotQuote
+            from onefinance.core.fx_carry import RateQuote, SpotQuote
 
             base.update(
                 python_method="get_fx_carry",
                 mcp_tool="get_fx_carry",
-                input_schema=FxCarryInputs.model_json_schema(),
                 spot_fields=describe(SpotQuote)["fields"],
                 rate_fields=describe(RateQuote)["fields"],
                 statuses=["ok", "partial"],
@@ -2503,13 +2462,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "event-expectations":
             from onefinance.core.event_expectations import (
                 ContractExpectation,
-                EventExpectationsInputs,
             )
 
             base.update(
                 python_method="get_event_expectations",
                 mcp_tool="get_event_expectations",
-                input_schema=EventExpectationsInputs.model_json_schema(),
                 contract_fields=describe(ContractExpectation)["fields"],
                 statuses=["ok", "partial"],
                 coverage="Caller-authorized event-contract rows only "
@@ -2524,14 +2481,12 @@ def _output_contract(name: str) -> dict[str, Any]:
             )
         if name == "funding-history":
             from onefinance.core.funding_history import (
-                FundingHistoryInputs,
                 FundingRound,
             )
 
             base.update(
                 python_method="get_funding_history",
                 mcp_tool="get_funding_history",
-                input_schema=FundingHistoryInputs.model_json_schema(),
                 round_fields=describe(FundingRound)["fields"],
                 statuses=["ok", "partial"],
                 coverage="Caller-authorized round rows only "
@@ -2552,13 +2507,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 CovenantRow,
                 ImpliedValuationRow,
                 KpiRow,
-                PrivateBenchmarkInputs,
             )
 
             base.update(
                 python_method="get_private_benchmark",
                 mcp_tool="get_private_benchmark",
-                input_schema=PrivateBenchmarkInputs.model_json_schema(),
                 accounting_flag_fields=describe(AccountingFlag)["fields"],
                 budget_variance_fields=describe(BudgetVarianceRow)["fields"],
                 covenant_fields=describe(CovenantRow)["fields"],
@@ -2582,14 +2535,12 @@ def _output_contract(name: str) -> dict[str, Any]:
             from onefinance.core.article_detail import (
                 PROVIDER_FEEDS,
                 ArticleVersion,
-                CallerFeedInputs,
                 FeedArticleRow,
             )
 
             base.update(
                 python_method="get_article_detail",
                 mcp_tool="get_article_detail",
-                input_schema=CallerFeedInputs.model_json_schema(),
                 article_fields=describe(FeedArticleRow)["fields"],
                 version_fields=describe(ArticleVersion)["fields"],
                 provider_feeds=list(PROVIDER_FEEDS),
@@ -2613,12 +2564,11 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "and publisher.",
             )
         if name == "social":
-            from onefinance.core.social import SocialDay, SocialInput, ToneScore
+            from onefinance.core.social import SocialDay, ToneScore
 
             base.update(
                 python_method="get_social_discussion",
                 mcp_tool="get_social_discussion",
-                input_schema=SocialInput.model_json_schema(),
                 daily_fields=describe(SocialDay)["fields"],
                 score_fields=describe(ToneScore)["fields"],
                 coverage="Caller-supplied UTC sample. Missing days have unknown activity.",
@@ -2629,7 +2579,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_portfolio_performance",
                 mcp_tool="get_portfolio_performance",
-                input_schema=p.PortfolioInput.model_json_schema(),
                 holding_fields=describe(p.HoldingResult)["fields"],
                 performance_fields=describe(PerformanceRow)["fields"],
                 money_weighted_fields=describe(p.MoneyWeighted)["fields"],
@@ -2644,7 +2593,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_futures_reference",
                 mcp_tool="get_futures_reference",
-                input_schema=f.FuturesInput.model_json_schema(),
                 contract_fields=describe(f.ContractResult)["fields"],
                 spec_fields=describe(f.SpecView)["fields"],
                 basis_fields=describe(f.Basis)["fields"],
@@ -2661,7 +2609,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_fund_lookthrough",
                 mcp_tool="get_fund_lookthrough",
-                input_schema=fl.LookthroughInput.model_json_schema(),
                 fund_fields=describe(fl.FundResult)["fields"],
                 overlap_fields=describe(fl.Overlap)["fields"],
                 concentration_fields=describe(fl.Concentration)["fields"],
@@ -2705,7 +2652,6 @@ def _output_contract(name: str) -> dict[str, Any]:
             base.update(
                 python_method="get_portfolio_allocation",
                 mcp_tool="get_portfolio_allocation",
-                input_schema=a.AllocationInput.model_json_schema(),
                 scenario_fields=describe(a.Scenario)["fields"],
                 weight_fields=describe(a.ScenarioWeight)["fields"],
                 realized_fields=describe(a.Realized)["fields"],

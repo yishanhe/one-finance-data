@@ -6,11 +6,12 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, Field, FiniteFloat, ValidationError, model_validator
+from pydantic import AwareDatetime, Field, FiniteFloat, model_validator
 
 from onefinance._clock import get_clock
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import EarningsRecord, FinanceModel, Symbol
 from onefinance.core.ntm import mean
 from onefinance.core.revisions import EstimateSnapshot
@@ -170,12 +171,7 @@ def build_review(
             fetched_at=current.fetched_at,
         )
 
-    try:
-        packet = Release.model_validate(inputs)
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            "Supply a dated release with cited point values or guidance bounds."
-        ) from exc
+    packet = parse_inputs(Release, inputs)
     if (
         packet.symbol != symbol
         or packet.fiscal_date > packet.release_at.astimezone(ZoneInfo("America/New_York")).date()

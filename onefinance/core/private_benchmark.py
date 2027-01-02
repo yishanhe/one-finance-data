@@ -24,11 +24,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.comps import PeerMetric, PeerRow, PeerStats, compare_row, peer_stats
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import Currency, FinanceModel
 from onefinance.core.research import Budget, calculate_research, collect_research, research_symbols
 
@@ -378,15 +379,7 @@ def _parse(inputs: dict[str, Any] | None) -> PrivateBenchmarkInputs:
             "amounts). Peers, KPIs, budget, covenants and valuation are optional "
             "and listed as missing when absent."
         )
-    try:
-        parsed = PrivateBenchmarkInputs.model_validate(inputs)
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            "Invalid private-benchmark inputs: "
-            + "; ".join(
-                f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6]
-            )
-        ) from exc
+    parsed = parse_inputs(PrivateBenchmarkInputs, inputs, label="private-benchmark inputs")
     seen: set[tuple[date, date, str]] = set()
     for stmt in parsed.statements:
         key = (stmt.period_start, stmt.period_end, stmt.period_type)

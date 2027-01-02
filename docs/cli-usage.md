@@ -3688,6 +3688,8 @@ For peer comparison, earnings and
 morning-note workflows use `ofclient mcp --profile research`. The default
 `ofclient mcp` registers the full catalog.
 
+Commands that take an `--inputs`/`--input` JSON packet publish its JSON schema as `input_schema` in `ofclient capabilities <command>`; `--compact` omits schemas. Unknown keys in a packet are rejected with `INVALID_ARGUMENT` naming the key, so a typo cannot silently fall back to a default. MCP tools carry the same schema on their typed `inputs` parameter. A saved `release-guidance` envelope passed to `guidance` may keep its envelope keys around the strict `data` payload.
+
 ## Checking the issuer
 
 Run `ofclient identity ANT --fields rows.0.cik,rows.0.filing_form,rows.0.ticker_evidence,rows.0.warnings`.

@@ -23,7 +23,7 @@ from collections import defaultdict
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.bond import (
     KEY_TENORS,
@@ -40,6 +40,7 @@ from onefinance.core.bond import (
     year_fraction,
 )
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -325,11 +326,7 @@ def build_fixed_income_portfolio(
     *,
     no_cache: bool = False,
 ) -> FixedIncomePortfolio:
-    try:
-        parsed = PortfolioInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        raise InvalidArgumentError(f"Invalid portfolio inputs: {first['msg']}") from exc
+    parsed = parse_inputs(PortfolioInputs, inputs or {}, label="portfolio inputs")
 
     missing: list[str] = []
     disclosures: list[str] = []

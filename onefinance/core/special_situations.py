@@ -33,11 +33,12 @@ import re
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
 
 if TYPE_CHECKING:
@@ -651,12 +652,7 @@ def build_special_situations(
             raise InvalidArgumentError(f"Use {name} between {lo} and {hi}.")
     if since and until and since > until:
         raise InvalidArgumentError("since must not be after until.")
-    try:
-        parsed = SpecialSituationsInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(SpecialSituationsInputs, inputs or {})
 
     limitations = [
         "every date carries actual terms or a labeled estimate; a "

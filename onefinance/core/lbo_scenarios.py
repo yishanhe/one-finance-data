@@ -20,10 +20,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import CashFlow, FinanceModel, IncomeStatement
 
 if TYPE_CHECKING:
@@ -493,12 +494,7 @@ def build_lbo_scenarios(
     no_cache: bool = False,
 ) -> LboScenarios:
     symbol = normalize_symbol(symbol) if symbol else None
-    try:
-        inp = LboInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    inp = parse_inputs(LboInputs, inputs or {})
     for tranche in inp.tranches:
         if (tranche.amount is None) == (tranche.leverage_x is None):
             raise InvalidArgumentError(

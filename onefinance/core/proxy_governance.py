@@ -18,12 +18,13 @@ import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Grid, grids
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
 
 if TYPE_CHECKING:
@@ -1183,12 +1184,7 @@ def build_proxy_governance(
         r"(?:\d{10}-\d{2}-\d{6}|\d{18})", accession.strip()
     ):
         raise InvalidArgumentError("Use an SEC accession such as 0001308179-26-000008.")
-    try:
-        parsed = ProxyInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(ProxyInputs, inputs or {})
     if not parsed.include_provider:
         return _empty(
             symbol,

@@ -33,11 +33,12 @@ import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling
 from onefinance.core.segments import SegmentPeriod, segment_periods
 
@@ -573,12 +574,7 @@ def build_theme_exposure(
         raise InvalidArgumentError("Use form 10-K or 10-Q for theme exposure.")
     if isinstance(filings, bool) or not 1 <= filings <= 3:
         raise InvalidArgumentError("Use filings between 1 and 3.")
-    try:
-        parsed = ThemeExposureInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(ThemeExposureInputs, inputs or {})
     names = [t.name.casefold() for t in parsed.themes]
     if len(names) != len(set(names)):
         raise InvalidArgumentError("Theme names must be distinct.")

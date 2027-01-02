@@ -26,10 +26,46 @@ from pydantic import BaseModel
 from onefinance._version import __version__
 from onefinance.audit._capture import capture_cache_activity
 from onefinance.cli.format import make_envelope, records, statement_records
+from onefinance.core.accounting_events import AccountingInputs
+from onefinance.core.analyst_sentiment import SentimentInputs
+from onefinance.core.article_detail import CallerFeedInputs
+from onefinance.core.bond import BondInputs
+from onefinance.core.bond_futures_basis import BondFuturesInputs
+from onefinance.core.bond_portfolio import PortfolioInputs
+from onefinance.core.buyer_candidates import BuyerInputs
 from onefinance.core.client import OneFinanceClient
+from onefinance.core.consensus_sources import CallerEstimate
+from onefinance.core.credit_cost import CreditInputs
+from onefinance.core.deal_events import DealInputs
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.event_expectations import EventExpectationsInputs
+from onefinance.core.fund_lookthrough import LookthroughInput
+from onefinance.core.funding_history import FundingHistoryInputs
+from onefinance.core.futures import FuturesInput
+from onefinance.core.fx_carry import FxCarryInputs
+from onefinance.core.guidance import GuidanceInputs, SavedReleaseGuidanceInput
+from onefinance.core.lbo_scenarios import LboInputs
+from onefinance.core.merger_analysis import MergerInputs
+from onefinance.core.ownership_changes import OwnershipInputs
+from onefinance.core.peer_readthrough import PeerReadThroughInputs
+from onefinance.core.portfolio import PortfolioInput
+from onefinance.core.portfolio_allocation import AllocationInput
+from onefinance.core.precedent_transactions import PrecedentInputs
+from onefinance.core.private_benchmark import PrivateBenchmarkInputs
+from onefinance.core.proxy_governance import ProxyInputs
 from onefinance.core.quality import ratio_metadata, statement_quality
+from onefinance.core.review import Release as EarningsReleaseInput
+from onefinance.core.risk import RiskInput
+from onefinance.core.sector_valuation import SectorValuationInputs
 from onefinance.core.series import PriceSeries
+from onefinance.core.short_positioning import ShortPositioningInputs
+from onefinance.core.social import SocialInput
+from onefinance.core.sotp import SotpInputs
+from onefinance.core.special_situations import SpecialSituationsInputs
+from onefinance.core.swap_curve import SwapCurveInputs
+from onefinance.core.theme_exposure import ThemeExposureInputs
+from onefinance.core.transcript import TranscriptInputs
+from onefinance.core.unit_economics import UnitEconomicsInputs
 from onefinance.options.core import chain_quote_summary
 from onefinance.options.strategy import StrategyLeg
 
@@ -58,6 +94,23 @@ def _dump(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, list):
         return [_dump(item) for item in value]
+    return value
+
+
+def _inputs_dict(value: Any) -> Any:
+    """Convert a typed MCP ``inputs`` packet back to the client's dict.
+
+    Only fields the caller actually set are passed on, so builder defaults
+    still apply exactly as they do for a hand-written dict. Unknown keys
+    never reach here: the typed annotation rejects them during MCP
+    argument validation, with the key named.
+    """
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return [_inputs_dict(item) for item in value]
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_unset=True)
     return value
 
 
@@ -565,7 +618,7 @@ def build_server(
         )
 
     @tool
-    def get_risk_scenarios(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+    def get_risk_scenarios(inputs: RiskInput, no_cache: bool = False) -> dict[str, Any]:
         """Compute read-only linear portfolio stress from caller inputs.
 
         Supply currency, positions [{id, sensitivities}] and shocks [{name, changes}].
@@ -579,12 +632,12 @@ def build_server(
         ambiguity checks. ATR uses only bars through as_of. No orders are placed."""
         return _call(
             "risk",
-            lambda: c().get_risk_scenarios(inputs=inputs, no_cache=no_cache),
+            lambda: c().get_risk_scenarios(inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
-    def get_portfolio_performance(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+    def get_portfolio_performance(inputs: PortfolioInput, no_cache: bool = False) -> dict[str, Any]:
         """Explain portfolio return, drift, benchmark attribution and risk in USD.
 
         Supply currency USD, start and end sessions, rebalance (none, monthly or
@@ -595,12 +648,12 @@ def build_server(
         Unpriced holdings stay in excluded and leave portfolio returns null."""
         return _call(
             "portfolio",
-            lambda: c().get_portfolio_performance(inputs=inputs, no_cache=no_cache),
+            lambda: c().get_portfolio_performance(inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
-    def get_futures_reference(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+    def get_futures_reference(inputs: FuturesInput, no_cache: bool = False) -> dict[str, Any]:
         """Futures contract reference, roll identity and settlement basis.
 
         Supply contracts [{symbol, spot_symbol, spot_multiplier, spec, roll,
@@ -621,12 +674,12 @@ def build_server(
         both timestamps and delays disclosed."""
         return _call(
             "futures",
-            lambda: c().get_futures_reference(inputs=inputs, no_cache=no_cache),
+            lambda: c().get_futures_reference(inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
-    def get_portfolio_allocation(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+    def get_portfolio_allocation(inputs: AllocationInput, no_cache: bool = False) -> dict[str, Any]:
         """Compare current weights with optimized allocation scenarios.
 
         Supply currency USD, start and end sessions and holdings
@@ -649,12 +702,12 @@ def build_server(
         no scenarios, never a relaxed solution. Not a recommendation."""
         return _call(
             "allocation",
-            lambda: c().get_portfolio_allocation(inputs=inputs, no_cache=no_cache),
+            lambda: c().get_portfolio_allocation(inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
-    def get_fund_lookthrough(inputs: dict[str, Any], no_cache: bool = False) -> dict[str, Any]:
+    def get_fund_lookthrough(inputs: LookthroughInput, no_cache: bool = False) -> dict[str, Any]:
         """Fund look-through: overlap, issuer and sector concentration.
 
         Supply funds [{symbol, weight_pct}] (omit every weight_pct for
@@ -675,7 +728,7 @@ def build_server(
 
         return _call(
             "fund-lookthrough",
-            lambda: c().get_fund_lookthrough(inputs=inputs, no_cache=no_cache),
+            lambda: c().get_fund_lookthrough(inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
@@ -828,12 +881,12 @@ def build_server(
 
     @tool
     def get_earnings_review(
-        symbol: str, inputs: dict[str, Any] | None = None, no_cache: bool = False
+        symbol: str, inputs: EarningsReleaseInput | None = None, no_cache: bool = False
     ) -> dict[str, Any]:
         """Compare results to cited pre-release consensus, guidance and model inputs."""
         return _call(
             "earnings-review",
-            lambda: c().get_earnings_review(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_earnings_review(symbol, inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
@@ -864,7 +917,7 @@ def build_server(
     @tool
     def get_guidance(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: GuidanceInputs | SavedReleaseGuidanceInput | None = None,
         no_cache: bool = False,
         release: str | None = None,
         exhibit: str | None = None,
@@ -878,7 +931,7 @@ def build_server(
             "guidance",
             lambda: c().get_guidance(
                 symbol,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
                 release=release,
                 exhibit=exhibit,
@@ -2042,7 +2095,7 @@ def build_server(
     def get_sector_valuation(
         symbol: str,
         classification: str | None = None,
-        inputs: dict[str, Any] | None = None,
+        inputs: SectorValuationInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Sector-specific valuation: bank P/TBV and ROE, REIT FFO/AFFO/NAV,
@@ -2059,7 +2112,10 @@ def build_server(
         return _call(
             "sector-valuation",
             lambda: c().get_sector_valuation(
-                symbol, classification=classification, inputs=inputs, no_cache=no_cache
+                symbol,
+                classification=classification,
+                inputs=_inputs_dict(inputs),
+                no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2067,7 +2123,7 @@ def build_server(
     @tool
     def get_sum_of_parts(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: SotpInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Sum-of-the-parts valuation from filed annual business segments.
@@ -2084,14 +2140,14 @@ def build_server(
         """
         return _call(
             "sotp",
-            lambda: c().get_sum_of_parts(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_sum_of_parts(symbol, inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_transcript_evidence(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: TranscriptInputs | None = None,
         query: str | None = None,
         speaker: str | None = None,
         section: str | None = None,
@@ -2113,7 +2169,7 @@ def build_server(
             "transcript",
             lambda: c().get_transcript_evidence(
                 symbol,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 query=query,
                 speaker=speaker,
                 section=section,
@@ -2125,7 +2181,7 @@ def build_server(
     @tool
     def get_analyst_sentiment_changes(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: SentimentInputs | None = None,
         provider: str | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
@@ -2145,7 +2201,7 @@ def build_server(
         return _call(
             "analyst-sentiment",
             lambda: c().get_analyst_sentiment_changes(
-                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+                symbol, inputs=_inputs_dict(inputs), provider=provider, no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2155,7 +2211,7 @@ def build_server(
         symbol: str,
         peers: list[str] | None = None,
         driver: str | None = None,
-        inputs: dict[str, Any] | None = None,
+        inputs: PeerReadThroughInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Disclosed peer evidence on one caller-defined driver.
@@ -2172,7 +2228,7 @@ def build_server(
         return _call(
             "peer-read-through",
             lambda: c().get_peer_read_through(
-                symbol, peers, driver=driver, inputs=inputs, no_cache=no_cache
+                symbol, peers, driver=driver, inputs=_inputs_dict(inputs), no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2180,7 +2236,7 @@ def build_server(
     @tool
     def get_unit_economics(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: UnitEconomicsInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """CAC payback and LTV sensitivities from disclosed/caller inputs.
@@ -2196,14 +2252,14 @@ def build_server(
         """
         return _call(
             "unit-economics",
-            lambda: c().get_unit_economics(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_unit_economics(symbol, inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_proxy_governance(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: ProxyInputs | None = None,
         accession: str | None = None,
         max_archives: int = 8,
         no_cache: bool = False,
@@ -2221,7 +2277,7 @@ def build_server(
             "proxy-governance",
             lambda: c().get_proxy_governance(
                 symbol,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 accession=accession,
                 max_archives=max_archives,
                 no_cache=no_cache,
@@ -2240,7 +2296,7 @@ def build_server(
         max_filings: int = 16,
         beneficial_limit: int = 8,
         max_archives: int = 8,
-        inputs: dict[str, Any] | None = None,
+        inputs: OwnershipInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """13F positions/changes and 13D/13G timelines from EDGAR.
@@ -2265,7 +2321,7 @@ def build_server(
                 max_filings=max_filings,
                 beneficial_limit=beneficial_limit,
                 max_archives=max_archives,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
@@ -2276,7 +2332,7 @@ def build_server(
         symbol: str,
         as_of: str | None = None,
         limit: int = 25,
-        inputs: dict[str, Any] | None = None,
+        inputs: ShortPositioningInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Settlement-dated short-interest trend with availability lag.
@@ -2290,7 +2346,7 @@ def build_server(
         return _call(
             "short-positioning",
             lambda: c().get_short_positioning(
-                symbol, as_of=as_of, limit=limit, inputs=inputs, no_cache=no_cache
+                symbol, as_of=as_of, limit=limit, inputs=_inputs_dict(inputs), no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2304,7 +2360,7 @@ def build_server(
         offset: int = 0,
         max_documents: int = 12,
         max_archives: int = 8,
-        inputs: dict[str, Any] | None = None,
+        inputs: AccountingInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Accounting/governance events from EDGAR: evidence, no verdict.
@@ -2325,7 +2381,7 @@ def build_server(
                 offset=offset,
                 max_documents=max_documents,
                 max_archives=max_archives,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
@@ -2336,7 +2392,7 @@ def build_server(
         symbol: str,
         form: str = "10-K",
         filings: int = 1,
-        inputs: dict[str, Any] | None = None,
+        inputs: ThemeExposureInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Market size and theme exposure: documented dollars vs mentions.
@@ -2356,7 +2412,7 @@ def build_server(
         return _call(
             "theme-exposure",
             lambda: c().get_theme_exposure(
-                symbol, form=form, filings=filings, inputs=inputs, no_cache=no_cache
+                symbol, form=form, filings=filings, inputs=_inputs_dict(inputs), no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2371,7 +2427,7 @@ def build_server(
         offset: int = 0,
         max_documents: int = 12,
         max_archives: int = 8,
-        inputs: dict[str, Any] | None = None,
+        inputs: SpecialSituationsInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Special situations: spin-offs, lockups, votes, PDUFA, restructurings.
@@ -2396,7 +2452,7 @@ def build_server(
                 offset=offset,
                 max_documents=max_documents,
                 max_archives=max_archives,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
@@ -2411,7 +2467,7 @@ def build_server(
         history_days: int = 365,
         max_documents: int = 12,
         max_archives: int = 8,
-        inputs: dict[str, Any] | None = None,
+        inputs: CreditInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Credit and debt cost: market borrowing cost vs accounting cost.
@@ -2439,7 +2495,7 @@ def build_server(
                 history_days=history_days,
                 max_documents=max_documents,
                 max_archives=max_archives,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
@@ -2455,7 +2511,7 @@ def build_server(
         offset: int = 0,
         max_documents: int = 16,
         max_archives: int = 8,
-        inputs: dict[str, Any] | None = None,
+        inputs: DealInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Public deal events timeline from cited EDGAR filings.
@@ -2481,7 +2537,7 @@ def build_server(
                 offset=offset,
                 max_documents=max_documents,
                 max_archives=max_archives,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 no_cache=no_cache,
             ),
             quality=lambda r: r.metadata(),
@@ -2489,7 +2545,7 @@ def build_server(
 
     @tool
     def get_precedent_transactions(
-        inputs: dict[str, Any] | None = None,
+        inputs: PrecedentInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Precedent transactions: deal EV, premium, LTM multiples.
@@ -2512,14 +2568,14 @@ def build_server(
         """
         return _call(
             "precedent-transactions",
-            lambda: c().get_precedent_transactions(inputs, no_cache=no_cache),
+            lambda: c().get_precedent_transactions(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_buyer_candidates(
         symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: BuyerInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Buyer candidates: disclosed peers and adjacent companies.
@@ -2542,7 +2598,9 @@ def build_server(
         """
         return _call(
             "buyer-candidates",
-            lambda: c().get_buyer_candidates(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_buyer_candidates(
+                symbol, inputs=_inputs_dict(inputs), no_cache=no_cache
+            ),
             quality=lambda r: r.metadata(),
         )
 
@@ -2550,7 +2608,7 @@ def build_server(
     def get_merger_analysis(
         buyer_symbol: str,
         target_symbol: str,
-        inputs: dict[str, Any] | None = None,
+        inputs: MergerInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Merger analysis: alignment, sources & uses, accretion.
@@ -2570,7 +2628,7 @@ def build_server(
         return _call(
             "merger-analysis",
             lambda: c().get_merger_analysis(
-                buyer_symbol, target_symbol, inputs=inputs, no_cache=no_cache
+                buyer_symbol, target_symbol, inputs=_inputs_dict(inputs), no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2578,7 +2636,7 @@ def build_server(
     @tool
     def get_lbo_scenarios(
         symbol: str | None = None,
-        inputs: dict[str, Any] | None = None,
+        inputs: LboInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Leveraged buyout scenarios: tranches, sweeps, exit returns.
@@ -2597,14 +2655,14 @@ def build_server(
         """
         return _call(
             "lbo-scenarios",
-            lambda: c().get_lbo_scenarios(symbol, inputs=inputs, no_cache=no_cache),
+            lambda: c().get_lbo_scenarios(symbol, inputs=_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_private_benchmark(
         peers: list[str] | None = None,
-        inputs: dict[str, Any] | None = None,
+        inputs: PrivateBenchmarkInputs | None = None,
         benchmark: str = "SPY",
         max_workers: int = 4,
         request_budget: int = 64,
@@ -2629,7 +2687,7 @@ def build_server(
             "private-benchmark",
             lambda: c().get_private_benchmark(
                 peers,
-                inputs=inputs,
+                inputs=_inputs_dict(inputs),
                 benchmark=benchmark,
                 max_workers=max_workers,
                 request_budget=request_budget,
@@ -2643,7 +2701,7 @@ def build_server(
         feed: str,
         article_id: str,
         symbol: str | None = None,
-        inputs: dict[str, Any] | None = None,
+        inputs: CallerFeedInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Resolve a feed-native article ID to detail evidence.
@@ -2662,7 +2720,7 @@ def build_server(
         return _call(
             "article-detail",
             lambda: c().get_article_detail(
-                feed, article_id, symbol=symbol, inputs=inputs, no_cache=no_cache
+                feed, article_id, symbol=symbol, inputs=_inputs_dict(inputs), no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )
@@ -2956,7 +3014,7 @@ def build_server(
 
     @tool
     def get_bond_relative_value(
-        inputs: dict[str, Any] | None = None,
+        inputs: BondInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Bond cash flows, prices, duration, spread and rate shocks.
@@ -2975,13 +3033,13 @@ def build_server(
         """
         return _call(
             "bond-relative-value",
-            lambda: c().get_bond_relative_value(inputs, no_cache=no_cache),
+            lambda: c().get_bond_relative_value(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_fixed_income_portfolio(
-        inputs: dict[str, Any] | None = None,
+        inputs: PortfolioInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Aggregate a caller fixed-income portfolio.
@@ -2998,13 +3056,13 @@ def build_server(
         """
         return _call(
             "fixed-income-portfolio",
-            lambda: c().get_fixed_income_portfolio(inputs, no_cache=no_cache),
+            lambda: c().get_fixed_income_portfolio(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_swap_curve(
-        inputs: dict[str, Any] | None = None,
+        inputs: SwapCurveInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Swap par/forward curve, spreads, carry, roll and DV01.
@@ -3022,13 +3080,13 @@ def build_server(
         """
         return _call(
             "swap-curve",
-            lambda: c().get_swap_curve(inputs, no_cache=no_cache),
+            lambda: c().get_swap_curve(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_bond_futures_basis(
-        inputs: dict[str, Any] | None = None,
+        inputs: BondFuturesInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Bond futures basis, cheapest-to-deliver and implied repo.
@@ -3046,13 +3104,13 @@ def build_server(
         """
         return _call(
             "bond-futures-basis",
-            lambda: c().get_bond_futures_basis(inputs, no_cache=no_cache),
+            lambda: c().get_bond_futures_basis(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_fx_carry(
-        inputs: dict[str, Any] | None = None,
+        inputs: FxCarryInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """FX carry: spot, forward points, differential, hedged/unhedged.
@@ -3070,13 +3128,13 @@ def build_server(
         """
         return _call(
             "fx-carry",
-            lambda: c().get_fx_carry(inputs, no_cache=no_cache),
+            lambda: c().get_fx_carry(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_event_expectations(
-        inputs: dict[str, Any] | None = None,
+        inputs: EventExpectationsInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Event-contract expectations enriching the catalyst calendar.
@@ -3093,13 +3151,13 @@ def build_server(
         """
         return _call(
             "event-expectations",
-            lambda: c().get_event_expectations(inputs, no_cache=no_cache),
+            lambda: c().get_event_expectations(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
     @tool
     def get_funding_history(
-        inputs: dict[str, Any] | None = None,
+        inputs: FundingHistoryInputs | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
         """Funding and investor history from authorized round rows.
@@ -3117,7 +3175,7 @@ def build_server(
         """
         return _call(
             "funding-history",
-            lambda: c().get_funding_history(inputs, no_cache=no_cache),
+            lambda: c().get_funding_history(_inputs_dict(inputs), no_cache=no_cache),
             quality=lambda r: r.metadata(),
         )
 
@@ -3241,7 +3299,7 @@ def build_server(
         return _call("ivrank", lambda: c().get_iv_rank(symbol, expiration=expiration))
 
     @tool
-    def get_social_discussion(symbol: str, inputs: dict[str, Any]) -> dict[str, Any]:
+    def get_social_discussion(symbol: str, inputs: SocialInput) -> dict[str, Any]:
         """Count posts in a supplied sample. Inputs require since and until (UTC dates)
         and posts with source, post_id, symbol and published_at (ISO with offset).
         Optional contributor_id identifies an account per source. Pair tone (bullish,
@@ -3251,14 +3309,14 @@ def build_server(
         """
         return _call(
             "social",
-            lambda: c().get_social_discussion(symbol, inputs=inputs),
+            lambda: c().get_social_discussion(symbol, inputs=_inputs_dict(inputs)),
             quality=lambda report: report.metadata(),
         )
 
     @tool
     def get_consensus_sources(
         symbol: str,
-        inputs: list[dict[str, Any]] | None = None,
+        inputs: list[CallerEstimate] | None = None,
         provider: str | None = None,
         no_cache: bool = False,
     ) -> dict[str, Any]:
@@ -3275,7 +3333,7 @@ def build_server(
         return _call(
             "consensus-sources",
             lambda: c().get_consensus_sources(
-                symbol, inputs=inputs, provider=provider, no_cache=no_cache
+                symbol, inputs=_inputs_dict(inputs), provider=provider, no_cache=no_cache
             ),
             quality=lambda r: r.metadata(),
         )

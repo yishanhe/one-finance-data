@@ -18,10 +18,11 @@ from datetime import UTC, date, datetime
 from itertools import combinations
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from onefinance.core._symbols import normalize_symbol
-from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.errors import FinanceError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -350,12 +351,7 @@ def _fund_sectors(
 def build_lookthrough(
     client: OneFinanceClient, inputs: dict[str, Any], no_cache: bool
 ) -> LookthroughReport:
-    try:
-        packet = LookthroughInput.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    packet = parse_inputs(LookthroughInput, inputs)
 
     now = datetime.now(UTC)
     reference = packet.as_of or now.date()

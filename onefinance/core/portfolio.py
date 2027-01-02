@@ -9,11 +9,12 @@ from math import exp, expm1, fsum, log1p
 from statistics import covariance, variance
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from onefinance.cache.manager import expected_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 from onefinance.core.performance import YEAR, PerformanceRow, _metrics, load_levels
 from onefinance.core.series import daily_window
@@ -319,12 +320,7 @@ def _effective(shares: list[float]) -> float:
 def build_portfolio(
     client: OneFinanceClient, inputs: dict[str, Any], no_cache: bool
 ) -> PortfolioReport:
-    try:
-        packet = PortfolioInput.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    packet = parse_inputs(PortfolioInput, inputs)
     if not any(h.weight for h in packet.holdings):
         raise InvalidArgumentError("Supply at least one nonzero holding weight.")
     benchmark = normalize_symbol(packet.benchmark)

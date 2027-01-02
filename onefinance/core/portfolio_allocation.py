@@ -20,11 +20,12 @@ from math import fsum, sqrt
 from statistics import mean
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from onefinance.cache.manager import expected_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 from onefinance.core.performance import YEAR, load_levels
 from onefinance.core.series import daily_window
@@ -385,12 +386,7 @@ def _positive_definite(matrix: list[list[float]]) -> bool:
 def build_allocation(
     client: OneFinanceClient, inputs: dict[str, Any], no_cache: bool
 ) -> AllocationReport:
-    try:
-        packet = AllocationInput.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    packet = parse_inputs(AllocationInput, inputs)
 
     symbols = [h.symbol for h in packet.holdings]
     _, last = daily_window(packet.end.isoformat(), 0)

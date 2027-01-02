@@ -40,6 +40,7 @@ from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from onefinance.core.catalysts import Catalyst, CatalystCalendar
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -290,12 +291,7 @@ def build_event_expectations(
     *,
     no_cache: bool = False,
 ) -> EventExpectationsReport:
-    try:
-        parsed = EventExpectationsInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            f"Invalid event-expectations inputs: {exc.errors()[0]['msg']}"
-        ) from exc
+    parsed = parse_inputs(EventExpectationsInputs, inputs or {}, label="event-expectations inputs")
     as_of = parsed.as_of or datetime.now(UTC)
     missing: list[str] = []
     disclosures: list[str] = [

@@ -31,12 +31,13 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 from lxml import etree  # type: ignore[import-untyped]
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import (
     FinanceModel,
     SecFiling,
@@ -889,12 +890,7 @@ def build_ownership_changes(
         raise InvalidArgumentError("Use max_filings 1-50 and beneficial_limit 0-50.")
     if isinstance(max_archives, bool) or not 0 <= max_archives <= 50:
         raise InvalidArgumentError("Use 0 to 50 SEC archive files.")
-    try:
-        parsed = OwnershipInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(OwnershipInputs, inputs or {})
     if symbol is None and manager_cik is None and cusip is None and not parsed.positions:
         raise InvalidArgumentError(
             "Supply a symbol (13D/13G), manager_cik (13F portfolio), "

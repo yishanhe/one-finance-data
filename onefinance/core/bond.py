@@ -27,10 +27,11 @@ from math import isfinite
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance._clock import get_clock
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import Currency, FinanceModel
 
 if TYPE_CHECKING:
@@ -568,11 +569,7 @@ def build_bond_relative_value(
     *,
     no_cache: bool = False,
 ) -> BondRelativeValue:
-    try:
-        parsed = BondInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        raise InvalidArgumentError(f"Invalid bond inputs: {first['msg']}") from exc
+    parsed = parse_inputs(BondInputs, inputs or {}, label="bond inputs")
 
     missing: list[str] = []
     disclosures: list[str] = []

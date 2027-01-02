@@ -24,11 +24,12 @@ import re
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
 
 if TYPE_CHECKING:
@@ -698,12 +699,7 @@ def build_public_deal_events(
             raise InvalidArgumentError(f"Use {name} between {lo} and {hi}.")
     if since and until and since > until:
         raise InvalidArgumentError("since must not be after until.")
-    try:
-        parsed = DealInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(DealInputs, inputs or {})
 
     errors: dict[str, str] = {}
     notes: list[str] = []

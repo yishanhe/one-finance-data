@@ -19,10 +19,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, IncomeStatement
 
 if TYPE_CHECKING:
@@ -402,12 +403,7 @@ def build_merger_analysis(
     target_symbol = normalize_symbol(target_symbol)
     if buyer_symbol == target_symbol:
         raise InvalidArgumentError("Buyer and target must differ.")
-    try:
-        inp = MergerInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    inp = parse_inputs(MergerInputs, inputs or {})
     _check_mix(inp.mix, "mix")
     for i, mix in enumerate(inp.sensitivity_mixes):
         _check_mix(mix, f"sensitivity_mixes[{i}]")

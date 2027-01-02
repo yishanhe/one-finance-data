@@ -160,6 +160,8 @@ For other MCP clients (Claude Desktop, Cursor, ...), add this server entry. Put 
 }
 ```
 
+Tools and commands that take a caller `inputs` packet publish its full JSON schema: `input_schema` in `ofclient capabilities <command>` (the compact manifest omits schemas to stay small) and the typed `inputs` parameter in each MCP tool's `inputSchema`. Unknown keys are rejected, never ignored: a misspelled key fails with `INVALID_ARGUMENT` naming the key, in Python, the CLI and MCP alike. The one exception is a saved `release-guidance` envelope passed to `guidance`, which may keep its envelope keys (`schema_version`, `metadata`) around the strict `data` payload.
+
 Each tool returns `{"status", "data", "metadata"}`. `metadata` has `sources`, `fetched_at`, `age_seconds`, and `cache_status` (`stale` means every provider failed and a last-known-good copy was served). Quotes also have `price_age_seconds`, the age of the provider's own quote time. On failure, the tool error text is JSON with a stable `code` and `retry_safe`.
 
 ## Installation

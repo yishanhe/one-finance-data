@@ -32,11 +32,12 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, ShortInterest
 
 if TYPE_CHECKING:
@@ -315,12 +316,7 @@ def build_short_positioning(
     symbol = normalize_symbol(symbol)
     if isinstance(limit, bool) or not 1 <= limit <= 100:
         raise InvalidArgumentError("Use a limit of 1 to 100 settlement dates.")
-    try:
-        parsed = ShortPositioningInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(ShortPositioningInputs, inputs or {})
     as_of = as_of or datetime.now(UTC).date()
     errors: dict[str, str] = {}
     notes: list[str] = []

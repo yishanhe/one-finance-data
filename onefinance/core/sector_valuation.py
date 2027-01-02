@@ -30,10 +30,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import (
     BalanceSheet,
     CashFlow,
@@ -1129,16 +1130,11 @@ def build_sector_valuation(
     symbol = normalize_symbol(symbol)
     if classification is not None and classification not in CLASSIFICATIONS:
         raise InvalidArgumentError(f"classification must be one of {list(CLASSIFICATIONS)}")
-    try:
-        caller = (
-            TypeAdapter(SectorValuationInputs).validate_python(inputs)
-            if inputs is not None
-            else SectorValuationInputs()
-        )
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    caller = (
+        parse_inputs(SectorValuationInputs, inputs)
+        if inputs is not None
+        else SectorValuationInputs()
+    )
 
     bundle = _Bundle()
     try:

@@ -27,9 +27,10 @@ from datetime import date, timedelta
 from math import exp, isfinite, log
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -473,11 +474,7 @@ def build_swap_curve(
     *,
     no_cache: bool = False,
 ) -> SwapCurveReport:
-    try:
-        parsed = SwapCurveInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        raise InvalidArgumentError(f"Invalid swap-curve inputs: {first['msg']}") from exc
+    parsed = parse_inputs(SwapCurveInputs, inputs or {}, label="swap-curve inputs")
 
     missing: list[str] = []
     disclosures: list[str] = []

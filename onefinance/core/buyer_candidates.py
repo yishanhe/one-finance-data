@@ -21,10 +21,11 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
 
 if TYPE_CHECKING:
@@ -475,12 +476,7 @@ def build_buyer_candidates(
     no_cache: bool = False,
 ) -> BuyerCandidates:
     symbol = normalize_symbol(symbol)
-    try:
-        parsed = BuyerInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    parsed = parse_inputs(BuyerInputs, inputs or {})
     weight_total = (
         parsed.weights.sector_fit + parsed.weights.capacity + parsed.weights.prior_acquisitions
     )

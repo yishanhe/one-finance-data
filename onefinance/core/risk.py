@@ -5,9 +5,10 @@ from __future__ import annotations
 from math import fsum, isfinite
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import Currency, FinanceModel
 from onefinance.core.trade_plan import TradePlan, TradeReview, review_trade
 
@@ -139,12 +140,7 @@ def stress(positions: list[Position], shock: Shock) -> Stress:
 
 
 def build_risk(client: OneFinanceClient, inputs: dict[str, Any], no_cache: bool) -> RiskReport:
-    try:
-        packet = RiskInput.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    packet = parse_inputs(RiskInput, inputs)
     scenarios = [stress(packet.positions, s) for s in packet.shocks]
     trade = review_trade(client, packet.trade, no_cache) if packet.trade else None
     impact = []

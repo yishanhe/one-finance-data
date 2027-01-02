@@ -26,10 +26,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
-from pydantic import Field, TypeAdapter, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CompanyInfo, FinanceModel, Quote
 from onefinance.core.segments import SegmentPeriod
 from onefinance.core.valuation import load_balance
@@ -380,14 +381,7 @@ def build_sotp(
     no_cache: bool = False,
 ) -> SumOfParts:
     symbol = normalize_symbol(symbol)
-    try:
-        caller = (
-            TypeAdapter(SotpInputs).validate_python(inputs) if inputs is not None else SotpInputs()
-        )
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    caller = parse_inputs(SotpInputs, inputs) if inputs is not None else SotpInputs()
 
     errors: dict[str, str] = {}
     fetched: list[datetime] = []

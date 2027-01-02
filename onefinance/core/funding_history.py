@@ -43,9 +43,10 @@ import re
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -510,12 +511,7 @@ def build_funding_history(
             "funding-history requires caller inputs with authorized round rows "
             "(source/license required per row)."
         )
-    try:
-        parsed = FundingHistoryInputs.model_validate(inputs)
-    except ValidationError as exc:
-        raise InvalidArgumentError(
-            f"Invalid funding-history inputs: {exc.errors()[0]['msg']}"
-        ) from exc
+    parsed = parse_inputs(FundingHistoryInputs, inputs, label="funding-history inputs")
 
     excluded = 0
     rows = parsed.rounds

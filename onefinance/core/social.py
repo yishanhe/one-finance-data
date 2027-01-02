@@ -11,13 +11,13 @@ from pydantic import (
     AnyHttpUrl,
     AwareDatetime,
     Field,
-    ValidationError,
     field_validator,
     model_validator,
 )
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.membership import Day
 from onefinance.core.models import FinanceModel, Symbol
 
@@ -157,12 +157,7 @@ def _counts(rows: list[Post]) -> Discussion:
 
 def build_social(symbol: str, inputs: dict[str, Any]) -> SocialReport:
     sym = normalize_symbol(symbol)
-    try:
-        packet = SocialInput.model_validate(inputs)
-    except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+    packet = parse_inputs(SocialInput, inputs)
     if packet.until < packet.since:
         raise InvalidArgumentError("since must not follow until.")
     seen: dict[tuple[str, str], Post] = {}

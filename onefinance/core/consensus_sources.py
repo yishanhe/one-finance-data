@@ -26,6 +26,7 @@ from pydantic import AwareDatetime, Field, TypeAdapter, ValidationError, model_v
 
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
+from onefinance.core.input_schemas import format_validation_error
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -168,9 +169,7 @@ def _caller_entries(symbol: str, raw: list[dict[str, Any]] | None) -> list[Conse
     try:
         rows = TypeAdapter(list[CallerEstimate]).validate_python(raw)
     except ValidationError as exc:
-        error = exc.errors(include_input=False, include_url=False)[0]
-        path = ".".join(map(str, error["loc"])) or "inputs"
-        raise InvalidArgumentError(f"Invalid {path}. {error['msg']}") from exc
+        raise InvalidArgumentError(format_validation_error(exc)) from exc
     if any(r.symbol is not None and normalize_symbol(r.symbol) != symbol for r in rows):
         raise InvalidArgumentError("Caller rows must match the requested symbol.")
     entries: list[ConsensusEntry] = []

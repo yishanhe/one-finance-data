@@ -49,9 +49,10 @@ import statistics
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from onefinance.core.errors import FinanceError, InvalidArgumentError
+from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
 
 if TYPE_CHECKING:
@@ -549,10 +550,7 @@ def build_fx_carry(
     *,
     no_cache: bool = False,
 ) -> FxCarryReport:
-    try:
-        parsed = FxCarryInputs.model_validate(inputs or {})
-    except ValidationError as exc:
-        raise InvalidArgumentError(f"Invalid fx-carry inputs: {exc.errors()[0]['msg']}") from exc
+    parsed = parse_inputs(FxCarryInputs, inputs or {}, label="fx-carry inputs")
     base, quote = parsed.base, parsed.quote
     valuation = parsed.valuation_date or date.today()
     pip = _pip_size(quote)

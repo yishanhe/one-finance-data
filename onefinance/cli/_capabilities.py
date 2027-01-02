@@ -1595,6 +1595,11 @@ def _output_contract(name: str) -> dict[str, Any]:
         if name == "statement-check":
             base["period_fields"] = describe(PeriodCheck)["fields"]
         if name in {"comps", "comps-replay"}:
+            from onefinance.core.manifest import VERSION, Calculation, RunManifest
+
+            base["calculation_version"] = VERSION
+            base["manifest_fields"] = describe(RunManifest)["fields"]
+            base["calculation_fields"] = describe(Calculation)["fields"]
             base["row_fields"] = describe(PeerRow)["fields"]
             base["statistics_fields"] = describe(PeerStats)["fields"]
             base["research_fields"] = describe(ResearchBatch)["fields"]

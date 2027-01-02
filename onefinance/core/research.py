@@ -7,15 +7,19 @@ from datetime import date, datetime
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
+from pydantic import Field, SerializerFunctionWrapHandler, field_serializer
+
 from onefinance.cache.manager import completed_sessions
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import (
+    BalanceSheet,
     CashFlow,
     CompanyInfo,
     FinanceModel,
     FinancialRatios,
     IncomeStatement,
+    PriceBar,
     Quote,
 )
 from onefinance.core.valuation import EnterpriseValue, bridge, load_balance, load_ratios
@@ -33,18 +37,51 @@ class Performance(FinanceModel):
     fetched_at: datetime
 
 
-class ResearchRow(FinanceModel):
+class _Observations(FinanceModel):
     symbol: str
     quote: Quote | None
     profile: CompanyInfo | None
     ratios: FinancialRatios | None
     income: list[IncomeStatement]
     cashflow: CashFlow | None
+    errors: dict[str, str]
+
+
+class ResearchInputsRow(_Observations):
+    balance: BalanceSheet | None
+
+
+class ResearchInputs(FinanceModel):
+    """One set of observations per symbol, including a shared benchmark."""
+
+    benchmark: str
+    benchmark_error: str | None
+    request_budget: int
+    requests_used: int
+    sessions: list[date] = Field(min_length=22, max_length=22)
+    prices: dict[str, list[PriceBar]]
+    rows: list[ResearchInputsRow]
+
+    @field_serializer("prices", mode="wrap")
+    def _prices(
+        self, prices: dict[str, list[PriceBar]], handler: SerializerFunctionWrapHandler
+    ) -> Any:
+        # Normal price responses omit off-session splits. Preserve their actual dates here.
+        data = handler(prices)
+        for symbol, bars in prices.items():
+            for bar, saved in zip(bars, data[symbol], strict=True):
+                if bar.splits_before:
+                    saved["splits_before"] = bar.splits_before
+                if bar.splits_after:
+                    saved["splits_after"] = bar.splits_after
+        return data
+
+
+class ResearchRow(_Observations):
     ev: EnterpriseValue
     performance: Performance | None
     excess_return_pp: float | None
     covered: list[str]
-    errors: dict[str, str]
 
 
 class ResearchBatch(FinanceModel):
@@ -146,6 +183,19 @@ def run_research(
     budget: Budget,
     no_cache: bool,
 ) -> ResearchBatch:
+    return calculate_research(
+        collect_research(client, symbols, benchmark, max_workers, budget, no_cache)
+    )
+
+
+def collect_research(
+    client: OneFinanceClient,
+    symbols: list[str],
+    benchmark: str,
+    max_workers: int,
+    budget: Budget,
+    no_cache: bool,
+) -> ResearchInputs:
     names = research_symbols(symbols, max_workers)
     bench = normalize_symbol(benchmark)
     sessions = completed_sessions(22)
@@ -172,31 +222,21 @@ def run_research(
                 for s, item in zip(chunk, items, strict=True):
                     store(s, key, item)
 
-    def performance(s: str) -> Performance:
+    def performance(s: str) -> list[PriceBar]:
         budget.take()
         bars = client.get_price_history(s, sessions[0], sessions[-1], no_cache=no_cache)
-        if [b.date for b in bars] != sessions or any(b.adj_close <= 0 for b in bars):
+        if not _valid_prices(s, bars, sessions):
             raise InsufficientDataError("Need 22 consecutive adjusted closes.")
-        return Performance(
-            symbol=s,
-            start=sessions[0],
-            end=sessions[-1],
-            return_pct=(bars[-1].adj_close / bars[0].adj_close - 1) * 100,
-            source="+".join(sorted({b.source for b in bars})),
-            fetched_at=min(b.fetched_at for b in bars),
-        )
+        return bars
 
+    prices = {}
     benchmark_error = None
     try:
-        benchmark_return = performance(bench)
+        prices[bench] = performance(bench)
     except FinanceError as exc:
-        benchmark_return = None
         benchmark_error = exc.effective_code
         if bench in data:
             store(bench, "performance", exc)
-    else:
-        if bench in data:
-            store(bench, "performance", benchmark_return)
 
     jobs: dict[str, Callable[[str], Any]] = {
         "ratios": lambda s: load_ratios(client, s, no_cache, budget.take),
@@ -214,52 +254,113 @@ def run_research(
             except FinanceError as exc:
                 return exc
 
-        pending = [s for s in names if key not in data[s] and key not in errors[s]]
+        pending = [
+            s for s in names if key not in errors[s] and not (key == "performance" and s == bench)
+        ]
         for s, value in client.batch(attempt, pending, max_workers=max_workers).items():
-            store(s, key, value)
+            if key == "performance" and not isinstance(value, FinanceError):
+                prices[s] = value
+            else:
+                store(s, key, value)
 
     rows = []
-    inputs: list[Any] = [benchmark_return] if benchmark_return else []
-    for s in names:
-        parts = data[s]
-        quote, profile, ratios = parts.get("quote"), parts.get("profile"), parts.get("ratios")
-        perf = parts.get("performance")
-        if profile:
-            profile = profile.model_copy(update={"description": None})
-        ev = bridge(
-            s,
-            quote,
-            profile,
-            parts.get("balance"),
-            ratios,
-            {k: v for k, v in errors[s].items() if k in {"quote", "profile", "balance", "ratios"}},
-        )
+    for s, parts in data.items():
+        profile = parts.get("profile")
         rows.append(
-            ResearchRow(
+            ResearchInputsRow(
                 symbol=s,
-                quote=quote,
-                profile=profile,
-                ratios=ratios,
-                ev=ev,
+                quote=parts.get("quote"),
+                profile=profile.model_copy(update={"description": None}) if profile else None,
+                ratios=parts.get("ratios"),
+                balance=parts.get("balance"),
                 income=parts.get("income", []),
                 cashflow=parts.get("cashflow"),
+                errors=errors[s],
+            )
+        )
+    return ResearchInputs(
+        benchmark=bench,
+        benchmark_error=benchmark_error,
+        sessions=sessions,
+        prices=prices,
+        request_budget=budget.limit,
+        requests_used=budget.used,
+        rows=rows,
+    )
+
+
+def _valid_prices(symbol: str, bars: list[PriceBar], sessions: list[date]) -> bool:
+    return [b.date for b in bars] == sessions and all(
+        b.symbol == symbol and b.adj_close > 0 for b in bars
+    )
+
+
+def calculate_research(inputs: ResearchInputs) -> ResearchBatch:
+    """Use the same prices and balance bridge on both live and offline paths."""
+    performance = {}
+    if sorted(set(inputs.sessions)) != inputs.sessions:
+        raise InvalidArgumentError("Expected 22 ordered trading dates.")
+    for symbol, bars in inputs.prices.items():
+        if not _valid_prices(symbol, bars, inputs.sessions):
+            raise InvalidArgumentError("Prices must match the captured symbol and sessions.")
+        performance[symbol] = Performance(
+            symbol=symbol,
+            start=bars[0].date,
+            end=bars[-1].date,
+            return_pct=(bars[-1].adj_close / bars[0].adj_close - 1) * 100,
+            source="+".join(sorted({b.source for b in bars})),
+            fetched_at=min(b.fetched_at for b in bars),
+        )
+    benchmark_return = performance.get(inputs.benchmark)
+    rows = []
+    observations: list[Any] = [benchmark_return] if benchmark_return else []
+    for row in inputs.rows:
+        perf = performance.get(row.symbol)
+        ev = bridge(
+            row.symbol,
+            row.quote,
+            row.profile,
+            row.balance,
+            row.ratios,
+            {k: v for k, v in row.errors.items() if k in {"quote", "profile", "balance", "ratios"}},
+        )
+        components = {
+            "quote": row.quote,
+            "profile": row.profile,
+            "ratios": row.ratios,
+            "balance": row.balance,
+            "cashflow": row.cashflow,
+            "performance": perf,
+        }
+        covered = [k for k, value in components.items() if value is not None]
+        if row.income:
+            covered.append("income")
+        rows.append(
+            ResearchRow(
+                symbol=row.symbol,
+                quote=row.quote,
+                profile=row.profile,
+                ratios=row.ratios,
+                ev=ev,
+                income=row.income,
+                cashflow=row.cashflow,
                 performance=perf,
                 excess_return_pp=perf.return_pct - benchmark_return.return_pct
                 if perf and benchmark_return
                 else None,
-                covered=sorted(parts),
-                errors=errors[s],
+                covered=sorted(covered),
+                errors=row.errors,
             )
         )
-        for part in parts.values():
-            inputs.extend(part if isinstance(part, list) else [part])
+        observations.extend(part for part in components.values() if part is not None)
+        observations.extend(row.income)
     return ResearchBatch(
-        benchmark=bench,
+        benchmark=inputs.benchmark,
         benchmark_return=benchmark_return,
-        benchmark_error=benchmark_error,
-        request_budget=budget.limit,
-        requests_used=budget.used,
+        benchmark_error=inputs.benchmark_error,
+        request_budget=inputs.request_budget,
+        requests_used=inputs.requests_used,
         rows=rows,
-        sources=sorted({r.source for r in inputs}),
-        fetched_at=min((r.fetched_at for r in inputs), default=None),
+        sources=sorted({r.source for r in observations}),
+        fetched_at=min((r.fetched_at for r in observations), default=None),
     )

@@ -4322,7 +4322,7 @@ def comps_replay(
     fmt: str = output_option(),
     fields: str | None = fields_option(),
 ) -> None:
-    """Validate a comparison manifest and recompute rows and peer statistics offline.
+    """Rebuild EV, returns and peer statistics from a saved comparison offline.
     Accepts the original CLI JSON, the data object, or its manifest alone.
 
     EXAMPLES
@@ -4369,7 +4369,7 @@ def comps(
         64, min=1, help="Client calls, including batches, cache hits and explicit retries."
     ),
     manifest: bool = typer.Option(
-        False, "--manifest", help="Embed versioned inputs for offline comps-replay."
+        False, "--manifest", help="Save balances, price bars and formulas for offline comps-replay."
     ),
     include_research: bool = typer.Option(
         False, "--include-research", help="Return the research batch used for the comparison."

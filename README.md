@@ -2428,10 +2428,22 @@ ofclient comps-replay comparison.json --fields statistics.pe_ratio
 
 Pass the returned manifest to the MCP tool `replay_comps` or the Python
 function `onefinance.core.comps.replay_comps`. CLI replay also accepts
-`-` for stdin. Replay uses the captured normalized research inputs, including
-the EV bridge and performance, to recalculate peer rows and statistics.
-It ignores saved outputs, makes no provider calls and preserves original
-request counts. Inspect `metadata.offline`, `calculation_version`,
+`-` for stdin. The `comps/2` manifest stores normalized balance sheets,
+market cap sources and 22 daily bars per covered symbol, including the
+benchmark. Bars retain close, adjusted close, adjustment basis and any
+reported splits and cash dividends. Replay uses adjusted closes as supplied
+and never applies the events twice. Missing event coverage stays unknown.
+
+Replay rebuilds enterprise value, 21-session returns, excess returns and
+peer statistics offline. It preserves request counts and partial failures.
+Use `manifest.calculations` for dated values, units and formulas. Each
+`input_ids` entry points to another calculation ID or is a JSON Pointer
+into the decoded `inputs_json`. For instance, the first company's debt can
+come from `/pack/rows/0/balance/total_debt`. Replaying verifies calculated
+values against the underlying inputs. Earlier `comps/1` snapshots lack
+these inputs and require a new capture.
+
+Inspect `metadata.offline`, `calculation_version`,
 `captured_at`, per-source oldest fetch times and ages in seconds, and warnings.
 The frozen manifest stores a JSON string and SHA-256 checksum. Keep it
 unchanged. Unsupported versions and altered inputs are rejected. The

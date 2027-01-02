@@ -174,11 +174,15 @@ def test_replay_integrity_and_version(tmp_path: Path) -> None:
         assert replay_comps(manifest) == run
         for key, value in (
             ("inputs_json", "{}"),
-            ("calculation_version", "comps/2"),
+            ("calculation_version", "comps/1"),
+            ("calculations", []),
             ("warnings", []),
         ):
             with pytest.raises(InvalidArgumentError):
                 replay_comps({**manifest, key: value})
+        partial = client.get_comps("ABC", ["BAD"], request_budget=2, manifest=True)
+        assert partial.manifest and not partial.manifest.calculations
+        assert replay_comps(partial.manifest) == partial
         out = invoke(client, ["comps", "ABC", "--peers", "BAD", "--manifest"])
         out["data"]["statistics"] = {}
         path = tmp_path / "comparison.json"
@@ -189,6 +193,36 @@ def test_replay_integrity_and_version(tmp_path: Path) -> None:
         client.get_price_history.assert_not_called()
         assert result["metadata"]["offline"] and result["data"]["statistics"]
         assert result["data"]["rows"] == out["data"]["rows"]
+
+
+def test_replay_balance_and_price_evidence(tmp_path: Path) -> None:
+    import json
+    from datetime import timedelta
+
+    from onefinance.core.comps import replay_comps
+
+    with research_client(tmp_path) as client:
+        assert isinstance(client.get_price_history, Mock)
+        prices = client.get_price_history
+        bars = prices("ABC")
+        event = bars[0].date - timedelta(days=1)
+        bars[0] = bars[0].model_copy(update={"adj_close": 8.0, "splits_before": ((event, 2.0),)})
+        bars[-1] = bars[-1].model_copy(update={"cash_dividend": 0.25, "adj_close": 16.0})
+        prices.side_effect = [prices("SPY"), bars]
+        result = client.get_comps("ABC", ["SPY"], manifest=True, include_research=True)
+        assert result.manifest
+        pack = json.loads(result.manifest.inputs_json)["pack"]
+        assert set(pack["prices"]) == {"ABC", "SPY"}
+        assert pack["prices"]["ABC"][0]["splits_before"] == [[event.isoformat(), 2.0]]
+        assert pack["prices"]["ABC"][-1]["cash_dividend"] == 0.25
+        assert pack["rows"][0]["balance"]["total_debt"] == 200
+        fields = {c.id: c for c in result.manifest.calculations}
+        ev = fields["ABC.enterprise_value"]
+        assert (ev.value, ev.unit, ev.balance_date) == (1165, "USD", SHEET.fiscal_date)
+        assert "/pack/rows/0/balance/total_debt" in ev.input_ids
+        assert fields["ABC.return_pct"].value == 100
+        assert fields["ABC.excess_return_pp"].value == pytest.approx(-110)
+        assert replay_comps(result.manifest, include_research=True) == result
 
 
 def test_sector_ranks_before_paging_and_uses_known_members(tmp_path: Path) -> None:

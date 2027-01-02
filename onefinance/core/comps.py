@@ -15,8 +15,9 @@ from onefinance.core.research import (
     Budget,
     ResearchBatch,
     ResearchRow,
+    calculate_research,
+    collect_research,
     research_symbols,
-    run_research,
 )
 
 if TYPE_CHECKING:
@@ -347,15 +348,18 @@ def build_comps(
         names = [s for s in research_symbols(peers, max_workers) if s != target]
         if not names:
             raise InvalidArgumentError("Supply a peer distinct from the target.")
-    pack = run_research(client, [target, *names], benchmark, max_workers, budget, no_cache)
+    observations = collect_research(
+        client, [target, *names], benchmark, max_workers, budget, no_cache
+    )
     inputs = ComparisonInputs(
-        pack=pack,
+        pack=observations,
         selection="suggested" if peers is None else "supplied",
         selection_source=source,
         selection_fetched_at=stamp,
         omitted_peers=omitted,
     )
-    return _calculate(inputs, capture(inputs) if manifest else None, include_research)
+    pack = calculate_research(observations)
+    return _calculate(inputs, pack, capture(inputs, pack) if manifest else None, include_research)
 
 
 def replay_comps(
@@ -366,9 +370,11 @@ def replay_comps(
 
 
 def _calculate(
-    inputs: ComparisonInputs, manifest: RunManifest | None, include_research: bool = False
+    inputs: ComparisonInputs,
+    pack: ResearchBatch,
+    manifest: RunManifest | None,
+    include_research: bool = False,
 ) -> PeerComparison:
-    pack = inputs.pack
     source, stamp = inputs.selection_source, inputs.selection_fetched_at
     perf = pack.benchmark_return
     rows = [compare_row(row) for row in pack.rows]

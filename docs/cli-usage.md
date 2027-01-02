@@ -2526,7 +2526,13 @@ in duplicate detection and stays out of the report.
 Use `ofclient comps AAPL --peers MSFT --include-research` to return the
 underlying batch under `data.research`. Add `--manifest` to capture full
 inputs. Run `ofclient comps-replay comparison.json --include-research` to
-recover the recorded batch offline. For peer comparison, earnings and
+rebuild the batch offline from balance sheets and daily price bars. The
+`comps/2` manifest keeps 22 adjusted closes, original closes and available
+split and dividend evidence per covered symbol. Events are not reapplied.
+Inspect `manifest.calculations` for EV, return and excess return formulas.
+Follow each `input_ids` entry to a calculation ID or resolve its JSON Pointer
+against decoded `manifest.inputs_json`. Capture again for old `comps/1` files.
+For peer comparison, earnings and
 morning-note workflows use `ofclient mcp --profile research`. The default
 `ofclient mcp` registers the full catalog.
 

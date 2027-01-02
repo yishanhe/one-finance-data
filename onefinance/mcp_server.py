@@ -1704,7 +1704,7 @@ def build_server(
 
     @tool
     def replay_comps(manifest: dict[str, Any], include_research: bool = False) -> dict[str, Any]:
-        """Recompute peer comparison from get_comps data.manifest offline without provider calls."""
+        """Rebuild EV, returns and peer statistics offline from get_comps data.manifest."""
         from onefinance.core.comps import replay_comps as replay
 
         return _call(
@@ -1731,7 +1731,7 @@ def build_server(
     ) -> dict[str, Any]:
         """Compare FY growth, margins, returns, leverage and valuations.
         Use include_research=True for the underlying batch without a second get_research call.
-        Set manifest=True to support offline replay_comps.
+        Set manifest=True to save balances, price bars and formulas for offline replay_comps.
         Statistics exclude the target. Premium uses a positive peer median.
         Omit peers for up to eight suggestions. Inspect metrics, basis and exclusions.
         Budget counts client endpoint calls, including cache hits, not HTTP requests.

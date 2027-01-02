@@ -557,7 +557,7 @@ existing ofclient commands and sharing inputs across analyses.
   Use R049 coordinates to distinguish dollar amounts, basic EPS and diluted
   EPS in side-by-side R106 bridges. Verify each column independently against
   the issuer's endpoints before exporting any adjustments.
-- [ ] R105 **Replay upstream calculations** (History)
+- [x] R105 **Replay upstream calculations** (History)
   Include raw balance components, price bars and adjustment history to rebuild
   EV and returns before applying the comparison calculation.
   Reuse dated, cited result fields in later risk and valuation calculations.

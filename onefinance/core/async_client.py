@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
+    from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview
@@ -1143,6 +1144,25 @@ class AsyncOneFinanceClient:
             symbol,
             inputs=inputs,
             provider=provider,
+            no_cache=no_cache,
+        )
+
+    async def get_peer_read_through(
+        self,
+        symbol: str,
+        peers: list[str] | None = None,
+        *,
+        driver: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> PeerReadThrough:
+        """Disclosed peer evidence on one caller-defined driver."""
+        return await asyncio.to_thread(
+            self._client.get_peer_read_through,
+            symbol,
+            peers,
+            driver=driver,
+            inputs=inputs,
             no_cache=no_cache,
         )
 

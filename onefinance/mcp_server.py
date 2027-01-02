@@ -1973,6 +1973,33 @@ def build_server(
         )
 
     @tool
+    def get_peer_read_through(
+        symbol: str,
+        peers: list[str] | None = None,
+        driver: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Disclosed peer evidence on one caller-defined driver.
+
+        Inputs carry driver (name, definition, keywords), peers,
+        caller evidence rows, segment exposure mappings and
+        caller-authorized transcripts. Earnings actuals, latest 8-K
+        guidance, filed segments and operating metrics are gathered
+        per company with citations, ordered by release order, with
+        segment-revenue exposure when mapped. Comparison groups share
+        one metric, unit and definition; unlike definitions never
+        merge. No read-through conclusion is computed.
+        """
+        return _call(
+            "peer-read-through",
+            lambda: c().get_peer_read_through(
+                symbol, peers, driver=driver, inputs=inputs, no_cache=no_cache
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

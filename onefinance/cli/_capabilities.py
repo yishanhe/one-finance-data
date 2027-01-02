@@ -96,6 +96,7 @@ _FRESHNESS: dict[str, str] = {
     "sotp": "B",
     "transcript": "A",
     "analyst-sentiment": "A",
+    "peer-read-through": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -424,6 +425,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "analyst-sentiment": [
         "ofclient analyst-sentiment MSFT",
         "ofclient analyst-sentiment MSFT --inputs history.json --fields snapshots,coverage_changes",
+    ],
+    "peer-read-through": [
+        'ofclient peer-read-through NVDA --peers AMD,AVGO --driver "AI accelerator demand"',
+        "ofclient peer-read-through MSFT --inputs driver.json --fields release_order,comparison",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1253,6 +1258,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
+    from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
@@ -1355,6 +1361,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "sotp": SumOfParts,
         "transcript": TranscriptEvidence,
         "analyst-sentiment": AnalystSentimentChanges,
+        "peer-read-through": PeerReadThrough,
         "snapshot": TickerSnapshot,
     }
 
@@ -1616,6 +1623,42 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "truncated history and data gaps. Snapshot distribution "
                 "and computed dispersion cover observed active firms; "
                 "reported aggregates and reported_stddev stay separate.",
+            )
+        if name == "peer-read-through":
+            from onefinance.core.peer_readthrough import (
+                CompanyEvidence,
+                ComparisonGroup,
+                EvidenceItem,
+                Exposure,
+                PeerReadThroughInputs,
+                ReleaseSlot,
+            )
+
+            base.update(
+                python_method="get_peer_read_through",
+                mcp_tool="get_peer_read_through",
+                input_schema=PeerReadThroughInputs.model_json_schema(),
+                company_fields=describe(CompanyEvidence)["fields"],
+                evidence_fields=describe(EvidenceItem)["fields"],
+                exposure_fields=describe(Exposure)["fields"],
+                release_order_fields=describe(ReleaseSlot)["fields"],
+                comparison_fields=describe(ComparisonGroup)["fields"],
+                evidence_kinds=[
+                    "earnings",
+                    "guidance",
+                    "segment",
+                    "operating_metric",
+                    "transcript",
+                    "caller",
+                ],
+                coverage="Disclosed evidence per company on one "
+                "caller-defined driver: earnings actuals, latest 8-K "
+                "guidance, filed segments and operating metrics, caller "
+                "transcripts and caller rows, cited and ordered by "
+                "release order with segment-revenue exposure when "
+                "mapped. Comparison groups share one metric, unit and "
+                "definition; unlike definitions never merge. No "
+                "read-through conclusion is computed.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

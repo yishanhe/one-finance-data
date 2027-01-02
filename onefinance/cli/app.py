@@ -4812,6 +4812,78 @@ def analyst_sentiment(
         _error_exit("analyst-sentiment", InvalidArgumentError("Cannot read analyst history JSON."))
 
 
+@app.command("peer-read-through")
+def peer_read_through(
+    symbol: str = typer.Argument(..., help="Target ticker symbol"),
+    peers: str | None = typer.Option(
+        None, "--peers", help="Comma-separated peer tickers, e.g. AMD,AVGO"
+    ),
+    driver: str | None = typer.Option(
+        None, "--driver", help="Driver name; definition and keywords go in --inputs"
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with driver (name, definition, keywords), peers, "
+        "caller evidence rows, segment exposure mappings and transcripts. "
+        "Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Peer read-through evidence: what reporting peers disclosed about
+    one caller-defined product, demand or margin driver. Earnings
+    actuals, latest 8-K guidance, filed segment results and operating
+    metrics, caller transcripts and caller evidence rows are gathered
+    per company with citations, ordered by release order, with
+    segment-revenue exposure when a caller mapping matches. The
+    comparison table groups only one metric, unit and definition;
+    unlike definitions never merge. No read-through conclusion is
+    computed: inference is left to the agent.
+
+    EXAMPLES
+      ofclient peer-read-through NVDA --peers AMD,AVGO --driver "AI accelerator demand"
+      ofclient peer-read-through MSFT --inputs driver.json --fields release_order,comparison
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        peer_list = [p.strip() for p in peers.split(",") if p.strip()] if peers else None
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_peer_read_through(
+                symbol, peer_list, driver=driver, inputs=inputs, no_cache=no_cache
+            )
+        _emit(
+            make_envelope(
+                "peer-read-through",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("peer-read-through", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "peer-read-through", InvalidArgumentError("Cannot read peer read-through JSON.")
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

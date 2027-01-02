@@ -2046,6 +2046,33 @@ continuing-revision effect and a composition effect. R140 target
 vintages ride along in `target_vintages`. Missing history is disclosed,
 never backfilled.
 
+**Peer read-through.** `ofclient peer-read-through NVDA --peers AMD,AVGO
+--driver "AI accelerator demand"` or `get_peer_read_through("NVDA",
+["AMD", "AVGO"], inputs=...)` compares what reporting peers disclosed
+about one caller-defined product, demand or margin driver; the driver
+`name`, `definition` and `keywords` are preserved verbatim. Per company
+(target first, then peers) it gathers provider earnings actuals (unit
+unstated by the provider, direction only against the consensus
+estimate), the latest 8-K guidance release (parsed ranges plus
+keyword-matching unparsed candidates), filed business-segment revenue
+with share of consolidated and prior-year growth, filed operating
+metrics mentioning a keyword, caller-authorized transcript turns and
+promises (R044 inputs per symbol), and caller `evidence` rows with
+source and definition kept. `release_order` sorts companies by latest
+reported earnings date (then guidance release, then segment filing),
+with days versus the target and the next scheduled report. Exposure is
+`mapped` only when a caller `exposure` mapping names a filed segment
+member, in which case `driver_revenue_share_pct` is that segment's
+filed share; otherwise exposure is `unmapped`/`unavailable` and no
+share is claimed. The `comparison` table groups only one metric, unit
+and definition side by side with direction, period end and citation;
+rows whose definitions differ stay in separate groups and are never
+merged or averaged, and differing fiscal period ends are noted.
+Keyword matching is textual and does not establish that a disclosure
+is about the caller's driver definition. No read-through conclusion
+is computed: `inference.status` is `left_to_agent` with a null
+conclusion.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

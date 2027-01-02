@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
+    from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
     from onefinance.core.preview import EarningsPreview
@@ -2869,6 +2870,34 @@ class OneFinanceClient:
 
         return build_analyst_sentiment(
             self, symbol, inputs=inputs, provider=provider, no_cache=no_cache
+        )
+
+    def get_peer_read_through(
+        self,
+        symbol: str,
+        peers: list[str] | None = None,
+        *,
+        driver: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> PeerReadThrough:
+        """Disclosed peer evidence on one caller-defined driver.
+
+        The caller names the target, peers and driver (name, definition
+        and keywords preserved verbatim). Earnings actuals, latest 8-K
+        guidance, filed segment results, filed operating metrics,
+        caller-authorized transcripts and caller evidence rows are
+        gathered per company with citations, ordered by release order,
+        with segment-revenue exposure when a caller mapping matches a
+        filed segment. The comparison table groups only one metric,
+        unit and definition; unlike definitions never merge. No
+        read-through conclusion is computed: inference is left to the
+        agent.
+        """
+        from onefinance.core.peer_readthrough import build_peer_read_through
+
+        return build_peer_read_through(
+            self, symbol, peers, driver=driver, inputs=inputs, no_cache=no_cache
         )
 
     def get_snapshot(

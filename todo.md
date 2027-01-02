@@ -599,7 +599,7 @@ existing ofclient commands and sharing inputs across analyses.
   Track target distribution, dispersion, coverage, initiations and rating
   changes by firm. Separate changed coverage from revisions to an existing
   estimate.
-- [ ] R046 **Peer read-through** (Reuse)
+- [x] R046 **Peer read-through** (Reuse)
   Compare what reporting peers have disclosed about the same product, demand or
   margin driver. Include release order and exposure evidence, leaving inference
   to the agent.

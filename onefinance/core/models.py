@@ -183,7 +183,23 @@ class StatementCoverage(FinanceModel):
     gaps: list[str] = Field(default_factory=list)
 
 
+class ProspectusCoverage(FinanceModel):
+    """Latest interim filing and the evidence behind a missing or reconstructed quarter."""
+
+    latest_cumulative_end: date
+    cumulative_citation: StatementCitation
+    gap_reason: str | None = None
+    registration_number: str | None = None
+    index_urls: list[str] = Field(default_factory=list)
+    checked_drafts: list[str] = Field(default_factory=list)
+    half_accession: str | None = None
+    matched_annual_end: date | None = None
+    excluded_fields: list[str] = Field(default_factory=list)
+    conflicts: dict[str, list[StatementCitation]] = Field(default_factory=dict)
+
+
 class _FinancialStatement(_FiscalRecord):
+    prospectus_coverage: ProspectusCoverage | None = None
     ltm_coverage: dict[str, StatementCoverage] = Field(default_factory=dict)
     as_of: date | None = None
     vintages: dict[str, list[StatementCitation]] = Field(default_factory=dict)

@@ -121,13 +121,6 @@ def _currency(grid: Grid, labels: list[str], reported: set[str]) -> tuple[str, b
     return code, True
 
 
-def load_prospectus(
-    client: OneFinanceClient, symbol: str, statement: str, session: date | None, no_cache: bool
-) -> list[Statement]:
-    filing, doc = prospectus_document(client, symbol, session, no_cache)
-    return parse_prospectus(filing, doc, statement, session)
-
-
 def prospectus_document(
     client: OneFinanceClient, symbol: str, session: date | None, no_cache: bool
 ) -> tuple[SecFiling, SecFilingDocument]:

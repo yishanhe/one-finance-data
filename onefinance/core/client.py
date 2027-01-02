@@ -1303,6 +1303,7 @@ class OneFinanceClient:
         vintages retains all eligible reported versions per field. Both
         options restrict the provider to EDGAR. Use prospectus for the latest
         eligible S-1, S-1/A or 424B4 alongside EDGAR periodic reports.
+        For discrete Q3 inspect prospectus_coverage for draft checks and gaps.
 
         Type A endpoint — cached for 7 days by default.
         """
@@ -1319,12 +1320,21 @@ class OneFinanceClient:
             if as_of is not None or vintages or prospectus:
                 if not isinstance(p, SecEdgarProvider):
                     raise InvalidArgumentError("Statement history requires SEC EDGAR.")
-                from onefinance.core.prospectus import load_prospectus
+                from onefinance.core.prospectus import parse_prospectus, prospectus_document
+                from onefinance.core.prospectus_quarters import review_quarter
 
                 session = params.get("as_of")
-                supplement = (
-                    load_prospectus(self, sym, statement, session, no_cache) if prospectus else None
-                )
+                supplement = None
+                coverage = None
+                if prospectus:
+                    filing, doc = prospectus_document(self, sym, session, no_cache)
+                    supplement = parse_prospectus(filing, doc, statement, session)
+                    if period == "discrete":
+                        bridge, coverage = review_quarter(
+                            self, filing, supplement, statement, no_cache, vintages
+                        )
+                        if bridge:
+                            supplement.append(bridge)
                 rows = p.get_financials(
                     sym,
                     statement,
@@ -1333,6 +1343,8 @@ class OneFinanceClient:
                     vintages=vintages,
                     prospectus_rows=supplement,
                 )
+                if coverage and rows and rows[0].fiscal_date < coverage.latest_cumulative_end:
+                    rows[0] = rows[0].model_copy(update={"prospectus_coverage": coverage})
             else:
                 rows = p.get_financials(sym, statement, period)
             # Keep the latest window's diagnostics when every LTM metric has gaps.

@@ -22,6 +22,8 @@ def statement_records(rows: list[Statement], citations: bool) -> list[dict[str, 
             exclude.add("vintages")
             if not citations:
                 exclude.add("citations")
+        if row.prospectus_coverage is None:
+            exclude.add("prospectus_coverage")
         if not row.ltm_coverage:
             exclude.add("ltm_coverage")
         if row.as_of is None:

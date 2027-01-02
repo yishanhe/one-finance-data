@@ -13,8 +13,15 @@ from pydantic import AwareDatetime, Field, FiniteFloat, TypeAdapter, ValidationE
 from onefinance.cache.manager import price_bar_is_settled
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.identity import Listing
-from onefinance.core.models import CashFlow, FinanceModel, IncomeStatement, StatementCitation
+from onefinance.core.models import (
+    CashFlow,
+    FinanceModel,
+    IncomeStatement,
+    ProspectusCoverage,
+    StatementCitation,
+)
 from onefinance.core.prospectus import parse_prospectus, prospectus_document
+from onefinance.core.prospectus_quarters import review_quarter
 from onefinance.core.series import daily_window
 from onefinance.core.units import Statement
 from onefinance.providers._quarters import discrete_quarters
@@ -77,6 +84,7 @@ class SnapshotEvidence(FinanceModel):
     cutoff: datetime
     listing: Listing
     observations: list[Observation]
+    prospectus_coverage: dict[str, ProspectusCoverage] = {}
     checks: list[ClaimCheck]
     issues: list[str]
     sources: list[str]
@@ -84,6 +92,7 @@ class SnapshotEvidence(FinanceModel):
     def metadata(self) -> dict[str, Any]:
         partial = (
             self.issues
+            or any(review.gap_reason for review in self.prospectus_coverage.values())
             or any(o.issues for o in self.observations)
             or any(c.matched is not True for c in self.checks)
         )
@@ -91,9 +100,14 @@ class SnapshotEvidence(FinanceModel):
 
 
 def _prospectus_flows(
-    client: OneFinanceClient, listing: Listing, cutoff: datetime, no_cache: bool, issues: list[str]
+    client: OneFinanceClient,
+    listing: Listing,
+    cutoff: datetime,
+    no_cache: bool,
+    issues: list[str],
+    coverage: dict[str, ProspectusCoverage],
 ) -> dict[str, list[Statement]]:
-    """Use one eligible document for both statements, including derived quarters."""
+    """Use the selected filing and independently reconciled first halves."""
     if not listing.cik:
         issues.append("prospectus:unverified_filer")
         return {}
@@ -133,6 +147,11 @@ def _prospectus_flows(
         except FinanceError as exc:
             issues.append(f"prospectus.{statement}:{exc.effective_code}")
             continue
+        bridge, review = review_quarter(client, filing, rows, statement, no_cache, False)
+        if bridge:
+            rows.append(bridge)
+        if review:
+            coverage[statement] = review
         annual = [r for r in rows if r.period_kind == "annual"]
         ytd = [r for r in rows if r.period_kind == "ytd"]
         quarterly = [r for r in rows if r.period_kind == "quarterly"]
@@ -237,9 +256,15 @@ def _missing_half(total: Observation) -> str | None:
     if not total.prospectus_citation or total.issues or not total.period_start:
         return None
     start, end = total.period_start, total.effective_date
+    # A 40-week total alone cannot locate the extra week.
+    if (
+        (end - start).days + 1 in (273, 280)
+        and total.prospectus_citation.cell
+        and any("week" in h.lower() for h in total.prospectus_citation.cell.headers)
+    ):
+        return f"missing_comparable_first_half:from_{start}"
     if (end.year - start.year) * 12 + end.month - start.month != 8:
         return None
-    # Prospectus tables use whole calendar months, including non-December fiscal years.
     year, month = divmod(start.year * 12 + start.month - 1 + 6, 12)
     half_end = date(year, month + 1, 1) - timedelta(days=1)
     return f"missing_comparable_first_half:{start}/{half_end}"
@@ -365,9 +390,12 @@ def build_evidence(
     except FinanceError as exc:
         issues.append(f"price:{exc.effective_code}")
     quarter_ids: set[str] = set()
+    reviews: dict[str, ProspectusCoverage] = {}
     with reuse_statement_documents():
         supplements = (
-            _prospectus_flows(client, listing, cutoff, no_cache, issues) if prospectus else {}
+            _prospectus_flows(client, listing, cutoff, no_cache, issues, reviews)
+            if prospectus
+            else {}
         )
         for statement, fields in _FIELDS.items():
             extra = supplements.get(statement, [])
@@ -395,6 +423,14 @@ def build_evidence(
                     # A periodic filing supersedes the whole row, never individual cells.
                     selected.update((r.fiscal_date, r) for r in periodic if r.period_kind == kind)
                 if kind == "quarterly" and extra:
+                    review = reviews.get(statement)
+                    if review and selected:
+                        latest_statement = selected[max(selected)]
+                        if (
+                            latest_statement.fiscal_date >= review.latest_cumulative_end
+                            and not latest_statement.prospectus_coverage
+                        ):
+                            del reviews[statement]
                     # An older explicit quarter outside the display window is not missing.
                     quarter_ids.update(
                         f"{symbol}.{field}.quarterly.{r.fiscal_date}"
@@ -448,6 +484,7 @@ def build_evidence(
         cutoff=cutoff,
         listing=listing,
         observations=observations,
+        prospectus_coverage=reviews,
         issues=sorted(set(issues)),
         sources=sorted(set(identity.sources) | {o.source for o in observations}),
         checks=[check_claim(c, listing, cutoff, refs, gaps) for c in submitted],

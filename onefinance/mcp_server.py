@@ -113,6 +113,7 @@ _STATEMENT_CONTEXT = {
     "citations",
     "vintages",
     "ltm_coverage",
+    "prospectus_coverage",
     "evidence_id",
 }
 
@@ -937,6 +938,7 @@ def build_server(
         prospectus=true adds cited actuals from the latest eligible S-1, S-1/A or
         424B4 to EDGAR reports. Use ytd for cumulative interim amounts. Check
         period_days for weekly calendars and currency_confirmed before comparison.
+        For discrete Q3 inspect prospectus_coverage for draft checks and missing periods.
         Use ltm for the latest twelve months of EDGAR flows or ending balances.
         Check ltm_coverage for calculation methods, included dates and gaps.
         For EDGAR income and cash flows use ytd for cumulative observations,

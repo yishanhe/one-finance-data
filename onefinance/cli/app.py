@@ -1974,6 +1974,7 @@ def financials(
       --prospectus adds actual statement cells for recent IPOs. Use ytd
       for cumulative flows and quarterly for directly reported quarters.
       Check period_days for 52/53-week calendars and currency_confirmed for units.
+      For discrete Q3 see prospectus_coverage for draft checks and gaps.
       Use --as-of for EDGAR facts known by 16:00 ET. Date-only filings
       enter the next session. --vintages includes revisions and citations.
       Check period_basis for issuer vs calendar labels. Only sum discrete

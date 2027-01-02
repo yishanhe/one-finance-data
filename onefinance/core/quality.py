@@ -236,6 +236,13 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     derived: list[dict[str, Any]] = []
     for row in rows:
+        coverage = row.prospectus_coverage
+        if coverage and coverage.gap_reason:
+            issues.append(
+                dict(
+                    code=coverage.gap_reason, fiscal_date=coverage.latest_cumulative_end.isoformat()
+                )
+            )
         incompatible = sorted(
             key
             for key, ref in row.citations.items()
@@ -275,7 +282,9 @@ def statement_quality(rows: Sequence[Statement]) -> dict[str, Any]:
             _cash_checks(row, issues)
         absent = {
             key
-            for key, value in row.model_dump(exclude={"as_of", "vintages", "citations"}).items()
+            for key, value in row.model_dump(
+                exclude={"as_of", "vintages", "citations", "prospectus_coverage"}
+            ).items()
             if value is None
         }
         missing.update(absent)

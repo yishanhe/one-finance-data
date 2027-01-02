@@ -203,6 +203,7 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient financials AAPL --statement income --period annual",
         "ofclient financials AAPL --citations --limit 1",
         "ofclient financials ANT --prospectus --period quarterly --limit 1",
+        "ofclient financials ANT --prospectus --statement cashflow --period discrete --vintages",
         "ofclient financials NVDA --statement cashflow --provider edgar --citations --limit 1",
         "ofclient financials AAPL --provider fmp --statement cashflow --citations --limit 1",
         "ofclient financials AAPL --provider edgar --period quarterly --limit 4",
@@ -1413,6 +1414,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["research_sections"] = {k: describe(v)["fields"] for k, v in SECTIONS.items()}
             base["evidence_fields"] = describe(SnapshotEvidence)["fields"]
             base["observation_fields"] = describe(SnapshotObservation)["fields"]
+            base["prospectus_coverage_fields"] = describe(m.ProspectusCoverage)["fields"]
             base["prospectus_citation_fields"] = describe(m.StatementCitation)["fields"]
             base["prospectus_cell_fields"] = describe(m.StatementCell)["fields"]
             base["claim_fields"] = describe(Claim)["fields"]
@@ -1595,6 +1597,7 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "path": "data[].citations[FIELD]",
                 "fields": describe(m.StatementCitation)["fields"],
                 "prospectus_cell": describe(m.StatementCell)["fields"],
+                "prospectus_coverage": describe(m.ProspectusCoverage)["fields"],
                 "prospectus_basis": (
                     "Month ends or explicit 52/53-week years. "
                     "Check period_days, currency and currency_confirmed."

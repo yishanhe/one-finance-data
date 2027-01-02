@@ -77,6 +77,7 @@ def discrete_quarters(
     annual: list[Statement],
     *,
     vintages: bool,
+    reconciled_draft_fields: frozenset[str] = frozenset(),
 ) -> list[Statement]:
     """Prefer the reported quarter. Fill missing amounts only with compatible facts."""
     output = {row.fiscal_date: row for row in reported if row.period_kind == "quarterly"}
@@ -105,7 +106,7 @@ def discrete_quarters(
             if field in refs or field not in current.citations or field not in previous.citations:
                 continue
             latest, earlier = current.citations[field], previous.citations[field]
-            if not same_concept([latest, earlier]):
+            if field not in reconciled_draft_fields and not same_concept([latest, earlier]):
                 continue
             if latest.filed and earlier.filed and earlier.filed > latest.filed:
                 # A subsequent comparative may repeat the identical value.

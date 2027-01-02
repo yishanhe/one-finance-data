@@ -1937,13 +1937,14 @@ financials query and its coverage cache remain separate.
 ```bash
 ofclient financials ANT --prospectus --period quarterly --limit 1
 ofclient financials ANT --prospectus --statement cashflow --period ytd --limit 1
+ofclient financials ANT --prospectus --statement cashflow --period discrete --vintages --limit 1
 ofclient financials ANT --prospectus --statement balance --period quarterly
 ofclient financials ANT --prospectus --as-of 2026-10-28 --vintages
 ```
 
 The cutoff is the completed US session at 16:00 ET. Date-only filings
-become eligible the next session. One prospectus version supplies the
-tables. Use earlier cutoffs for prior drafts. Periodic reports take
+become eligible the next session. The latest eligible prospectus supplies
+the reported tables. Use earlier cutoffs to inspect prior drafts. Periodic reports take
 precedence for the same statement and period end. `--vintages` includes
 the selected prospectus alongside eligible periodic facts for matching
 spans. Citations include CIK, accession, filing date, URL and
@@ -1953,10 +1954,26 @@ same form and accession to inspect the original cells.
 
 Check `fiscal_start`, `fiscal_date` and `period_kind`. Quarterly revenue
 and nine-month cash flow can end on the same date. `ytd` returns cumulative
-flows. `discrete` prefers direct quarters and derives Q3 only with a
-comparable first half. A missing quarter can leave an older result first.
-For untagged flows, subtraction and LTM calculations require the same line
-label and accession, confirmed currency and compatible periods.
+flows. `discrete` prefers direct quarters. For a missing Q3, inspect
+`data[0].prospectus_coverage`. When an older quarter comes first,
+`latest_cumulative_end` and `gap_reason` explain the gap. The latest
+cumulative citation retains the reported amount and multiplier.
+
+If the newest nine-month total lacks a comparable first half in that
+filing, `discrete` and dated snapshots can inspect up to six earlier
+S-1 amendments or drafts. Each must have an earlier acceptance time,
+matching CIK and the same SEC registration number on its filing index.
+Subtraction requires a common fiscal start, confirmed currency, matching
+line labels and equal amounts for the preceding full year. A changed
+annual comparator or conflicting nine-month amount blocks the affected
+field. Review `conflicts`, `excluded_fields`, `checked_drafts` and
+`index_urls`. A failed lookup can also leave a gap.
+
+The calculated quarter cites both versions under
+`citations[FIELD].components.current` and `.previous`. With `--vintages`
+inspect `vintages["FIELD.previous"]` for the earlier filing. This exception
+applies to additive Q3 flows only. Untagged LTM inputs still require the
+same accession. No draft supplies missing quarterly EPS or share counts.
 
 Extraction covers selected lines in English statement tables with dated
 headings, scales and a fiscal year-end. A disclosed 52/53-week year

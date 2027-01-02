@@ -212,3 +212,107 @@ def test_53_week_year_and_ambiguous_currency() -> None:
         parse_prospectus(
             FILING, doc(HOME + "a.htm", html, "Reporting currency is USD."), "income", None
         )
+
+
+@pytest.mark.parametrize(
+    ("registration", "prior_annual", "gap"),
+    [
+        ("333-123456", "100", None),
+        ("333-111111", "100", "registration_mismatch"),
+        ("333-123456", "101", "conflicting_annual_values"),
+    ],
+)
+def test_discrete_draft_requires_registration_and_matching_baseline(
+    tmp_path: Path, registration: str, prior_annual: str, gap: str | None
+) -> None:
+    def table(previous: str, months: str, interim: str) -> str:
+        return f"""
+        <p>All amounts reported in U.S. dollars.</p>
+        <h2>Consolidated Statements of Cash Flows (in thousands)</h2>
+        <table><tr><th></th><th>Year Ended December 31, 2023</th>
+        <th>Nine Months Ended September 30, 2023</th><th>{months}, 2024</th></tr>
+        <tr><td>Net cash provided by operating activities</td>
+        <td>${previous}</td><td>80</td><td>{interim}</td></tr>
+        </table>"""
+
+    final, prior = "0000000123-24-000002", "0000000123-24-000001"
+
+    def request(method: str, url: str, **kwargs: object) -> httpx.Response:
+        req = httpx.Request(method, url)
+        if "company_tickers" in url:
+            return httpx.Response(200, json={"0": {"ticker": "ABC", "cik_str": 123}}, request=req)
+        if "submissions" in url:
+            recent = dict(
+                form=["424B4", "S-1"],
+                filingDate=["2024-10-22", "2024-08-10"],
+                acceptanceDateTime=["2024-10-22T14:00:00Z", "2024-08-10T14:00:00Z"],
+                accessionNumber=[final, prior],
+                primaryDocument=["final.htm", "prior.htm"],
+            )
+            return httpx.Response(200, json={"filings": {"recent": recent}}, request=req)
+        if "companyfacts" in url:
+            fact = dict(
+                form="10-Q",
+                accn="0000000123-24-000003",
+                start="2024-07-01",
+                end="2024-09-30",
+                fy=2024,
+                fp="Q3",
+                filed="2024-11-01",
+                val=72000,
+            )
+            data = {"NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [fact]}}}
+            return httpx.Response(200, json={"facts": {"us-gaap": data}}, request=req)
+        if url.endswith("-index.html"):
+            number = registration if prior in url else "333-123456"
+            return httpx.Response(200, text=f"<p>File No.: {number}</p>", request=req)
+        html = (
+            table("100", "Nine Months Ended September 30", "160")
+            if url.endswith("final.htm")
+            else table(prior_annual, "Six Months Ended June 30", "90")
+        )
+        return httpx.Response(200, text=html, request=req)
+
+    provider = SecEdgarProvider()
+    with (
+        patch.object(provider, "_request", side_effect=request),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as client,
+    ):
+        result = invoke(
+            client,
+            [
+                "financials",
+                "ABC",
+                "--prospectus",
+                "--period",
+                "discrete",
+                "--statement",
+                "cashflow",
+                "--vintages",
+                "--as-of",
+                "2024-10-23",
+                "--limit",
+                "1",
+            ],
+        )
+        (latest,) = result["data"]
+        review = latest["prospectus_coverage"]
+        assert review["latest_cumulative_end"] == "2024-09-30" and review["gap_reason"] == gap
+        if gap:
+            assert latest["fiscal_date"] == "2023-12-31" and latest["operating_cash_flow"] == 20000
+            assert gap in {issue["code"] for issue in result["metadata"]["quality_issues"]}
+            if gap == "conflicting_annual_values":
+                assert [r["raw_value"] for r in review["conflicts"]["operating_cash_flow"]] == [
+                    101,
+                    100,
+                ]
+        else:
+            assert latest["operating_cash_flow"] == 70000 and latest["fiscal_start"] == "2024-07-01"
+            refs = latest["citations"]["operating_cash_flow"]["components"]
+            assert [refs[k]["accession"] for k in ("current", "previous")] == [final, prior]
+            assert latest["vintages"]["operating_cash_flow.previous"][0]["accession"] == prior
+            later = client.get_financials(
+                "ABC", statement="cashflow", period="discrete", prospectus=True, as_of="2024-11-04"
+            )[0]
+            assert isinstance(later, CashFlow) and later.operating_cash_flow == 72000
+            assert later.prospectus_coverage is None

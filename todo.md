@@ -537,10 +537,10 @@ existing ofclient commands and sharing inputs across analyses.
   UTC date. Report duplicate removals, gaps and samples by source and tone
   method. Separate cited group mentions from unclassified posts. Keep
   social data independent of news, put/call ratios and ownership.
-- [ ] R133 **Prospectus coverage and quarter gaps** (Adapter)
+- [x] R133 **Prospectus coverage and quarter gaps** (Adapter)
   - [x] Extend R130 to 52/53-week calendars and explicit foreign currencies.
     Preserve the displayed scale, share basis and exact period length.
-  - [ ] Show the latest reported cumulative end and why a discrete quarter
+  - [x] Show the latest reported cumulative end and why a discrete quarter
     is unavailable when an older quarter is the newest usable result.
     Identify a comparable prior draft before using a first half absent from
     the final prospectus. Preserve both vintages and any restatements.

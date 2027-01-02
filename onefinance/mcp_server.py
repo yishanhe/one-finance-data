@@ -2154,6 +2154,21 @@ def build_server(
         return _call("ivrank", lambda: c().get_iv_rank(symbol, expiration=expiration))
 
     @tool
+    def get_social_discussion(symbol: str, inputs: dict[str, Any]) -> dict[str, Any]:
+        """Count posts in a supplied sample. Inputs require since and until (UTC dates)
+        and posts with source, post_id, symbol and published_at (ISO with offset).
+        Optional contributor_id identifies an account per source. Pair tone (bullish,
+        neutral, bearish) with method. A retail or institutional group also needs
+        contributor_id and group_url. Citations are caller supplied. Missing days
+        have unknown activity. Never infer trades, ownership or account type from tone.
+        """
+        return _call(
+            "social",
+            lambda: c().get_social_discussion(symbol, inputs=inputs),
+            quality=lambda report: report.metadata(),
+        )
+
+    @tool
     def get_market_sentiment() -> dict[str, Any]:
         """Market-wide put/call ratios (equity, index, total) from Cboe."""
         return _call("sentiment", lambda: c().get_market_sentiment())

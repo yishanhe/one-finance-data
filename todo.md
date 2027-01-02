@@ -532,12 +532,11 @@ existing ofclient commands and sharing inputs across analyses.
   Use all observed R134 articles for R068 weekly comparisons, including
   results beyond the first 1,000. Keep archive gaps visible and include
   the article revision for R123 lookups.
-- [ ] R128 **Social discussion evidence** (Source)
-  Accept authorized feeds or user-supplied posts with source, time and
-  issuer attribution. Show daily mention counts, unique contributors,
-  deduplication, scoring method, sample size and missing days. Keep social
-  scores separate from news tone, market put/call ratios and filed holdings.
-  Require verifiable group labels for any retail versus institutional split.
+- [x] R128 **Social discussion evidence** (Source)
+  `social` counts supplied issuer-tagged posts and known contributors by
+  UTC date. Report duplicate removals, gaps and samples by source and tone
+  method. Separate cited group mentions from unclassified posts. Keep
+  social data independent of news, put/call ratios and ownership.
 - [ ] R133 **Prospectus coverage and quarter gaps** (Adapter)
   Extend R130 to 52/53-week calendars and explicit foreign currencies.
   Show the latest reported cumulative end and why a discrete quarter is

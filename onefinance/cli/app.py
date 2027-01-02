@@ -177,6 +177,7 @@ app = typer.Typer(
       Try scan NVDA AMD --replay 60 --holding-days 5 for historical cohorts.
       Use scan --membership history.json --replay 60 for dated constituents and settlements.
       Use treasury --curve for yield and spread changes. Add --real for breakevens.
+      Use social ABC --input posts.json to count issuer discussions by UTC day.
       Use risk --input risk.json for portfolio stress and trade plan scenarios.
       Use brief AAPL MSFT --sector XLK for overnight events and market context.
       Use scan AAPL --exclude-earnings-days 5 --earnings-versions saved.json for dated schedules.
@@ -4836,6 +4837,42 @@ def short_interest(
         )
     except FinanceError as exc:
         _error_exit("short-interest", exc)
+
+
+@app.command()
+def social(
+    symbol: str = typer.Argument(..., help="Ticker tagged on the supplied posts."),
+    path: str = typer.Option(
+        ..., "--input", help="JSON file with since, until and posts. Use - for stdin."
+    ),
+    fields: str | None = fields_option(),
+    fmt: str = output_option(),
+) -> None:
+    """Summarize caller-supplied social posts by UTC day, source and scoring method.
+
+    Each post requires source, post_id, symbol and published_at with offset.
+    Missing dates are unobserved. Group labels require a supporting URL.
+
+    EXAMPLES
+      ofclient social ABC --input posts.json
+      ofclient social ABC --input posts.json --fields summary,unobserved_dates
+    """
+    from pathlib import Path
+
+    from onefinance.core.social import build_social
+
+    try:
+        inputs = json.loads(
+            sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError("Cannot read social discussion JSON.") from exc
+    report = build_social(symbol, inputs)
+    _emit(
+        make_envelope("social", report.model_dump(mode="json"), report.metadata()),
+        fmt,
+        fields=fields,
+    )
 
 
 @app.command()

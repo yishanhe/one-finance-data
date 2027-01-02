@@ -502,6 +502,7 @@ ofclient fund-holdings SPY                  # ETF/fund top holdings and weights
 ofclient options-analytics AAPL            # put/call ratio, open interest aggregates
 ofclient short-interest AAPL               # short interest and days-to-cover
 ofclient sentiment                          # market-wide put/call ratio
+ofclient social ABC --input posts.json      # supplied, tagged social posts
 
 # Options
 ofclient options-walls NVDA --expirations 6  # aggregate OI by strike across six expirations
@@ -2752,6 +2753,14 @@ filters to look up a story across local pages. Inspect
 figures or attributed quotes with [`--evidence-file`](docs/cli-usage.md#article-evidence).
 The extract must match the observed link and revision. It stays separate
 from provider fields and out of the shared news cache.
+
+**Social discussion.** Use `ofclient social ABC --input posts.json` or
+`client.get_social_discussion("ABC", inputs=sample)` to summarize an
+[authorized sample](docs/cli-usage.md#social-discussion) locally. Inspect
+daily mentions, unique accounts, missing UTC dates and the sample size
+for each source and scoring method. A retail or institutional breakdown
+requires caller citations. Social evidence stays separate from news
+sentiment, Cboe put/call ratios and filed holdings.
 
 Keyless sources: Nasdaq serves news from its RSS feed (ticker queries require a matching tag). The US Treasury serves the daily yield curve. yfinance serves the macro calendar. Cboe serves put/call ratios from its daily statistics file (the latest published trading day; see `as_of_date`).
 

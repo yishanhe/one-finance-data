@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.social import SocialReport
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
@@ -3171,6 +3172,16 @@ class OneFinanceClient:
                 fetch_fn=lambda p, sym: p.get_short_interest(sym),
             )
         )
+
+    def get_social_discussion(self, symbol: str, *, inputs: dict[str, Any]) -> SocialReport:
+        """Count tagged posts by UTC date in a supplied since/until window.
+
+        Each post needs source, post_id, symbol and offset-aware published_at.
+        Optional tone labels require a method. No provider requests or caching.
+        """
+        from onefinance.core.social import build_social
+
+        return build_social(symbol, inputs)
 
     def get_market_sentiment(
         self,

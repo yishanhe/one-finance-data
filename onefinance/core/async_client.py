@@ -79,6 +79,7 @@ if TYPE_CHECKING:
     from onefinance.core.series import PriceReference, PriceSeries
     from onefinance.core.shares import ShareBridge
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.social import SocialReport
     from onefinance.core.statement_check import StatementCheck
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
@@ -1636,6 +1637,9 @@ class AsyncOneFinanceClient:
             provider=provider,
             ttl=ttl,
         )
+
+    async def get_social_discussion(self, symbol: str, *, inputs: dict[str, Any]) -> SocialReport:
+        return await asyncio.to_thread(self._client.get_social_discussion, symbol, inputs=inputs)
 
     async def get_market_sentiment(
         self,

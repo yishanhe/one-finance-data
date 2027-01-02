@@ -315,6 +315,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient dcf-model MSFT --base-fcf 100 --growth 0.08 --growth 0.06 "
         "--wacc 0.1 --terminal-growth 0.02 --net-debt 50 --shares 10 --price 120"
     ],
+    "social": [
+        "ofclient social ABC --input posts.json",
+        "ofclient social ABC --input posts.json --fields summary,unobserved_dates",
+    ],
     "risk": [
         "ofclient risk --input risk.json",
         "ofclient risk --input trade.json --fields trade.fills",
@@ -1170,6 +1174,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.scenarios import Scenarios
     from onefinance.core.shares import ShareBridge, SharePeriod
     from onefinance.core.snapshot import TickerSnapshot
+    from onefinance.core.social import SocialReport
     from onefinance.core.statement_check import PeriodCheck, StatementCheck
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
@@ -1215,6 +1220,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "maxpain": MaxPainResult,
         "short-interest": m.ShortInterest,
         "sentiment": m.MarketSentiment,
+        "social": SocialReport,
         "sector": m.SectorInfo,
         "analyst": m.AnalystData,
         "dcf": m.DCFValuation,
@@ -1364,6 +1370,17 @@ def _output_contract(name: str) -> dict[str, Any]:
                 mcp_tool="get_volatility",
                 sessions=WINDOWS,
                 window_fields=describe(RealizedWindow)["fields"],
+            )
+        if name == "social":
+            from onefinance.core.social import SocialDay, SocialInput, ToneScore
+
+            base.update(
+                python_method="get_social_discussion",
+                mcp_tool="get_social_discussion",
+                input_schema=SocialInput.model_json_schema(),
+                daily_fields=describe(SocialDay)["fields"],
+                score_fields=describe(ToneScore)["fields"],
+                coverage="Caller-supplied UTC sample. Missing days have unknown activity.",
             )
         if name == "risk":
             from onefinance.core.trade_plan import Entry, ExitScenario, Fill, Target, TradePlan

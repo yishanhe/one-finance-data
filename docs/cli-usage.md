@@ -2426,6 +2426,54 @@ The revision identifies the provider record, which can differ from the
 publisher's latest text. The caller remains responsible for verifying the
 extract. It appears only under `metadata.article_evidence.supplied`.
 
+## Social discussion
+
+Use a sample you are authorized to analyze. Save this synthetic example
+as `posts.json`. The date bounds are inclusive UTC days.
+
+```json
+{
+  "since": "2026-12-29",
+  "until": "2026-12-31",
+  "posts": [
+    {"symbol":"ABC","source":"forum","post_id":"1","published_at":"2026-12-28T18:00:00-08:00",
+     "contributor_id":"c1","tone":"bullish","method":"author"},
+    {"symbol":"ABC","source":"forum","post_id":"2","published_at":"2026-12-29T15:00:00Z",
+     "contributor_id":"c1","tone":"neutral","method":"author"},
+    {"symbol":"ABC","source":"forum","post_id":"3","published_at":"2026-12-31T12:00:00Z"}
+  ]
+}
+```
+
+```bash
+ofclient social ABC --input posts.json
+ofclient social ABC --input - --fields summary,unobserved_dates < posts.json
+```
+
+Python, Async and MCP expose `get_social_discussion(symbol, inputs=sample)`.
+This local calculation bypasses the provider cache. It never retrieves
+posts or opens links. Supply one record per tagged issuer, with a stable
+source and post ID. Conflicting versions of an ID for the requested symbol
+fail validation. Repeated copies count once. Optional `text` participates
+in duplicate detection and stays out of the report.
+
+- `daily` lists observed dates with original IDs by source. `summary`
+  counts unique known accounts by source and contributor ID across days.
+  Use pseudonymous IDs. `anonymous_mentions` counts posts without an ID
+  for the author. Missing days have unknown activity. The sample above
+  has three mentions, one known account and a gap on December 30.
+- Supply `tone` and `method` together. For each source and method,
+  `net_tone` equals bullish minus bearish counts divided by sample size,
+  including neutral labels. The example gives 0.5 from two labels.
+  Unscored posts contribute to mentions only. No classifier runs on text.
+- Optional `group` values `retail` and `institutional` require a
+  contributor ID and a supporting HTTP(S) `group_url` on each labeled
+  post. Inspect `group_citations` to verify those caller claims.
+  Conflicting labels for one account fail validation. Unlabeled posts
+  remain unclassified. Without citations, `cited_group_mentions` is null.
+  These counts measure observed posts and cannot establish ownership or
+  trading activity.
+
 ## Reusing comparison inputs
 
 Use `ofclient comps AAPL --peers MSFT --include-research` to return the

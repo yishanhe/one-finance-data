@@ -6131,6 +6131,90 @@ def lbo_scenarios(
         )
 
 
+@app.command("private-benchmark")
+def private_benchmark(
+    peers: str | None = typer.Option(
+        None, "--peers", help="Comma-separated public peer tickers, e.g. MSFT,GOOGL,CRM"
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with private statements/KPIs/budget/covenants. Use - for stdin.",
+    ),
+    benchmark: str = typer.Option("SPY", "--benchmark", help="Benchmark for peer returns."),
+    max_workers: int = typer.Option(4, "--max-workers", help="Parallel peer fetches."),
+    request_budget: int = typer.Option(64, "--request-budget", help="Provider request budget."),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Private-company benchmarking against public peers.
+    --inputs supplies private statements (period, unit, currency,
+    accounting basis, source preserved), operating KPIs, budget,
+    covenant terms, declared accounting differences and an
+    optional valuation; --peers or inputs.peers lists public
+    tickers. Same-basis growth, margins, cash conversion,
+    leverage and coverage map to peer median/quartiles with n;
+    EV multiples need a caller valuation with an as-of date, and
+    implied EV at peer medians is a labelled reference.
+    Accounting differences are flagged (SBC, capitalized costs,
+    non-recurring, related-party, fiscal misalignment), budget
+    variance needs an exactly matched period, covenant headroom
+    excludes waived/unverified step-up tests, and missing inputs
+    are listed, never zero-filled. Private data is not sent to
+    providers or cached in the shared layer; illustrative=true
+    labels non-actual figures. No investment conclusion.
+
+    EXAMPLES
+      ofclient private-benchmark --inputs private.json
+      ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        peer_list = (
+            [p.strip() for p in peers.split(",") if p.strip()] if peers is not None else None
+        )
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_private_benchmark(
+                peer_list,
+                inputs=inputs,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "private-benchmark",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("private-benchmark", exc)
+    except (OSError, ValueError):
+        _error_exit(
+            "private-benchmark",
+            InvalidArgumentError("Cannot read private-benchmark JSON."),
+        )
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

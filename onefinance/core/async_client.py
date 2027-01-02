@@ -86,6 +86,7 @@ if TYPE_CHECKING:
     from onefinance.core.portfolio_allocation import AllocationReport
     from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.private_benchmark import PrivateBenchmark
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
@@ -1531,6 +1532,27 @@ class AsyncOneFinanceClient:
             self._client.get_lbo_scenarios,
             symbol,
             inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_private_benchmark(
+        self,
+        peers: list[str] | None = None,
+        *,
+        inputs: dict[str, Any] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> PrivateBenchmark:
+        """Benchmark a private company against public peers."""
+        return await asyncio.to_thread(
+            self._client.get_private_benchmark,
+            peers,
+            inputs=inputs,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            request_budget=request_budget,
             no_cache=no_cache,
         )
 

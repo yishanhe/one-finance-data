@@ -692,7 +692,7 @@ existing ofclient commands and sharing inputs across analyses.
   Accept leverage, debt tranches, cash sweeps and exit multiples. Compute
   coverage, repayment, equity waterfall, IRR and MOIC sensitivities with
   reconciliation.
-- [ ] R101 **Private-company benchmarking** (Source)
+- [x] R101 **Private-company benchmarking** (Source)
   Allow supplied statements, operating KPIs and budgets to be mapped to public
   peers. Flag accounting differences, budget variance, covenant headroom and
   missing inputs.

@@ -2603,6 +2603,29 @@ never silently floored; assumptions are stated,
 `illustrative: true` labels non-actual terms, and no investment
 conclusion is made.
 
+**Private-company benchmarking.** `ofclient private-benchmark
+--peers MSFT,GOOGL,CRM --inputs private.json` or
+`get_private_benchmark(peers, inputs)` maps caller-supplied
+private statements, operating KPIs and budgets (period, unit,
+currency, accounting basis and source preserved) to same-basis
+public-peer growth, margins, cash conversion, leverage and
+coverage, with peer median/quartiles and n stated per metric.
+EV multiples are computed only from a caller valuation with an
+as-of date; implied EV at peer median multiples is a labelled
+benchmarking reference, not a valuation opinion. Accounting
+differences are flagged from caller declarations and field-level
+evidence (stock compensation treatment, capitalized costs,
+non-recurring items, related-party amounts, fiscal-period
+misalignment, caller-adjusted EBITDA) and never adjusted away;
+budget variance is computed only for a statement whose period
+exactly matches the budget; covenant headroom preserves strict
+operators and excludes waived or unverified step-up tests.
+Missing inputs are listed explicitly and never zero-filled.
+Private data is not sent to any provider and not written to the
+shared cache — only peer symbols are fetched — and
+`illustrative: true` labels non-actual figures. No investment
+conclusion is made.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

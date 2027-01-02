@@ -2602,6 +2602,43 @@ def build_server(
         )
 
     @tool
+    def get_private_benchmark(
+        peers: list[str] | None = None,
+        inputs: dict[str, Any] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Benchmark a private company against public peers.
+
+        inputs carries caller private statements (period, unit,
+        currency, accounting basis, source), KPIs, budget, covenant
+        terms, declared accounting differences and an optional
+        valuation; peers lists public tickers (or inputs.peers).
+        Same-basis growth, margins, cash conversion, leverage and
+        coverage map to peer median/quartiles with n; EV multiples
+        need a caller valuation with as-of date. Accounting
+        differences flagged, budget variance on exact period match
+        only, covenant headroom with waiver/step-up exclusions,
+        missing inputs listed never zero-filled. Private data is
+        not sent to providers or cached in the shared layer. No
+        investment conclusion.
+        """
+        return _call(
+            "private-benchmark",
+            lambda: c().get_private_benchmark(
+                peers,
+                inputs=inputs,
+                benchmark=benchmark,
+                max_workers=max_workers,
+                request_budget=request_budget,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

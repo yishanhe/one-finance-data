@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from onefinance.core.portfolio_allocation import AllocationReport
     from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview
+    from onefinance.core.private_benchmark import PrivateBenchmark
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import ReactionStudy
     from onefinance.core.reconciliations import IssuerBridge
@@ -3522,6 +3523,43 @@ class OneFinanceClient:
         from onefinance.core.lbo_scenarios import build_lbo_scenarios
 
         return build_lbo_scenarios(self, symbol, inputs=inputs, no_cache=no_cache)
+
+    def get_private_benchmark(
+        self,
+        peers: list[str] | None = None,
+        *,
+        inputs: dict[str, Any] | None = None,
+        benchmark: str = "SPY",
+        max_workers: int = 4,
+        request_budget: int = 64,
+        no_cache: bool = False,
+    ) -> PrivateBenchmark:
+        """Benchmark a private company against public peers.
+
+        Caller inputs carry the private statements (period, unit,
+        currency, accounting basis and source preserved), operating
+        KPIs, budget, covenant terms, declared accounting
+        differences and an optional valuation. Same-basis growth,
+        margins, cash conversion, leverage and coverage are mapped
+        to peer median/quartiles with n stated; EV multiples need a
+        caller valuation with an as-of date. Accounting differences
+        are flagged, budget variance needs an exactly matched
+        period, covenant headroom follows waiver/step-up semantics,
+        and missing inputs are listed, never zero-filled. Private
+        data is not sent to providers or cached in the shared layer;
+        only peer symbols are fetched. No investment conclusion.
+        """
+        from onefinance.core.private_benchmark import build_private_benchmark
+
+        return build_private_benchmark(
+            self,
+            peers,
+            inputs=inputs,
+            benchmark=benchmark,
+            max_workers=max_workers,
+            request_budget=request_budget,
+            no_cache=no_cache,
+        )
 
     def get_snapshot(
         self,

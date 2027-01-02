@@ -118,6 +118,7 @@ _FRESHNESS: dict[str, str] = {
     "buyer-candidates": "A",
     "merger-analysis": "A",
     "lbo-scenarios": "A",
+    "private-benchmark": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -529,6 +530,11 @@ _EXAMPLES: dict[str, list[str]] = {
     "lbo-scenarios": [
         "ofclient lbo-scenarios --inputs lbo.json",
         "ofclient lbo-scenarios ACI --inputs lbo.json --fields schedule,exit",
+    ],
+    "private-benchmark": [
+        "ofclient private-benchmark --inputs private.json",
+        "ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json "
+        "--fields private_metrics,statistics,covenants",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1398,6 +1404,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.portfolio_allocation import AllocationReport
     from onefinance.core.precedent_transactions import PrecedentTransactions
     from onefinance.core.preview import EarningsPreview, EventRisk, QuarterPrint
+    from onefinance.core.private_benchmark import PrivateBenchmark
     from onefinance.core.proxy_governance import ProxyGovernance
     from onefinance.core.reactions import Reaction, ReactionStudy, Window
     from onefinance.core.reconciliations import IssuerBridge
@@ -1524,6 +1531,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "buyer-candidates": BuyerCandidates,
         "merger-analysis": MergerAnalysis,
         "lbo-scenarios": LboScenarios,
+        "private-benchmark": PrivateBenchmark,
         "snapshot": TickerSnapshot,
     }
 
@@ -2250,6 +2258,39 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "Negative cash/unpayable maturity is infeasible "
                 "partial; optional symbol supplies LTM EBITDA; no "
                 "investment conclusion.",
+            )
+        if name == "private-benchmark":
+            from onefinance.core.private_benchmark import (
+                AccountingFlag,
+                BudgetVarianceRow,
+                CovenantRow,
+                ImpliedValuationRow,
+                KpiRow,
+                PrivateBenchmarkInputs,
+            )
+
+            base.update(
+                python_method="get_private_benchmark",
+                mcp_tool="get_private_benchmark",
+                input_schema=PrivateBenchmarkInputs.model_json_schema(),
+                accounting_flag_fields=describe(AccountingFlag)["fields"],
+                budget_variance_fields=describe(BudgetVarianceRow)["fields"],
+                covenant_fields=describe(CovenantRow)["fields"],
+                kpi_fields=describe(KpiRow)["fields"],
+                implied_valuation_fields=describe(ImpliedValuationRow)["fields"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Caller private statements/KPIs/budget mapped "
+                "to same-basis public-peer growth, margins, cash "
+                "conversion, leverage and coverage (median/quartiles "
+                "with n); EV multiples only from a caller valuation "
+                "with as-of date, implied EV at peer medians labelled "
+                "a reference. Accounting differences flagged (SBC, "
+                "capitalized costs, non-recurring, related-party, "
+                "fiscal misalignment), budget variance only on exact "
+                "period match, covenant headroom with waiver/step-up "
+                "exclusions, missing inputs listed never zero-filled. "
+                "Private data is not sent to providers or cached in "
+                "the shared layer; no investment conclusion.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

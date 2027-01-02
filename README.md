@@ -55,6 +55,7 @@ These are computed locally from free data, so they work with no API key:
 | `buyer-candidates` / `get_buyer_candidates` | Disclosed peers and adjacent companies ranked by sector fit, balance-sheet capacity and verified prior acquisitions, with reasons and missing factors; never a should-acquire conclusion. |
 | `merger-analysis` / `get_merger_analysis` | Buyer/target period alignment, balanced sources & uses, pro forma EPS accretion/dilution, break-even synergies and sensitivities; assumptions stated, no deal recommendation. |
 | `lbo-scenarios` / `get_lbo_scenarios` | Debt tranches, cash sweeps, coverage/DSCR/leverage schedule, exit waterfall, IRR/MOIC sensitivities with reconciliation; infeasible years flagged. |
+| `private-benchmark` / `get_private_benchmark` | Caller private statements/KPIs/budget mapped to same-basis public peers; accounting differences flagged, budget variance, covenant headroom, missing inputs listed; private data never sent to providers or shared cache. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -567,6 +568,7 @@ ofclient precedent-transactions --inputs deals.json # deal EV, premium, LTM mult
 ofclient buyer-candidates ACI --inputs buyers.json # peers/adjacent ranked as buyers
 ofclient merger-analysis COF DFS --inputs deal.json # S&U, accretion, break-even synergies
 ofclient lbo-scenarios --inputs lbo.json # tranches, sweep, IRR/MOIC sensitivities
+ofclient private-benchmark --peers MSFT,GOOGL,CRM --inputs private.json # private vs public peers
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2256,6 +2258,29 @@ sources=uses plus debt and cash roll-forwards. Negative cash or
 an unpayable maturity marks the scenario infeasible and partial,
 never silently floored; assumptions are stated,
 `illustrative: true` labels non-actual terms, and no investment
+conclusion is made.
+
+**Private-company benchmarking.** `ofclient private-benchmark
+--peers MSFT,GOOGL,CRM --inputs private.json` or
+`get_private_benchmark(peers, inputs)` maps caller-supplied
+private statements, operating KPIs and budgets (period, unit,
+currency, accounting basis and source preserved) to same-basis
+public-peer growth, margins, cash conversion, leverage and
+coverage, with peer median/quartiles and n stated per metric.
+EV multiples are computed only from a caller valuation with an
+as-of date; implied EV at peer median multiples is a labelled
+benchmarking reference, not a valuation opinion. Accounting
+differences are flagged from caller declarations and field-level
+evidence (stock compensation treatment, capitalized costs,
+non-recurring items, related-party amounts, fiscal-period
+misalignment, caller-adjusted EBITDA) and never adjusted away;
+budget variance is computed only for a statement whose period
+exactly matches the budget; covenant headroom preserves strict
+operators and excludes waived or unverified step-up tests.
+Missing inputs are listed explicitly and never zero-filled.
+Private data is not sent to any provider and not written to the
+shared cache — only peer symbols are fetched — and
+`illustrative: true` labels non-actual figures. No investment
 conclusion is made.
 
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`

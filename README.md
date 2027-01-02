@@ -49,6 +49,7 @@ These are computed locally from free data, so they work with no API key:
 | `fund-lookthrough` / `get_fund_lookthrough` | Dated constituents, pairwise overlap (min/sum bases), issuer and sector concentration; partial holdings report residual weight, never renormalized. |
 | `macro-search` / `search_macro_series` | Search the macro catalog by name, alias, key or code; ambiguous matches surfaced, never auto-picked. |
 | `macro-series` / `get_macro_series` | FRED/ALFRED macro observations with unit, frequency, seasonality, licensing, transforms and release vintages; paged by end date. |
+| `credit-cost` / `get_credit_debt_cost` | ICE BofA index OAS/effective yields (index proxy, not issuer yield) separate from accounting interest cost over average filed debt; agency ratings/outlook timeline and caller bond trades. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
 | `sector`, `industry` | Market weight and largest companies. Use sector with dated membership for annual EDGAR ranks. |
 | `filing-section` / `get_sec_filing_section` | One section of a 10-K, 10-Q, or 8-K as clean text (risk factors, MD&A, business, ...), paged, cached for a year. Agents cannot easily read SEC filings themselves: the SEC blocks generic fetchers, and a filing is several MB of HTML. |
@@ -555,6 +556,7 @@ ofclient short-positioning MSTR            # settlement-dated short interest tre
 ofclient accounting-events SMCI --since 2024-01-01  # auditor/nonreliance/mgmt/amendment evidence
 ofclient theme-exposure NVDA --inputs theme.json  # market size vs documented theme dollars
 ofclient special-situations MMM --since 2024-01-01  # spin-offs, lockups, votes, PDUFA, restructurings
+ofclient credit-cost F                      # ICE BofA index spreads vs accounting debt cost + ratings
 ofclient peers AAPL                         # comparable companies (FMP or Finnhub key)
 ofclient dcf AAPL                           # DCF fair value (FMP key)
 ofclient calendar                           # upcoming earnings releases
@@ -2115,6 +2117,32 @@ keyword hit with no date or terms keeps `event_date` null.
 and `--as-of` returns only events announced by that date, counting
 later announcements in coverage instead of backdating their terms.
 
+**Credit and debt cost.** `ofclient credit-cost F`,
+`ofclient credit-cost AAPL --buckets AAA,IG` or
+`get_credit_debt_cost(symbol, buckets=..., inputs=...)` keeps market
+borrowing cost and accounting cost in separate fields that never
+substitute for each other. Market cost is ICE BofA index
+option-adjusted spreads and effective yields from FRED (buckets
+AAA/AA/A/BBB/IG/BB/B/CCC/HY, default IG,HY,BBB,BB) with ICE Data
+Indices attribution — a copyrighted source, and an index proxy that
+is explicitly not issuer-specific, so `issuer_market_yield_pct`
+stays null with a reason unless caller `inputs.bond_trades` carry a
+yield. Caller trades keep trade date, CUSIP, maturity, coupon,
+price, yield and volume; a spread over Treasuries is computed only
+against a same-tenor Treasury yield (caller-stated, or the nearest
+published tenor on/before the trade date with tenor/date gaps
+disclosed), and a caller-stated spread stays separate with conflicts
+flagged. Accounting cost is interest expense over average filed
+debt per annual period, with the debt basis (which balance-sheet
+fields were combined), period, currency and interest tag stated;
+a changed basis or untagged interest leaves the cost null, never
+zero. Issuer ratings keep agency, scale, rating and outlook exactly
+as worded in bounded EDGAR 8-K/10-K documents (cited by accession
+and excerpt) plus caller `inputs.ratings` preserved separately;
+different agencies are never merged, and a change is described only
+against the prior row of the same agency and scale. `--as-of` is
+point-in-time.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated
@@ -3641,7 +3669,7 @@ Observations come from FRED's public `fredgraph.csv` download, keyless.
 A curated catalog (CPI/core CPI/PCE/core PCE/PPI, payrolls,
 unemployment, participation, claims, JOLTS, GDP, fed funds and target
 range, industrial production, retail sales, housing, Michigan sentiment,
-mortgage rates) carries unit, frequency, seasonal adjustment, source
+mortgage rates, ICE BofA credit index OAS/effective yields) carries unit, frequency, seasonal adjustment, source
 agency and licensing per series. Search matches by name, alias, key or
 code and surfaces ambiguous matches; nothing is auto-picked, and an
 ambiguous name passed to `get_macro_series` is rejected with its
@@ -3649,7 +3677,7 @@ candidates. Any other FRED code can be fetched directly, with metadata
 and licensing unknown. ISM survey data is not on FRED for licensing
 reasons and is listed as unavailable, not approximated. Federal-source
 series are public domain with attribution; copyrighted-source series
-(Michigan sentiment, Freddie Mac mortgage rates) are flagged.
+(Michigan sentiment, Freddie Mac mortgage rates, ICE BofA indices) are flagged.
 
 Observations page by end date, newest first: pass `next_page_end` as
 `--end` for the next older page. Transforms (`level`, `mom_pct`,

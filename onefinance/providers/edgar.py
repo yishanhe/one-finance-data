@@ -135,7 +135,14 @@ _INCOME_TAGS: dict[str, list[str]] = {
     ],
     "income_tax_expense": ["IncomeTaxExpenseBenefit"],
     "interest_income": ["InterestIncomeOperating"],
-    "interest_expense": ["InterestExpense"],
+    # Many issuers tag only the nonoperating or combined debt-expense
+    # concept (AAPL/MSFT/T/VZ live 2027-01-02); the citation records
+    # which tag supplied the value, so scope stays visible.
+    "interest_expense": [
+        "InterestExpense",
+        "InterestExpenseNonoperating",
+        "InterestAndDebtExpense",
+    ],
     "net_interest_income": ["InterestIncomeExpenseNet"],
     "operating_expenses": ["OperatingExpenses"],
     "research_and_development": ["ResearchAndDevelopmentExpense"],

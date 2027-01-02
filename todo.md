@@ -672,7 +672,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R088 **Real rates and breakevens** (Source)
   Join matching nominal and inflation-linked yields by date and maturity. Show
   missing maturities and separate observed from interpolated rates.
-- [ ] R089 **Credit and debt cost** (Source)
+- [x] R089 **Credit and debt cost** (Source)
   Collect issuer ratings, outlook changes, trade dates, bond yields and spreads.
   Separate market borrowing cost from interest expense over average debt.
 - [ ] R095 **Public deal events** (Adapter)

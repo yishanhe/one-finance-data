@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.consensus_sources import ConsensusSources
+    from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -1406,6 +1407,33 @@ class AsyncOneFinanceClient:
             as_of=as_of,
             limit=limit,
             offset=offset,
+            max_documents=max_documents,
+            max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    async def get_credit_debt_cost(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        since: str | None = None,
+        buckets: str | None = None,
+        history_days: int = 365,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> CreditDebtCost:
+        """Credit and debt cost: market vs accounting, kept separate."""
+        return await asyncio.to_thread(
+            self._client.get_credit_debt_cost,
+            symbol,
+            as_of=as_of,
+            since=since,
+            buckets=buckets,
+            history_days=history_days,
             max_documents=max_documents,
             max_archives=max_archives,
             inputs=inputs,

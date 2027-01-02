@@ -112,6 +112,7 @@ _FRESHNESS: dict[str, str] = {
     "accounting-events": "A",
     "theme-exposure": "A",
     "special-situations": "A",
+    "credit-cost": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -499,6 +500,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "special-situations": [
         "ofclient special-situations MMM --since 2024-01-01",
         "ofclient special-situations AAPL --fields events,coverage",
+    ],
+    "credit-cost": [
+        "ofclient credit-cost F",
+        "ofclient credit-cost AAPL --buckets AAA,IG --fields market_cost,accounting_cost",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1336,6 +1341,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.brief import MorningBrief
     from onefinance.core.comps import PeerComparison, PeerRow, PeerStats
     from onefinance.core.consensus_sources import ConsensusSources
+    from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.dcf_model import DiscountedCashFlow, Projection, Sensitivity
     from onefinance.core.drivers import DriverHistory, DriverPeriod
     from onefinance.core.evidence import (
@@ -1482,6 +1488,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "accounting-events": AccountingEvents,
         "theme-exposure": ThemeExposure,
         "special-situations": SpecialSituations,
+        "credit-cost": CreditDebtCost,
         "snapshot": TickerSnapshot,
     }
 
@@ -1991,6 +1998,36 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "terms or a labeled estimate; announced_date is "
                 "separate and as_of is point-in-time. Caller events "
                 "need terms or an estimate_basis for any date.",
+            )
+        if name == "credit-cost":
+            from onefinance.core.credit_cost import (
+                AccountingCostRow,
+                BondTradeRow,
+                CreditInputs,
+                IndexProxy,
+                RatingEvent,
+            )
+            from onefinance.core.credit_cost import Coverage as CreditCoverage
+
+            base.update(
+                python_method="get_credit_debt_cost",
+                mcp_tool="get_credit_debt_cost",
+                input_schema=CreditInputs.model_json_schema(),
+                index_proxy_fields=describe(IndexProxy)["fields"],
+                bond_trade_fields=describe(BondTradeRow)["fields"],
+                accounting_cost_fields=describe(AccountingCostRow)["fields"],
+                rating_event_fields=describe(RatingEvent)["fields"],
+                coverage_fields=describe(CreditCoverage)["fields"],
+                buckets=["AAA", "AA", "A", "BBB", "IG", "BB", "B", "CCC", "HY"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="ICE BofA index OAS/effective yields via FRED "
+                "(copyrighted source, ICE attribution) are index proxies, "
+                "never issuer yields; issuer_market_yield_pct is null "
+                "without caller bond trades. Accounting cost is interest "
+                "expense over average filed debt with debt basis stated. "
+                "Ratings keep agency/scale/outlook as worded in bounded "
+                "EDGAR documents; caller ratings/trades preserved "
+                "separately; spreads need a same-tenor Treasury yield.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

@@ -2403,6 +2403,49 @@ def build_server(
         )
 
     @tool
+    def get_credit_debt_cost(
+        symbol: str,
+        as_of: str | None = None,
+        since: str | None = None,
+        buckets: str | None = None,
+        history_days: int = 365,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Credit and debt cost: market borrowing cost vs accounting cost.
+
+        Market cost is ICE BofA index OAS/effective yields from FRED
+        (buckets AAA,AA,A,BBB,IG,BB,B,CCC,HY; default IG,HY,BBB,BB)
+        with ICE attribution — index proxies, not issuer yields, so
+        issuer_market_yield_pct stays null without caller bond trades
+        in inputs.bond_trades (trade date, maturity, coupon, price,
+        yield; spread only vs a same-tenor Treasury yield, gaps
+        disclosed, stated spread separate). Accounting cost is
+        interest expense over average filed debt per annual period,
+        debt basis stated, never substituted for market cost.
+        Ratings keep agency/scale/outlook as worded in bounded EDGAR
+        documents; caller inputs.ratings preserved separately and
+        agencies never merge. as_of is point-in-time.
+        """
+        return _call(
+            "credit-cost",
+            lambda: c().get_credit_debt_cost(
+                symbol,
+                as_of=as_of,
+                since=since,
+                buckets=buckets,
+                history_days=history_days,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

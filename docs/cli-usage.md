@@ -2472,6 +2472,32 @@ keyword hit with no date or terms keeps `event_date` null.
 and `--as-of` returns only events announced by that date, counting
 later announcements in coverage instead of backdating their terms.
 
+**Credit and debt cost.** `ofclient credit-cost F`,
+`ofclient credit-cost AAPL --buckets AAA,IG` or
+`get_credit_debt_cost(symbol, buckets=..., inputs=...)` keeps market
+borrowing cost and accounting cost in separate fields that never
+substitute for each other. Market cost is ICE BofA index
+option-adjusted spreads and effective yields from FRED (buckets
+AAA/AA/A/BBB/IG/BB/B/CCC/HY, default IG,HY,BBB,BB) with ICE Data
+Indices attribution — a copyrighted source, and an index proxy that
+is explicitly not issuer-specific, so `issuer_market_yield_pct`
+stays null with a reason unless caller `inputs.bond_trades` carry a
+yield. Caller trades keep trade date, CUSIP, maturity, coupon,
+price, yield and volume; a spread over Treasuries is computed only
+against a same-tenor Treasury yield (caller-stated, or the nearest
+published tenor on/before the trade date with tenor/date gaps
+disclosed), and a caller-stated spread stays separate with conflicts
+flagged. Accounting cost is interest expense over average filed
+debt per annual period, with the debt basis (which balance-sheet
+fields were combined), period, currency and interest tag stated;
+a changed basis or untagged interest leaves the cost null, never
+zero. Issuer ratings keep agency, scale, rating and outlook exactly
+as worded in bounded EDGAR 8-K/10-K documents (cited by accession
+and excerpt) plus caller `inputs.ratings` preserved separately;
+different agencies are never merged, and a change is described only
+against the prior row of the same agency and scale. `--as-of` is
+point-in-time.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

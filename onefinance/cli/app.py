@@ -5684,6 +5684,102 @@ def special_situations(
         )
 
 
+@app.command("credit-cost")
+def credit_cost(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. F"),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Point-in-time date (ISO); later rows excluded."
+    ),
+    since: str | None = typer.Option(
+        None,
+        "--since",
+        help="Earliest filing date searched for rating wording (ISO; default 5 years).",
+    ),
+    buckets: str | None = typer.Option(
+        None,
+        "--buckets",
+        help="Comma list of ICE BofA buckets: AAA,AA,A,BBB,IG,BB,B,CCC,HY.",
+    ),
+    history_days: int = typer.Option(
+        365, "--history-days", help="Index history window in days (30-3650)."
+    ),
+    max_documents: int = typer.Option(
+        12, "--max-documents", help="Most filings to search for rating wording (0-30)."
+    ),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller ratings and bond_trades. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Credit and debt cost: market borrowing cost vs accounting cost.
+    Market cost is ICE BofA index OAS and effective yields from FRED
+    (default buckets IG,HY,BBB,BB) with ICE attribution — index
+    proxies, explicitly not issuer yields, so issuer_market_yield_pct
+    stays null unless caller bond trades carry a yield. Caller trades
+    keep trade date, maturity, coupon, price and yield; a spread is
+    computed only against a same-tenor Treasury yield, with tenor and
+    date gaps disclosed, and a caller-stated spread stays separate.
+    Accounting cost is interest expense over average filed debt per
+    annual period with its debt basis stated — a book cost, never a
+    substitute for market cost. Ratings keep agency, scale and
+    outlook exactly as worded in bounded EDGAR documents; caller
+    ratings are preserved separately and agencies never merge.
+
+    EXAMPLES
+      ofclient credit-cost F
+      ofclient credit-cost AAPL --buckets AAA,IG --fields market_cost,accounting_cost
+      ofclient credit-cost T --inputs credit.json
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_credit_debt_cost(
+                symbol,
+                as_of=as_of,
+                since=since,
+                buckets=buckets,
+                history_days=history_days,
+                max_documents=max_documents,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "credit-cost",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("credit-cost", exc)
+    except (OSError, ValueError):
+        _error_exit("credit-cost", InvalidArgumentError("Cannot read credit-cost JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

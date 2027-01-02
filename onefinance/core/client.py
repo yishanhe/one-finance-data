@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from onefinance.core.catalysts import CatalystCalendar
     from onefinance.core.comps import PeerComparison
     from onefinance.core.consensus_sources import ConsensusSources
+    from onefinance.core.credit_cost import CreditDebtCost
     from onefinance.core.curve import TreasuryCurve
     from onefinance.core.dcf_model import DiscountedCashFlow
     from onefinance.core.drivers import DriverHistory
@@ -3290,6 +3291,60 @@ class OneFinanceClient:
             as_of=as_of_date,
             limit=limit,
             offset=offset,
+            max_documents=max_documents,
+            max_archives=max_archives,
+            inputs=inputs,
+            no_cache=no_cache,
+        )
+
+    def get_credit_debt_cost(
+        self,
+        symbol: str,
+        *,
+        as_of: str | None = None,
+        since: str | None = None,
+        buckets: str | None = None,
+        history_days: int = 365,
+        max_documents: int = 12,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> CreditDebtCost:
+        """Credit and debt cost: market vs accounting, kept separate.
+
+        Market cost is ICE BofA index OAS/effective yields from FRED
+        for the requested buckets (default IG,HY,BBB,BB; any of
+        AAA,AA,A,BBB,IG,BB,B,CCC,HY) — index proxies with ICE
+        attribution, explicitly not issuer yields, so
+        issuer_market_yield_pct stays null unless caller bond trades
+        in inputs.bond_trades carry a yield. Caller trades keep trade
+        date, maturity, coupon, price and yield; spreads are computed
+        only against a same-tenor Treasury yield with gaps disclosed.
+        Accounting cost is interest expense over average filed debt
+        per annual period, debt basis and period stated. Ratings keep
+        agency/scale/outlook as worded in bounded EDGAR documents
+        plus caller inputs.ratings preserved separately; agencies are
+        never merged. as_of is point-in-time.
+        """
+        from onefinance.core.credit_cost import DEFAULT_BUCKETS, build_credit_debt_cost
+
+        try:
+            as_of_date = date.fromisoformat(as_of) if as_of else None
+            since_date = date.fromisoformat(since) if since else None
+        except ValueError as exc:
+            raise InvalidArgumentError("Use ISO dates for as_of and since.") from exc
+        parsed_buckets = (
+            tuple(part.strip().upper() for part in buckets.split(",") if part.strip())
+            if buckets
+            else DEFAULT_BUCKETS
+        )
+        return build_credit_debt_cost(
+            self,
+            symbol,
+            as_of=as_of_date,
+            since=since_date,
+            buckets=parsed_buckets,
+            history_days=history_days,
             max_documents=max_documents,
             max_archives=max_archives,
             inputs=inputs,

@@ -393,6 +393,276 @@ CATALOG: tuple[CatalogEntry, ...] = (
         notes="Copyrighted source: attribute and check the source terms before redistributing.",
     ),
     _entry(
+        code="BAMLC0A1CAAA",
+        name="ICE BofA AAA US Corporate Index Option-Adjusted Spread",
+        aliases=["aaa credit oas", "bamlc0a1caaa"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A1CAAAEY",
+        name="ICE BofA AAA US Corporate Index Effective Yield",
+        aliases=["aaa credit effective yield", "bamlc0a1caaaey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A2CAA",
+        name="ICE BofA AA US Corporate Index Option-Adjusted Spread",
+        aliases=["aa credit oas", "bamlc0a2caa"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A2CAAEY",
+        name="ICE BofA AA US Corporate Index Effective Yield",
+        aliases=["aa credit effective yield", "bamlc0a2caaey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A3CA",
+        name="ICE BofA A US Corporate Index Option-Adjusted Spread",
+        aliases=["a credit oas", "bamlc0a3ca"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A3CAEY",
+        name="ICE BofA A US Corporate Index Effective Yield",
+        aliases=["a credit effective yield", "bamlc0a3caey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A4CBBB",
+        name="ICE BofA BBB US Corporate Index Option-Adjusted Spread",
+        aliases=["bbb credit oas", "bamlc0a4cbbb"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A4CBBBEY",
+        name="ICE BofA BBB US Corporate Index Effective Yield",
+        aliases=["bbb credit effective yield", "bamlc0a4cbbbey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A0CM",
+        name="ICE BofA US Corporate Index Option-Adjusted Spread",
+        aliases=["ig credit oas", "bamlc0a0cm"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLC0A0CMEY",
+        name="ICE BofA US Corporate Index Effective Yield",
+        aliases=["ig credit effective yield", "bamlc0a0cmey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A1HYBB",
+        name="ICE BofA BB US High Yield Index Option-Adjusted Spread",
+        aliases=["bb credit oas", "bamlh0a1hybb"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A1HYBBEY",
+        name="ICE BofA BB US High Yield Index Effective Yield",
+        aliases=["bb credit effective yield", "bamlh0a1hybbey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A2HYB",
+        name="ICE BofA B US High Yield Index Option-Adjusted Spread",
+        aliases=["b credit oas", "bamlh0a2hyb"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A2HYBEY",
+        name="ICE BofA B US High Yield Index Effective Yield",
+        aliases=["b credit effective yield", "bamlh0a2hybey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A3HYC",
+        name="ICE BofA CCC & Lower US High Yield Index Option-Adjusted Spread",
+        aliases=["ccc credit oas", "bamlh0a3hyc"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A3HYCEY",
+        name="ICE BofA CCC & Lower US High Yield Index Effective Yield",
+        aliases=["ccc credit effective yield", "bamlh0a3hycey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A0HYM2",
+        name="ICE BofA US High Yield Index Option-Adjusted Spread",
+        aliases=["hy credit oas", "bamlh0a0hym2"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
+        code="BAMLH0A0HYM2EY",
+        name="ICE BofA US High Yield Index Effective Yield",
+        aliases=["hy credit effective yield", "bamlh0a0hym2ey"],
+        unit="Percent",
+        unit_kind="percent_rate",
+        frequency="daily",
+        seasonal_adjustment="NSA",
+        source_agency="ICE Data Indices",
+        license="copyrighted_source",
+        attribution="ICE Data Indices via FRED",
+        notes="Copyrighted ICE BofA index; attribute ICE Data Indices "
+        "and check source terms before redistributing. Index proxy, "
+        "not an issuer yield.",
+    ),
+    _entry(
         code="NAPM",
         name="ISM Manufacturing: PMI Composite Index",
         aliases=["ism", "ism manufacturing", "pmi", "napm"],

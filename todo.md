@@ -592,7 +592,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R034 **Sum of the parts** (Reuse)
   Apply segment-specific peers, ownership and valuation assumptions. Reconcile
   corporate expenses, intercompany activity and net debt once.
-- [ ] R044 **Transcript evidence** (Source)
+- [x] R044 **Transcript evidence** (Source)
   Accept authorized files or feeds. Index prepared remarks, Q&A, speakers,
   timestamps and source spans. Compare prior promises with reported outcomes.
 - [ ] R045 **Analyst sentiment changes** (History)

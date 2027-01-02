@@ -1995,6 +1995,30 @@ every component is valued; otherwise `known_components_total` shows
 the valued pieces. Sensitivity scales segment multiples by
 0.8/0.9/1.1/1.2, leaving fixed-value segments unchanged.
 
+**Transcript evidence.** `ofclient transcript MSFT --inputs call.json` or
+`get_transcript_evidence("MSFT", inputs=...)` indexes a transcript the
+caller is authorized to use; no transcript source is fetched. Inputs
+require `source` and `license` (both preserved verbatim, with optional
+`definition`, `title` and `call_date`) and exactly one of `text` or
+structured `rows` (`speaker`, `speaker_title`, `section`, `timestamp` or
+`start_seconds`, `text`). Turns separate `prepared_remarks` from `qna`
+(plus `operator_instructions`, `preamble` and `unknown` before any
+marker), carry speaker and title, keep timestamps only when stated
+(otherwise null, never interpolated), and cite character spans that
+slice back into the supplied text (for rows, into `constructed_text`).
+Speaker and section indexes summarize the full document; `--query`
+searches it with match spans, and `--speaker`/`--section` filter the
+returned segments. Prior promises come from caller annotations citing a
+verbatim `quote` or span, plus explicit guidance-like sentences
+extracted with their sentence span and metric only when named. Each
+promise is judged `met`, `missed` or `unresolved` against a caller
+`outcomes` row for the same metric and period, or provider earnings
+actuals when `use_provider_outcomes` is set and the promise carries
+`period_end` (flagged `provider_unit_unstated`). A unit mismatch is
+never rescaled, a bare point value without a comparator stays
+unresolved, and every verdict carries its outcome evidence or the
+reason it could not be judged.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

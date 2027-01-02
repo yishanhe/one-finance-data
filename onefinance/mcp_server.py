@@ -1911,6 +1911,40 @@ def build_server(
         )
 
     @tool
+    def get_transcript_evidence(
+        symbol: str,
+        inputs: dict[str, Any] | None = None,
+        query: str | None = None,
+        speaker: str | None = None,
+        section: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Index a caller-authorized transcript; judge prior promises.
+
+        Inputs require source, license and exactly one of text or rows;
+        no transcript is fetched. Turns separate prepared remarks from
+        Q&A with speaker, verbatim timestamp (null when unstated) and
+        character spans. Caller promises cite a quote or span; explicit
+        guidance-like sentences are extracted with their span. Verdicts
+        need a caller outcome (or provider earnings actuals with
+        use_provider_outcomes) with matching unit and comparator,
+        otherwise unresolved with the reason. query searches the full
+        document; speaker/section filter the returned segments.
+        """
+        return _call(
+            "transcript",
+            lambda: c().get_transcript_evidence(
+                symbol,
+                inputs=inputs,
+                query=query,
+                speaker=speaker,
+                section=section,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

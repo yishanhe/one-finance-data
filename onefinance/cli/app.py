@@ -4680,6 +4680,77 @@ def sotp(
 
 
 @app.command()
+def transcript(
+    symbol: str = typer.Argument(..., help="Ticker symbol"),
+    path: str = typer.Option(
+        ...,
+        "--inputs",
+        help="JSON object with source, license and text or rows, plus optional "
+        "promises/outcomes. Use - for stdin.",
+    ),
+    query: str | None = typer.Option(None, "--query", help="Search the full transcript"),
+    speaker: str | None = typer.Option(None, "--speaker", help="Only this speaker's turns"),
+    section: str | None = typer.Option(
+        None,
+        "--section",
+        help="prepared_remarks, qna, operator_instructions, preamble or unknown",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Index a caller-authorized earnings-call transcript. Inputs carry
+    source, license and exactly one of text or structured rows; no
+    transcript is fetched. Prepared remarks and Q&A are separated with
+    speakers, verbatim timestamps (null when unstated) and character
+    spans. Caller promises cite a quote or span, explicit guidance-like
+    sentences are extracted, and each is judged met/missed/unresolved
+    against caller outcomes (or provider earnings actuals) only with a
+    matching unit and comparator.
+
+    EXAMPLES
+      ofclient transcript MSFT --inputs call.json
+      ofclient transcript MSFT --inputs call.json --query revenue --section qna
+    """
+    from pathlib import Path
+
+    try:
+        raw = json.loads(
+            sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        )
+        inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+        if not isinstance(inputs, dict):
+            raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_transcript_evidence(
+                symbol,
+                inputs=inputs,
+                query=query,
+                speaker=speaker,
+                section=section,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "transcript",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("transcript", exc)
+    except (OSError, ValueError):
+        _error_exit("transcript", InvalidArgumentError("Cannot read transcript JSON."))
+
+
+@app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),
     options: bool = typer.Option(

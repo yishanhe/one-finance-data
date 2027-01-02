@@ -94,6 +94,7 @@ _FRESHNESS: dict[str, str] = {
     "ev": "B",
     "sector-valuation": "B",
     "sotp": "B",
+    "transcript": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -414,6 +415,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "sotp": [
         "ofclient sotp GOOGL --inputs sotp.json",
         "ofclient sotp AMZN --inputs sotp.json --fields equity_value,sensitivity",
+    ],
+    "transcript": [
+        "ofclient transcript MSFT --inputs call.json",
+        "ofclient transcript MSFT --inputs call.json --query revenue --section qna",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1259,6 +1264,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import CalendarLink, PeriodCheck, StatementCheck
+    from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory, TrendPeriod
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import WINDOWS, RealizedWindow, Volatility
@@ -1341,6 +1347,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "ev": EnterpriseValue,
         "sector-valuation": SectorValuation,
         "sotp": SumOfParts,
+        "transcript": TranscriptEvidence,
         "snapshot": TickerSnapshot,
     }
 
@@ -1524,6 +1531,42 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "reason and the total is partial; corporate expense and net "
                 "debt are deducted once, eliminations are reconciled and "
                 "disclosed, and sensitivity scales segment multiples.",
+            )
+        if name == "transcript":
+            from onefinance.core.transcript import (
+                Promise,
+                SearchHit,
+                SectionIndex,
+                Segment,
+                SpeakerIndex,
+                TranscriptInputs,
+            )
+
+            base.update(
+                python_method="get_transcript_evidence",
+                mcp_tool="get_transcript_evidence",
+                input_schema=TranscriptInputs.model_json_schema(),
+                segment_fields=describe(Segment)["fields"],
+                speaker_fields=describe(SpeakerIndex)["fields"],
+                section_fields=describe(SectionIndex)["fields"],
+                search_hit_fields=describe(SearchHit)["fields"],
+                promise_fields=describe(Promise)["fields"],
+                sections=[
+                    "prepared_remarks",
+                    "qna",
+                    "operator_instructions",
+                    "preamble",
+                    "unknown",
+                ],
+                verdicts=["met", "missed", "unresolved"],
+                coverage="Caller-authorized transcript text or rows only; no "
+                "transcript is fetched. Source, license and definition are "
+                "preserved, prepared remarks and Q&A are separated with "
+                "speakers, verbatim timestamps (null when unstated) and "
+                "character spans. Caller promises cite a quote or span and "
+                "explicit guidance-like sentences are extracted; verdicts "
+                "require a matching outcome, unit and comparator, else "
+                "unresolved with the reason.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

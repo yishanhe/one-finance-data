@@ -86,6 +86,7 @@ if TYPE_CHECKING:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import Volatility
@@ -1104,6 +1105,27 @@ class AsyncOneFinanceClient:
         """Sum-of-the-parts from filed annual business-segment results."""
         return await asyncio.to_thread(
             self._client.get_sum_of_parts, symbol, inputs=inputs, no_cache=no_cache
+        )
+
+    async def get_transcript_evidence(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        query: str | None = None,
+        speaker: str | None = None,
+        section: str | None = None,
+        no_cache: bool = False,
+    ) -> TranscriptEvidence:
+        """Index a caller-authorized transcript and judge prior promises."""
+        return await asyncio.to_thread(
+            self._client.get_transcript_evidence,
+            symbol,
+            inputs=inputs,
+            query=query,
+            speaker=speaker,
+            section=section,
+            no_cache=no_cache,
         )
 
     async def get_snapshot(

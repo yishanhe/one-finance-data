@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from onefinance.core.social import SocialReport
     from onefinance.core.sotp import SumOfParts
     from onefinance.core.statement_check import StatementCheck
+    from onefinance.core.transcript import TranscriptEvidence
     from onefinance.core.trends import TrendHistory
     from onefinance.core.valuation import EnterpriseValue
     from onefinance.core.volatility import Volatility
@@ -2807,6 +2808,41 @@ class OneFinanceClient:
         from onefinance.core.sotp import build_sotp
 
         return build_sotp(self, symbol, inputs=inputs, no_cache=no_cache)
+
+    def get_transcript_evidence(
+        self,
+        symbol: str,
+        *,
+        inputs: dict[str, Any] | None = None,
+        query: str | None = None,
+        speaker: str | None = None,
+        section: str | None = None,
+        no_cache: bool = False,
+    ) -> TranscriptEvidence:
+        """Index a caller-authorized transcript and judge prior promises.
+
+        Inputs require source, license and exactly one of text or rows
+        (speaker, speaker_title, section, timestamp/start_seconds, text);
+        no transcript is fetched. Turns separate prepared remarks from
+        Q&A with speaker, verbatim timestamp (null when unstated) and
+        character spans into the supplied text. Caller promises cite a
+        quote or span; explicit guidance-like sentences are also
+        extracted with their span. Verdicts (met/missed/unresolved) need
+        a caller outcome, or provider earnings actuals when
+        use_provider_outcomes is set, with matching unit and comparator.
+        query searches the full document; speaker/section filter segments.
+        """
+        from onefinance.core.transcript import build_transcript
+
+        return build_transcript(
+            self,
+            symbol,
+            inputs=inputs,
+            query=query,
+            speaker=speaker,
+            section=section,
+            no_cache=no_cache,
+        )
 
     def get_snapshot(
         self,

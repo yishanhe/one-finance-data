@@ -65,6 +65,7 @@ _FRESHNESS: dict[str, str] = {
     "quotes": "B",
     "options": "B",
     "options-analytics": "B",
+    "vol-surface": "B",
     "gex": "B",
     "identity": "A",
     "adjustments": "A",
@@ -289,6 +290,10 @@ _EXAMPLES: dict[str, list[str]] = {
         "ofclient news AAPL --history --since 2026-12-23 --until 2026-12-30",
     ],
     "options-analytics": ["ofclient options-analytics AAPL"],
+    "vol-surface": [
+        "ofclient vol-surface SPY",
+        "ofclient vol-surface NVDA --max-expirations 6 --fields term_structure,expiries",
+    ],
     "peers": ["ofclient peers AAPL"],
     "ratings": ["ofclient ratings AAPL"],
     "screen": ["ofclient screen sector=Technology"],
@@ -919,6 +924,14 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         "profile",
     }:
         capability["python_method"] = capability["mcp_tool"] = "get_" + name
+    if name == "vol-surface":
+        capability["python_method"] = capability["mcp_tool"] = "get_volatility_surface"
+        capability["interpolation"] = (
+            "25-delta IV linear in absolute delta between bracketing valid "
+            "quotes; no extrapolation, unavailable wings null with reason"
+        )
+        capability["risk_reversal"] = "IV(25-delta call) - IV(25-delta put), vol points"
+        capability["butterfly"] = "mean(IV25C, IV25P) - ATM IV, vol points"
     if name == "market-top":
         capability["python_method"] = capability["mcp_tool"] = "get_market_top"
         capability["cohort_version"] = "sector-etfs-v1"
@@ -1346,6 +1359,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.wacc import CostOfCapital
     from onefinance.indicators.core import TechnicalIndicators
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
+    from onefinance.options.surface import VolatilitySurface
 
     lists: dict[str, type[BaseModel]] = {
         "price": m.PriceBar,
@@ -1377,6 +1391,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "info": m.CompanyInfo,
         "indicators": TechnicalIndicators,
         "options-analytics": m.OptionsAnalytics,
+        "vol-surface": VolatilitySurface,
         "gex": GEXSnapshot,
         "performance": Performance,
         "volatility": Volatility,

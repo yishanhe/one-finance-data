@@ -1263,6 +1263,28 @@ a top; the conclusion stays with the caller. `--history-lags 21,63`
 (default) replays point-in-time snapshots by truncating every history,
 so no later bar enters a snapshot.
 
+**Volatility surface.** `ofclient vol-surface SPY` or
+`get_volatility_surface(symbol, max_expirations=8)` reports, per expiry,
+the ATM IV term structure plus 25-delta risk reversal and butterfly.
+ATM IV is the quoted ATM pair mean (nearest standard strike to spot
+within 2%, both legs two-sided, spread at most 20%). Wings interpolate
+IV linearly in absolute delta between the two bracketing valid quotes
+(bid>0, ask>=bid, spread at most `--max-spread-pct` of mid, default
+50%, IV in (0, 500%], standard multiplier, `quote_time` not stale when
+known; unknown quote times are kept and flagged) and never
+extrapolate — an unavailable wing is null with a reason and the
+observed delta range. Provider delta wins; otherwise delta is
+European Black-Scholes from contract IV with `--risk-free-rate`
+(default 0.04) and `--dividend-yield` (default 0) as stated continuous
+assumptions, not sourced values. Risk reversal is
+IV(25-delta call) − IV(25-delta put) and butterfly is their mean minus
+ATM, in volatility points. Default expiry selection takes the first expiry on/after each tenor
+rung (0/7/14/30/60/90/180/365 days for eight slots) so daily
+expiries cannot crowd out the long end. Constant-maturity
+30/60/90-day ATM IV uses linear total variance between bracketing
+expiries, with no extrapolation. Bracket contracts, exclusion counts, delta sources,
+quote timestamps and spot age are disclosed per expiry.
+
 ## Historical listing checks
 
 A chart may label years of history with one ticker. Use the same intervals

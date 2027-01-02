@@ -3174,6 +3174,85 @@ def options_analytics(
         _error_exit("options-analytics", exc)
 
 
+@app.command("vol-surface")
+def vol_surface(
+    symbol: str = typer.Argument(..., help="Ticker symbol, e.g. SPY"),
+    max_expirations: int = typer.Option(
+        8, "--max-expirations", "-n", help="Expirations across the tenor ladder (1-24)."
+    ),
+    expirations: str | None = typer.Option(
+        None, help="Comma-separated expiration dates (YYYY-MM-DD) instead of the tenor ladder."
+    ),
+    risk_free_rate: float = typer.Option(
+        0.04, help="Continuous annual rate assumption for Black-Scholes delta."
+    ),
+    dividend_yield: float = typer.Option(
+        0.0, help="Continuous annual dividend-yield assumption for Black-Scholes delta."
+    ),
+    max_spread_pct: float = typer.Option(
+        50.0, help="Valid-quote spread cap, percent of mid ((0, 200])."
+    ),
+    no_cache: bool = no_cache_option(),
+    provider: str | None = typer.Option(None, "--provider", help=_HELP_PROVIDER),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """Volatility surface: ATM term structure, 25-delta RR and butterfly.
+
+    ATM IV per expiry is the quoted ATM pair mean (nearest standard
+    strike to spot within 2%, both legs two-sided). 25-delta wings
+    interpolate IV linearly in absolute delta between bracketing
+    valid quotes (bid>0, spread at most --max-spread-pct of mid,
+    IV in (0, 500%], quote_time not stale when known) and never
+    extrapolate; unavailable wings are null with a reason. Provider
+    delta wins; otherwise European Black-Scholes delta from IV with
+    --risk-free-rate and --dividend-yield as stated assumptions.
+    Risk reversal = IV25C - IV25P and butterfly =
+    mean(IV25C, IV25P) - ATM, in volatility points. Constant-maturity
+    30/60/90-day ATM IV uses linear total variance, no extrapolation.
+    Python and MCP: get_volatility_surface.
+
+    EXAMPLES
+      ofclient vol-surface SPY
+      ofclient vol-surface NVDA --max-expirations 6 --fields term_structure,expiries
+    """
+    try:
+        parsed = None
+        if expirations:
+            parsed = [date.fromisoformat(part.strip()) for part in expirations.split(",")]
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_volatility_surface(
+                symbol,
+                max_expirations=max_expirations,
+                expirations=parsed,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+                max_spread_pct=max_spread_pct,
+                no_cache=no_cache,
+                provider=provider,
+            )
+        _emit(
+            make_envelope(
+                "vol-surface",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("vol-surface", exc)
+    except ValueError:
+        _error_exit(
+            "vol-surface",
+            InvalidArgumentError("Use comma-separated YYYY-MM-DD expirations."),
+        )
+
+
 @app.command(
     epilog=(
         "Examples\n\n"

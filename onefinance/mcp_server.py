@@ -2410,6 +2410,42 @@ def build_server(
         return _call("options-analytics", lambda: c().get_options_analytics(symbol))
 
     @tool
+    def get_volatility_surface(
+        symbol: str,
+        max_expirations: int = 8,
+        expirations: list[date] | None = None,
+        risk_free_rate: float = 0.04,
+        dividend_yield: float = 0.0,
+        max_spread_pct: float = 50.0,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> dict[str, Any]:
+        """Volatility surface: ATM term structure, 25-delta RR and butterfly.
+
+        ATM IV is the quoted ATM pair mean per expiry. Wings
+        interpolate IV linearly in absolute delta between bracketing
+        valid quotes and never extrapolate; unavailable wings are
+        null with a reason. Provider delta wins; otherwise European
+        Black-Scholes delta from IV with the stated rate/dividend
+        assumptions. Risk reversal = IV25C - IV25P, butterfly =
+        mean(IV25C, IV25P) - ATM, in volatility points.
+        """
+        return _call(
+            "vol-surface",
+            lambda: c().get_volatility_surface(
+                symbol,
+                max_expirations=max_expirations,
+                expirations=expirations,
+                risk_free_rate=risk_free_rate,
+                dividend_yield=dividend_yield,
+                max_spread_pct=max_spread_pct,
+                no_cache=no_cache,
+                provider=provider,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_short_interest(symbol: str) -> dict[str, Any]:
         """Short interest, short percent of float, and days to cover."""
         return _call("short-interest", lambda: c().get_short_interest(symbol))

@@ -638,7 +638,7 @@ existing ofclient commands and sharing inputs across analyses.
   Add benchmark-relative net returns, exposure, turnover, drawdowns, cohort
   counts and out-of-sample splits. Flag unavailable exits, missing dividends and
   selection bias.
-- [ ] R077 **Volatility surface** (Reuse)
+- [x] R077 **Volatility surface** (Reuse)
   Calculate ATM term structure, 25-delta risk reversal and butterfly from valid
   quotes. Report interpolation rules and unavailable wings.
 - [ ] R080 **Contract and futures reference** (Source)

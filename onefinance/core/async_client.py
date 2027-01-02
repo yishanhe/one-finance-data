@@ -104,6 +104,7 @@ if TYPE_CHECKING:
     from onefinance.indicators.series_history import IndicatorHistory
     from onefinance.options.core import GEXSnapshot, IVRankResult, MaxPainResult
     from onefinance.options.strategy import OptionStrategy
+    from onefinance.options.surface import VolatilitySurface
 
 R = TypeVar("R")
 
@@ -1601,6 +1602,31 @@ class AsyncOneFinanceClient:
             self._client.get_options_analytics,
             symbol,
             max_expirations=max_expirations,
+            no_cache=no_cache,
+            provider=provider,
+        )
+
+    async def get_volatility_surface(
+        self,
+        symbol: str,
+        *,
+        max_expirations: int = 8,
+        expirations: list[date] | None = None,
+        risk_free_rate: float = 0.04,
+        dividend_yield: float = 0.0,
+        max_spread_pct: float = 50.0,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> VolatilitySurface:
+        """ATM term structure and 25-delta wings. See sync client."""
+        return await asyncio.to_thread(
+            self._client.get_volatility_surface,
+            symbol,
+            max_expirations=max_expirations,
+            expirations=expirations,
+            risk_free_rate=risk_free_rate,
+            dividend_yield=dividend_yield,
+            max_spread_pct=max_spread_pct,
             no_cache=no_cache,
             provider=provider,
         )

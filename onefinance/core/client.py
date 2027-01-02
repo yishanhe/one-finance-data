@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from onefinance.indicators.series_history import IndicatorHistory
     from onefinance.options.core import GEXSnapshot, MaxPainResult
     from onefinance.options.strategy import OptionStrategy
+    from onefinance.options.surface import VolatilitySurface
 
 from onefinance.audit._capture import CacheActivity, capture_cache_activity, merge_activity
 from onefinance.audit._recorder import AuditContext, AuditRecorder
@@ -3562,6 +3563,54 @@ class OneFinanceClient:
             coverage_warning=coverage_warning,
             source=source,
             fetched_at=datetime.now(UTC),
+        )
+
+    def get_volatility_surface(
+        self,
+        symbol: str,
+        *,
+        max_expirations: int = 8,
+        expirations: list[date] | None = None,
+        risk_free_rate: float = 0.04,
+        dividend_yield: float = 0.0,
+        max_spread_pct: float = 50.0,
+        no_cache: bool = False,
+        provider: str | None = None,
+    ) -> VolatilitySurface:
+        """ATM term structure and 25-delta risk reversal/butterfly per expiry.
+
+        ATM IV reuses the quoted ATM pair (nearest standard strike to
+        spot within 2%, both legs two-sided, spread at most 20%); the
+        point is the call/put IV mean. 25-delta wings interpolate IV
+        linearly in absolute delta between bracketing valid contracts
+        (bid>0, ask>=bid, spread at most max_spread_pct of mid, IV in
+        (0, 500%], standard multiplier, quote_time not stale when
+        known) and never extrapolate: an unavailable wing is null
+        with a reason and the observed delta range. Delta is the
+        provider's when present, otherwise European Black-Scholes
+        from contract IV with the stated continuous risk_free_rate
+        and dividend_yield assumptions. Risk reversal is
+        IV(25d call) - IV(25d put); butterfly is their mean minus
+        ATM, in volatility points. Constant-maturity 30/60/90-day
+        ATM IV uses linear total variance between bracketing
+        expiries. Default expiry selection takes the first expiry
+        on/after each tenor rung (0/7/14/30/60/90/180/365 days for
+        eight slots) so daily expiries cannot crowd out the long
+        end. Quote timestamps, unknown quote times, stale
+        exclusions and spot age are disclosed.
+        """
+        from onefinance.options.surface import build_surface
+
+        return build_surface(
+            self,
+            symbol,
+            max_expirations=max_expirations,
+            expirations=expirations,
+            risk_free_rate=risk_free_rate,
+            dividend_yield=dividend_yield,
+            max_spread_pct=max_spread_pct,
+            no_cache=no_cache,
+            provider=provider,
         )
 
     def get_gex(

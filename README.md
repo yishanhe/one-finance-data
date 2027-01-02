@@ -40,6 +40,7 @@ These are computed locally from free data, so they work with no API key:
 | `performance` / `get_performance` | Total returns, drawdown, downside risk, rolling beta and correlations on shared dates. |
 | `portfolio` / `get_portfolio_performance` | Time- and money-weighted returns, drift, benchmark attribution and variance by holding from supplied weights. |
 | `volatility` / `get_volatility` | Annualized realized volatility over 20, 60 and 90 US sessions. Add `--implied` for matched ATM IV spreads. |
+| `vol-surface` / `get_volatility_surface` | ATM IV term structure and 25-delta risk reversal/butterfly per expiry, interpolated in absolute delta from valid quotes with no extrapolation; unavailable wings are null with reasons. |
 | `ivrank` / `get_iv_rank` | ATM IV rank and percentile. No free API has IV history, so onefinance records one ATM IV reading per symbol per day and ranks against that history. |
 | `fund-holdings` / `get_fund_holdings` | ETF and fund top holdings with weights. |
 | `screen` / `screen_stocks` | Stock screener (sector, industry, market cap, price, volume, beta, country). |
@@ -514,6 +515,7 @@ ofclient options AAPL --expiration 2027-01-15
 ofclient maxpain AAPL --expiration 2027-01-15
 ofclient gex AAPL
 ofclient ivrank AAPL
+ofclient vol-surface SPY                    # ATM term structure, 25-delta RR/butterfly
 
 # Market-wide
 ofclient screen "sector=Technology"
@@ -4197,6 +4199,28 @@ counts deterioration evidence near benchmark highs and never asserts
 a top; the conclusion stays with the caller. `--history-lags 21,63`
 (default) replays point-in-time snapshots by truncating every history,
 so no later bar enters a snapshot.
+
+**Volatility surface.** `ofclient vol-surface SPY` or
+`get_volatility_surface(symbol, max_expirations=8)` reports, per expiry,
+the ATM IV term structure plus 25-delta risk reversal and butterfly.
+ATM IV is the quoted ATM pair mean (nearest standard strike to spot
+within 2%, both legs two-sided, spread at most 20%). Wings interpolate
+IV linearly in absolute delta between the two bracketing valid quotes
+(bid>0, ask>=bid, spread at most `--max-spread-pct` of mid, default
+50%, IV in (0, 500%], standard multiplier, `quote_time` not stale when
+known; unknown quote times are kept and flagged) and never
+extrapolate — an unavailable wing is null with a reason and the
+observed delta range. Provider delta wins; otherwise delta is
+European Black-Scholes from contract IV with `--risk-free-rate`
+(default 0.04) and `--dividend-yield` (default 0) as stated continuous
+assumptions, not sourced values. Risk reversal is
+IV(25-delta call) − IV(25-delta put) and butterfly is their mean minus
+ATM, in volatility points. Default expiry selection takes the first expiry on/after each tenor
+rung (0/7/14/30/60/90/180/365 days for eight slots) so daily
+expiries cannot crowd out the long end. Constant-maturity
+30/60/90-day ATM IV uses linear total variance between bracketing
+expiries, with no extrapolation. Bracket contracts, exclusion counts, delta sources,
+quote timestamps and spot age are disclosed per expiry.
 
 ## Pairwise strength matrix
 

@@ -249,3 +249,163 @@ def test_covenant_no_inferred_compliance_or_mismatched_headroom(evidence: str) -
 def test_invalid_shock(tmp_path: Path, scope: str, shock: float) -> None:
     with research_client(tmp_path) as client, pytest.raises(InvalidArgumentError):
         client.get_filing_tables("ABC", scope=scope, shock_bps=shock)
+
+
+def _facility_markup(rows: str, contexts: str) -> str:
+    return _markup(f"<table>{rows}</table>").replace("</ix:header>", contexts + "</ix:header>")
+
+
+def test_gross_exposure_combines_only_verified_nonoverlapping_facilities() -> None:
+    contexts = _context("abl", member="abc:AblFacilityMember") + _context(
+        "rev", member="abc:RevolverMember"
+    )
+    rows = "".join(
+        f"<tr><td>{label}</td><td>{_amount(tag, value, ctx)}</td></tr>"
+        for label, tag, value, ctx in [
+            ("ABL limit", "LineOfCreditFacilityMaximumBorrowingCapacity", 100, "abl"),
+            ("ABL used", "LineOfCredit", 30, "abl"),
+            ("ABL unused", "LineOfCreditFacilityRemainingBorrowingCapacity", 70, "abl"),
+            ("Revolver limit", "LineOfCreditFacilityMaximumBorrowingCapacity", 50, "rev"),
+            ("Revolver used", "LineOfCredit", 10, "rev"),
+            ("Revolver unused", "LineOfCreditFacilityRemainingBorrowingCapacity", 40, "rev"),
+            ("ABL limit repeated", "LineOfCreditFacilityMaximumBorrowingCapacity", 100, "abl"),
+        ]
+    )
+    report = debt_report(REPORT, doc(HOME + "doc.htm", _facility_markup(rows, contexts)), 100)
+    gross = report.gross_exposure
+    assert gross.status == "verified" and not gross.overlapping
+    assert (gross.total_limit, gross.total_used, gross.total_unused) == (150e6, 40e6, 110e6)
+    assert [f.status for f in gross.facilities] == ["verified", "verified"]
+
+
+def test_gross_exposure_never_combines_overlapping_facilities() -> None:
+    nested = (
+        '<xbrli:context id="abl-us"><xbrli:identifier>123</xbrli:identifier>'
+        '<xbrldi:explicitMember dimension="us-gaap:InstrumentAxis">abc:AblFacilityMember'
+        '</xbrldi:explicitMember><xbrldi:explicitMember dimension="srt:SegmentAxis">'
+        "abc:UsMember</xbrldi:explicitMember>"
+        "<xbrli:instant>2025-12-31</xbrli:instant></xbrli:context>"
+    )
+    contexts = _context("abl", member="abc:AblFacilityMember") + nested
+    rows = "".join(
+        f"<tr><td>{label}</td><td>{_amount(tag, value, ctx)}</td></tr>"
+        for label, tag, value, ctx in [
+            ("ABL limit", "LineOfCreditFacilityMaximumBorrowingCapacity", 100, "abl"),
+            ("ABL used", "LineOfCredit", 30, "abl"),
+            ("ABL unused", "LineOfCreditFacilityRemainingBorrowingCapacity", 60, "abl"),
+            ("ABL US limit", "LineOfCreditFacilityMaximumBorrowingCapacity", 80, "abl-us"),
+        ]
+    )
+    report = debt_report(REPORT, doc(HOME + "doc.htm", _facility_markup(rows, contexts)), 100)
+    gross = report.gross_exposure
+    assert gross.overlapping and gross.status == "overlapping_not_combined"
+    assert gross.total_limit is None and gross.total_used is None
+    assert "overlapping_facilities_not_combined" in report.issues
+    mismatch = next(f for f in gross.facilities if f.residual is not None)
+    assert mismatch.status == "mismatch" and mismatch.residual == 10e6
+    assert "facility_capacity_mismatch" in report.issues
+
+
+@pytest.mark.parametrize(
+    ("hedge", "status", "mismatches"),
+    [
+        (
+            "The interest rate swap resets quarterly based on SOFR with a floor of 0.50% "
+            "and a cap of 5.00%.",
+            "matched",
+            [],
+        ),
+        (
+            "The interest rate swap resets monthly based on SOFR with a floor of 0.25%.",
+            "mismatch",
+            [
+                "reset_frequency: contract quarterly vs hedge monthly",
+                "floor_pct: contract 0.5 vs hedge 0.25",
+            ],
+        ),
+        ("The interest rate swap has a notional amount of $10 million.", "incomplete", []),
+    ],
+)
+def test_reset_reconciliation_contract_vs_hedge(
+    hedge: str, status: str, mismatches: list[str]
+) -> None:
+    text = (
+        "Borrowings under the term loan bear interest at three-month term SOFR, "
+        "reset quarterly, subject to an interest rate floor of 0.50% and an "
+        f"interest rate cap of 5.00%. {hedge}"
+    )
+    report = debt_report(REPORT, doc(HOME + "doc.htm", _markup(), text), 100)
+    result = report.reset_reconciliation
+    assert result.status == status and result.mismatches == mismatches
+    assert result.contract[0].reset_frequency == "quarterly"
+    assert result.contract[0].floor_pct == 0.5 and result.contract[0].cap_pct == 5.0
+    assert all(text[t.start : t.end] == t.text for t in result.contract + result.hedge)
+
+
+def test_covenant_schedule_matches_tables_and_paragraphs_by_agreement() -> None:
+    from onefinance.core.debt_covenants import covenant_schedule
+
+    text = (
+        "2023 Credit Agreement\nTerm Loan B facility\n"
+        "Maximum total leverage ratio | 4.50x | through December 31, 2025\n"
+        "The credit agreement requires a maximum total leverage ratio of 4.00x "
+        "from January 1, 2026.\n"
+        "Under the 2024 Loan Agreement, the revolving credit facility requires a "
+        "minimum interest coverage ratio of 2.00x."
+    )
+    schedule = covenant_schedule(text, REPORT.period_end)
+    leverage = [e for e in schedule if e.metric == "total leverage ratio"]
+    assert [(e.threshold_x, e.applicable, e.exclusion) for e in leverage] == [
+        (4.5, True, None),
+        (4.0, False, "outside_effective_range"),
+    ]
+    assert leverage[0].agreement == "2023 credit agreement"
+    assert leverage[0].facility == "term loan b"
+    assert leverage[0].effective_to == REPORT.period_end
+    assert leverage[1].effective_from == date(2026, 1, 1)
+    (coverage,) = [e for e in schedule if e.metric == "interest coverage ratio"]
+    assert coverage.agreement == "2024 loan agreement"
+    assert coverage.facility == "revolving credit facility" and coverage.applicable
+    assert all(text[e.start : e.end] == e.text for e in schedule)
+
+
+@pytest.mark.parametrize(
+    ("extra", "exclusion", "headroom"),
+    [
+        (
+            "The lenders waived the total leverage ratio covenant through March 31, 2026.",
+            "waiver_in_effect",
+            None,
+        ),
+        (
+            "The lenders waived the total leverage ratio covenant through September 30, 2025.",
+            None,
+            0.6,
+        ),
+        (
+            "Following a material acquisition, the maximum total leverage ratio may "
+            "step up by 0.50x for two quarters.",
+            "step_up_unverified",
+            None,
+        ),
+        (
+            "Following a material acquisition, the maximum total leverage ratio may "
+            "step up by 0.50x through September 30, 2025.",
+            None,
+            0.6,
+        ),
+    ],
+)
+def test_covenant_waiver_and_step_up_tested_before_headroom(
+    extra: str, exclusion: str | None, headroom: float | None
+) -> None:
+    text = (
+        "As of December 31, 2025, our total leverage ratio under the credit "
+        "agreement was 3.90x, compared with a required maximum total leverage "
+        f"ratio of 4.50x.\n{extra}"
+    )
+    report = debt_report(REPORT, doc(HOME + "doc.htm", _markup(), text), 100)
+    (test,) = [t for t in report.covenant_tests if t.threshold_x == 4.5]
+    assert test.exclusion == exclusion and test.headroom_x == headroom
+    (entry,) = report.covenant_schedule
+    assert entry.applicable is (exclusion is None) and entry.exclusion == exclusion

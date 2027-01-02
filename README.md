@@ -2133,8 +2133,13 @@ adds 100 basis points. Inspect `issues` before using any result.
 Check `foreign_face_amounts` for non-USD issuance and any explicit
 dollar equivalents. `swap_exposures` pairs swap notionals with the cited
 borrowing in the same row. Consolidated and parent amounts can overlap.
-Use `debt.0.covenant_tests` for cited leverage and coverage limits.
-Headroom requires an explicit period-end test under the credit agreement.
+Use `debt.0.covenant_tests` and `debt.0.covenant_schedule` for cited
+leverage and coverage limits matched by agreement, facility and effective
+date. Headroom requires an explicit period-end test under the credit
+agreement, with no waiver in effect or unverified acquisition step-up.
+`gross_exposure` combines credit facilities only when they provably do not
+overlap, and `reset_reconciliation` compares contract and hedge reset
+schedules, floors and caps.
 `ofclient filing-tables ANT --scope debt --form 424B4` separates actual
 convertible note balances from pro forma amounts and conversion shares.
 See [debt schedules](docs/cli-usage.md#debt-schedules) for coverage and formulas.

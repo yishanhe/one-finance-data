@@ -8,7 +8,12 @@ from datetime import date
 
 from pydantic import ConfigDict
 
-from onefinance.core.debt_covenants import CovenantTest, covenant_tests
+from onefinance.core.debt_covenants import (
+    CovenantScheduleEntry,
+    CovenantTest,
+    covenant_schedule,
+    covenant_tests,
+)
 from onefinance.core.filing_grid import Cell, Grid, cell_amount, column_period, grids, inline_amount
 from onefinance.core.models import FinanceModel, SecFiling, SecFilingDocument
 
@@ -138,6 +143,57 @@ class ConversionShares(FinanceModel):
     shares: int
 
 
+class FacilityExposure(FinanceModel):
+    """One dimensional credit facility, verified on its own terms."""
+
+    dimensions: list[str]
+    label: str | None
+    limit: DebtFact | None
+    used: DebtFact | None
+    unused: DebtFact | None
+    residual: float | None
+    status: str
+
+
+class GrossExposure(FinanceModel):
+    """Facility totals only when facilities provably do not overlap.
+
+    Totals stay null when dimension sets overlap (one facility inside
+    another), when a component is missing or conflicting, or when no
+    dimensional facility is reported. Overlapping facilities are never
+    combined into a gross figure.
+    """
+
+    facilities: list[FacilityExposure]
+    overlapping: bool
+    total_limit: float | None
+    total_used: float | None
+    total_unused: float | None
+    status: str
+
+
+class ResetTerms(FinanceModel):
+    """Cited reset schedule, floor and cap for a contract or a hedge."""
+
+    kind: str
+    benchmark: str | None
+    reset_frequency: str | None
+    floor_pct: float | None
+    cap_pct: float | None
+    start: int
+    end: int
+    text: str
+
+
+class ResetReconciliation(FinanceModel):
+    """Contract versus hedge reset terms; mismatches stay visible."""
+
+    contract: list[ResetTerms]
+    hedge: list[ResetTerms]
+    status: str
+    mismatches: list[str]
+
+
 class DebtPassage(FinanceModel):
     model_config = ConfigDict(str_strip_whitespace=False)
     topic: str
@@ -164,6 +220,9 @@ class DebtReport(FinanceModel):
     foreign_face_amounts: list[ForeignFace]
     swap_exposures: list[SwapExposure]
     covenant_tests: list[CovenantTest]
+    covenant_schedule: list[CovenantScheduleEntry]
+    gross_exposure: GrossExposure
+    reset_reconciliation: ResetReconciliation
     rate_mix: list[RateMix]
     cash_to_next_principal: float | None
     operating_interest_coverage: float | None
@@ -547,6 +606,203 @@ def _schedule(
     return maturities, scheduled, residual
 
 
+_FACILITY_TAGS = {
+    "us-gaap:LineOfCreditFacilityMaximumBorrowingCapacity": "limit",
+    "us-gaap:LineOfCredit": "used",
+    "us-gaap:LineOfCreditFacilityRemainingBorrowingCapacity": "unused",
+}
+
+
+def _gross_exposure(facilities: list[DebtFact], issues: list[str]) -> GrossExposure:
+    """Verify each facility alone; combine only non-overlapping facilities."""
+    grouped: dict[frozenset[str], dict[str, list[DebtFact]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    labels: dict[frozenset[str], str | None] = {}
+    for fact in facilities:
+        component = _FACILITY_TAGS.get(fact.tag)
+        if component is None:
+            continue
+        key = frozenset(fact.dimensions)
+        grouped[key][component].append(fact)
+        labels.setdefault(key, fact.label)
+    exposures = []
+    for key in sorted(grouped, key=lambda k: sorted(k)):
+        parts: dict[str, DebtFact | None] = {}
+        conflict = False
+        for component in ("limit", "used", "unused"):
+            facts = grouped[key].get(component, [])
+            if len({f.value for f in facts}) > 1:
+                conflict = True
+                parts[component] = None
+            else:
+                parts[component] = facts[0] if facts else None
+        residual = None
+        if all(parts.values()):
+            residual = (
+                parts["limit"].value - parts["used"].value - parts["unused"].value  # type: ignore[union-attr]
+            )
+        tolerance = max(1.0, abs(parts["limit"].value) * 1e-6) if parts["limit"] else 1.0
+        if conflict:
+            status = "conflict"
+            issues.append("facility_component_conflict")
+        elif residual is None:
+            status = "incomplete"
+        elif abs(residual) <= tolerance:
+            status = "verified"
+        else:
+            status = "mismatch"
+            issues.append("facility_capacity_mismatch")
+        exposures.append(
+            FacilityExposure(
+                dimensions=sorted(key),
+                label=labels.get(key),
+                limit=parts["limit"],
+                used=parts["used"],
+                unused=parts["unused"],
+                residual=residual,
+                status=status,
+            )
+        )
+    dimension_sets = [frozenset(e.dimensions) for e in exposures]
+    overlapping = any(
+        a <= b for i, a in enumerate(dimension_sets) for j, b in enumerate(dimension_sets) if i != j
+    )
+    if overlapping:
+        issues.append("overlapping_facilities_not_combined")
+
+    def total(component: str) -> float | None:
+        if not exposures or overlapping:
+            return None
+        values = [getattr(e, component) for e in exposures]
+        if any(v is None for v in values):
+            return None
+        return float(sum(v.value for v in values if v is not None))
+
+    if not exposures:
+        status = "unavailable"
+    elif overlapping:
+        status = "overlapping_not_combined"
+    elif all(e.status == "verified" for e in exposures):
+        status = "verified"
+    elif any(e.status in ("mismatch", "conflict") for e in exposures):
+        status = "mismatch"
+    else:
+        status = "incomplete"
+    return GrossExposure(
+        facilities=exposures,
+        overlapping=overlapping,
+        total_limit=total("limit"),
+        total_used=total("used"),
+        total_unused=total("unused"),
+        status=status,
+    )
+
+
+_RESET = re.compile(
+    r"\bresets?\s+(daily|monthly|quarterly|semiannually|annually)\b"
+    r"|\b(one|three|six)[ -]month\s+(?:term\s+)?(SOFR|LIBOR|EURIBOR)\b"
+    r"|\b(SOFR|LIBOR|EURIBOR)\b[^.]{0,60}?\bresets?\s+(daily|monthly|quarterly|semiannually)\b",
+    re.I,
+)
+_FLOOR = re.compile(
+    r"\b(?:interest[ -]rate\s+)?floor\s+(?:of|at|is)\s+(\d{1,2}(?:\.\d+)?)\s*%", re.I
+)
+_CAP = re.compile(r"\b(?:interest[ -]rate\s+)?cap\s+(?:of|at|is)\s+(\d{1,2}(?:\.\d+)?)\s*%", re.I)
+_BENCHMARK = re.compile(r"\b(SOFR|LIBOR|EURIBOR|prime rate|federal funds rate)\b", re.I)
+_TENOR_FREQUENCY = {"one": "monthly", "three": "quarterly", "six": "semiannually"}
+
+
+def _reset_terms(text: str) -> list[ResetTerms]:
+    output = []
+    start = 0
+    seen: set[str] = set()
+    for stop in re.finditer(r"[.!?](?=\s)|\n|\Z", text):
+        end = stop.end()
+        raw = text[start:end]
+        start = end
+        sentence = raw.strip()
+        if not sentence or len(sentence) > 1600 or sentence in seen:
+            continue
+        seen.add(sentence)
+        reset = _RESET.search(sentence)
+        floor = _FLOOR.search(sentence)
+        cap = _CAP.search(sentence)
+        if not (reset or floor or cap):
+            continue
+        hedge = bool(
+            re.search(r"\b(?:swaps?|hedg\w*|cap agreement|floor agreement)\b", sentence, re.I)
+        )
+        contract = bool(
+            re.search(
+                r"\b(?:borrowings?|loans?|facility|credit agreement|notes?|term loan)\b",
+                sentence,
+                re.I,
+            )
+        )
+        if not hedge and not contract:
+            continue
+        frequency = None
+        if reset:
+            frequency = next(
+                (g.lower() for g in (reset[1], reset[5]) if g),
+                _TENOR_FREQUENCY.get((reset[2] or "").lower()),
+            )
+        benchmark = _BENCHMARK.search(sentence)
+        offset = end - len(raw.lstrip())
+        output.append(
+            ResetTerms(
+                kind="hedge" if hedge else "contract",
+                benchmark=benchmark[1].upper() if benchmark else None,
+                reset_frequency=frequency,
+                floor_pct=float(floor[1]) if floor else None,
+                cap_pct=float(cap[1]) if cap else None,
+                start=offset,
+                end=offset + len(sentence),
+                text=sentence,
+            )
+        )
+    return output
+
+
+def _reset_reconciliation(text: str, issues: list[str]) -> ResetReconciliation:
+    """Reconcile one contract schedule against one hedge schedule.
+
+    A field compares only when both sides state it. Multiple schedules on a
+    side, or no comparable field, leave the status incomplete or unknown
+    instead of forcing a match.
+    """
+    terms = _reset_terms(text)
+    contract = [t for t in terms if t.kind == "contract"]
+    hedge = [t for t in terms if t.kind == "hedge"]
+    mismatches: list[str] = []
+    compared = 0
+    if len(contract) == 1 and len(hedge) == 1:
+        left, right = contract[0], hedge[0]
+        for field in ("benchmark", "reset_frequency", "floor_pct", "cap_pct"):
+            a, b = getattr(left, field), getattr(right, field)
+            if a is None or b is None:
+                continue
+            compared += 1
+            if isinstance(a, float):
+                differ = abs(a - b) > 0.001
+            else:
+                differ = a != b
+            if differ:
+                mismatches.append(f"{field}: contract {a} vs hedge {b}")
+    if mismatches:
+        status = "mismatch"
+        issues.append("reset_terms_mismatch")
+    elif compared:
+        status = "matched"
+    elif contract or hedge:
+        status = "incomplete"
+        issues.append("reset_terms_incomplete")
+    else:
+        status = "unknown"
+    return ResetReconciliation(contract=contract, hedge=hedge, status=status, mismatches=mismatches)
+
+
 def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> DebtReport:
     """Keep each filing vintage separate. Only consolidated USD facts enter ratios."""
     assert filing.accession
@@ -742,6 +998,9 @@ def debt_report(filing: SecFiling, doc: SecFilingDocument, shock: float) -> Debt
         foreign_face_amounts=_foreign_faces(foreign, equivalents, issues),
         swap_exposures=_swap_exposures(swaps, borrowings, issues),
         covenant_tests=covenant_tests(doc.text, end),
+        covenant_schedule=covenant_schedule(doc.text, end),
+        gross_exposure=_gross_exposure(facilities, issues),
+        reset_reconciliation=_reset_reconciliation(doc.text, issues),
         rate_mix=mix,
         cash_to_next_principal=cash.value / due.value if cash and due and due.value > 0 else None,
         operating_interest_coverage=coverage,

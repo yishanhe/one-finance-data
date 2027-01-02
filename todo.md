@@ -469,16 +469,16 @@ existing ofclient commands and sharing inputs across analyses.
     plan-covered trades using row evidence.
   - [x] Use R132 to page older filings with a stable cutoff and disclose
     unsearched ranges. Check the ownership snapshot against revision status.
-- [ ] R138 **Debt exposure after hedging and foreign issuance** (Adapter)
+- [x] R138 **Debt exposure after hedging and foreign issuance** (Adapter)
   - [x] Keep non-USD face amounts and explicit FX conversions separate.
     Match swap direction to borrowing rows and calculate post-swap floating
     principal only for verified single-instrument terms.
-  - [ ] Verify gross exposure without combining overlapping facilities.
+  - [x] Verify gross exposure without combining overlapping facilities.
     Reconcile contract and hedge reset schedules, floors and caps.
   - [x] Cite covenant thresholds and issuer-defined test ratios before
     calculating headroom. Preserve strict comparisons and exclude conditional
     limits or mismatched test dates.
-  - [ ] Match covenant schedules in separate tables and paragraphs by
+  - [x] Match covenant schedules in separate tables and paragraphs by
     agreement, facility and effective date. Test acquisition step-ups and
     waivers before selecting an applicable threshold.
 - [x] R137 **Operating metrics disclosed only in prose** (Adapter)

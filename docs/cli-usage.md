@@ -2414,6 +2414,19 @@ contexts, table coordinates and dimensions before comparing figures.
   divides cash and equivalents by next-twelve-month principal. It excludes
   unused facilities. `facilities` keeps dimensional facts separate because
   credit can back commercial paper and facilities can overlap.
+  `gross_exposure` verifies each dimensional facility on its own terms
+  (limit less used less unused is the `residual`; `status` is `verified`,
+  `mismatch`, `incomplete` or `conflict`). Totals combine facilities only
+  when their dimension sets do not overlap and every component is present;
+  overlapping facilities stay separate with null totals and
+  `overlapping_facilities_not_combined` in `issues`.
+- `reset_reconciliation` cites contract and hedge reset schedules, floors
+  and caps from filing sentences. One contract schedule reconciles against
+  one hedge schedule field by field (benchmark, reset frequency, floor,
+  cap); a field compares only when both sides state it. `status` is
+  `matched`, `mismatch` with named `mismatches`, `incomplete` when a side
+  is missing or ambiguous, or `unknown` with no cited terms. Shock
+  scenarios still exclude reset timing, floors and caps.
 - `flows` selects the longest current period per measure. Operating interest
   coverage divides operating income by the magnitude of nonoperating
   interest expense or, when absent, interest expense. Both intervals must
@@ -2461,6 +2474,19 @@ contexts, table coordinates and dimensions before comparing figures.
   For a minimum, subtract the limit from the reported ratio. At zero,
   strict `<` and `>` tests still exclude equality. This measures distance
   to one limit. Check the full agreement for exceptions and other tests.
+- `covenant_schedule` matches cited limits across separate tables and
+  paragraphs by metric, agreement and facility, using heading context for
+  table rows, and records each effective range. Identical limits repeated
+  in a table and a paragraph appear once. An entry is `applicable` only
+  when it is the single threshold covering the period end for its metric,
+  agreement and facility. Waivers and acquisition step-ups are tested
+  before selection: a waiver covering the period end
+  (`waiver_in_effect`) or a step-up whose acquisition and window cannot be
+  verified (`step_up_unverified`) leaves no applicable threshold and blocks
+  headroom; an expired waiver or a step-up window that ended before the
+  period end does not. Conflicting covering thresholds are
+  `ambiguous_schedule`, and a schedule threshold that differs from the
+  tested limit is `schedule_threshold_mismatch`.
 - `passages` returns up to three excerpts per topic with half-open character
   offsets, including revolvers, covenants and conversion terms. Check the
   primary text for applicable dates, thresholds and exclusions before

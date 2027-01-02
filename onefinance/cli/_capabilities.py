@@ -1629,13 +1629,17 @@ def _output_contract(name: str) -> dict[str, Any]:
                 DebtInstrument,
                 DebtPassage,
                 DebtReport,
+                FacilityExposure,
                 ForeignFace,
+                GrossExposure,
                 Maturity,
                 OfferingBalance,
                 RateMix,
+                ResetReconciliation,
+                ResetTerms,
                 SwapExposure,
             )
-            from onefinance.core.debt_covenants import CovenantTest
+            from onefinance.core.debt_covenants import CovenantScheduleEntry, CovenantTest
             from onefinance.core.metric_prose import (
                 MetricCellRef,
                 NarrativeValue,
@@ -1658,6 +1662,11 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["foreign_face_fields"] = describe(ForeignFace)["fields"]
             base["swap_exposure_fields"] = describe(SwapExposure)["fields"]
             base["covenant_test_fields"] = describe(CovenantTest)["fields"]
+            base["covenant_schedule_fields"] = describe(CovenantScheduleEntry)["fields"]
+            base["gross_exposure_fields"] = describe(GrossExposure)["fields"]
+            base["facility_exposure_fields"] = describe(FacilityExposure)["fields"]
+            base["reset_reconciliation_fields"] = describe(ResetReconciliation)["fields"]
+            base["reset_terms_fields"] = describe(ResetTerms)["fields"]
             base["offering_balance_fields"] = describe(OfferingBalance)["fields"]
             base["conversion_share_fields"] = describe(ConversionShares)["fields"]
             base["debt_passage_fields"] = describe(DebtPassage)["fields"]

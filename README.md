@@ -123,6 +123,18 @@ profile includes tools for peer comparisons, financial trends, earnings
 updates, morning notes and supporting evidence. The default profile is `full`. Both use
 the same names and schemas for shared tools.
 
+Tools are also grouped by category — `market-data`, `technicals`,
+`fundamentals`, `earnings-filings`, `options`, `funds-portfolio`,
+`macro-rates`, `corporate-research` and `admin` — the same `category`
+each command carries in `ofclient capabilities`, where every command
+also lists its `python_method` and `mcp_tool` (null with a reason where
+there is none). Register only some groups with
+`ofclient mcp --groups technicals,options` (or `OFCLIENT_MCP_GROUPS`, or
+`build_server(groups=[...])`); the default registers the full catalog.
+Every `get_*` client method has a same-named MCP tool; the original
+names `get_company_info` and `get_ticker_snapshot` remain as aliases of
+`get_info` and `get_snapshot`.
+
 Use `get_earnings_preview` first and request `get_earnings_review` with
 cited inputs when comparing actuals to earlier expectations. On
 `get_comps` and `replay_comps`, set `include_research=True` to return
@@ -459,6 +471,7 @@ ofclient capabilities --compact  # name/description/arguments for every command
 ofclient version              # package + schema version
 ofclient mcp                  # run the MCP server over stdio (needs onefinance[mcp])
 ofclient mcp --profile research  # peer, earnings and morning-note tools
+ofclient mcp --groups technicals,options  # only those tool categories
 
 # Market data
 ofclient price AAPL --range 1y

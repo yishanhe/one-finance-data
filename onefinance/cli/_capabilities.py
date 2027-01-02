@@ -14,6 +14,7 @@ from typer._click.core import Command, Parameter
 from typer.core import TyperGroup
 
 from onefinance.cli._options import FORMATS
+from onefinance.core.catalog import CATEGORIES, COMMAND_CATALOG, TOOL_ALIASES
 from onefinance.core.input_schemas import COMMAND_INPUT_METHODS, input_json_schema
 
 _FRESHNESS: dict[str, str] = {
@@ -707,6 +708,7 @@ def build_capabilities(
         commands = [
             {
                 "name": cmd["name"],
+                "category": cmd["category"],
                 "description": cmd["description"].split(". ")[0][:160],
                 "arguments": [
                     {k: v for k, v in arg.items() if k != "description"} for arg in cmd["arguments"]
@@ -719,6 +721,8 @@ def build_capabilities(
         "quality_version": 2,
         "envelope_status_values": ["success", "error", "dry_run"],
         "data_status_values": ["ok", "partial", "unavailable"],
+        "categories": list(CATEGORIES),
+        "mcp_groups": list(CATEGORIES),
         "commands": sorted(commands, key=lambda cmd: str(cmd["name"])),
     }
     if compact:
@@ -778,6 +782,19 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["input_schema"] = input_json_schema(method)
         capability["python_method"] = method
         capability["mcp_tool"] = method
+    # Category and Python/MCP mapping come from the one catalog table;
+    # every command carries them, with a reason where a mapping is null.
+    category, python_method, mcp_tool, null_reason = COMMAND_CATALOG[name]
+    capability["category"] = category
+    capability["python_method"] = python_method
+    capability["mcp_tool"] = mcp_tool
+    if python_method is None:
+        capability["python_method_reason"] = null_reason
+    if mcp_tool is None:
+        capability["mcp_tool_reason"] = null_reason
+    aliases = [alias for alias, canonical in TOOL_ALIASES.items() if canonical == mcp_tool]
+    if aliases:
+        capability["mcp_tool_aliases"] = aliases
     # Every command declares its possible top-level data.status values;
     # [] means data carries no status. ``statuses`` stays as an alias
     # where it was already published.

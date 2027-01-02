@@ -33,6 +33,7 @@ from onefinance.core.bond import BondInputs
 from onefinance.core.bond_futures_basis import BondFuturesInputs
 from onefinance.core.bond_portfolio import PortfolioInputs
 from onefinance.core.buyer_candidates import BuyerInputs
+from onefinance.core.catalog import CATEGORIES, TOOL_CATEGORIES
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.consensus_sources import CallerEstimate
 from onefinance.core.credit_cost import CreditInputs
@@ -300,6 +301,8 @@ _RESEARCH_TOOLS = frozenset(
         "search_symbols",
         "get_identity",
         "get_ticker_snapshot",
+        "get_snapshot",
+        "get_info",
         "get_quotes",
         "get_quote",
         "get_price_history",
@@ -352,9 +355,20 @@ coverage and exclusions before requesting missing raw evidence.
 
 
 def build_server(
-    client: OneFinanceClient | None = None, *, profile: Literal["full", "research"] = "full"
+    client: OneFinanceClient | None = None,
+    *,
+    profile: Literal["full", "research"] = "full",
+    groups: list[str] | tuple[str, ...] | None = None,
 ) -> MCPServer:
-    """Build the MCP server. A client is created lazily from env/config if not given."""
+    """Build the MCP server. A client is created lazily from env/config if not given.
+
+    ``groups`` optionally restricts registration to those tool categories
+    (see ``onefinance.core.catalog.CATEGORIES``, the same names as
+    ``ofclient capabilities`` categories), so an agent that only needs
+    e.g. technicals does not pay context for the full catalog. The
+    default (``None``) registers everything, as before; ``profile``
+    filtering still applies on top of ``groups``.
+    """
     holder: dict[str, OneFinanceClient] = {}
     if client is not None:
         holder["client"] = client
@@ -366,11 +380,22 @@ def build_server(
 
     if profile not in ("full", "research"):
         raise InvalidArgumentError("Choose the full or research MCP profile.")
+    selected_groups: set[str] | None = None
+    if groups is not None:
+        selected_groups = {group.strip() for group in groups if group.strip()}
+        unknown = selected_groups - set(CATEGORIES)
+        if unknown or not selected_groups:
+            raise InvalidArgumentError("Choose MCP groups from: " + ", ".join(CATEGORIES) + ".")
     instructions = _INSTRUCTIONS + (_RESEARCH_INSTRUCTIONS if profile == "research" else "")
     server = MCPServer(name="onefinance", version=__version__, instructions=instructions)
     register = server.tool(annotations=_READ_ONLY)
 
     def tool[F: Callable[..., Any]](fn: F) -> F:
+        category = TOOL_CATEGORIES.get(fn.__name__)
+        if category is None:
+            raise RuntimeError(f"MCP tool {fn.__name__} has no category in the catalog")
+        if selected_groups is not None and category not in selected_groups:
+            return fn
         if profile == "full" or fn.__name__ in _RESEARCH_TOOLS:
             register(fn)
         return fn
@@ -480,9 +505,111 @@ def build_server(
         return envelope
 
     @tool
+    def get_price_series(
+        symbol: str,
+        start: date,
+        end: date | None = None,
+        adjusted: bool = False,
+        adjusted_ohlc: bool = False,
+        strict: bool = False,
+        cross_check: bool = False,
+        provider: str | None = None,
+        no_cache: bool = False,
+        interval: str = "1d",
+        before: str | None = None,
+        limit: int | None = None,
+        membership: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Price series with coverage metadata, as Python ``get_price_series``.
+
+        Same bars and annotations as get_price_history; ``data`` is the
+        series object (symbol, start, end, bars) and the series metadata
+        (missing sessions, split basis, data_quality, cross_check) is in
+        envelope metadata.
+        """
+        series: list[PriceSeries] = []
+
+        def fetch() -> dict[str, Any]:
+            result = c().get_price_series(
+                symbol,
+                start,
+                end,
+                adjusted=adjusted,
+                adjusted_ohlc=adjusted_ohlc,
+                strict=strict,
+                cross_check=cross_check,
+                provider=provider,
+                no_cache=no_cache,
+                interval=interval,
+                before=before,
+                limit=limit,
+                membership=membership,
+            )
+            series.append(result)
+            return {
+                "symbol": result.symbol,
+                "start": result.start.isoformat(),
+                "end": result.end.isoformat(),
+                "adjusted": result.adjusted,
+                "adjusted_ohlc": result.adjusted_ohlc,
+                "bars": result.records(),
+            }
+
+        envelope = _call("price", fetch)
+        envelope["metadata"].update(series[0].metadata)
+        return envelope
+
+    @tool
+    def get_reference_price_history(
+        symbol: str,
+        start: date,
+        end: date | None = None,
+        exclude: list[str] | None = None,
+        no_cache: bool = False,
+        max_providers: int = 2,
+    ) -> dict[str, Any]:
+        """Daily bars from a provider not in ``exclude``, for cross-checks.
+
+        Tries up to max_providers configured price providers in tier order,
+        each cached under its own provider key. ``data.source`` is null
+        when no other provider answered; ``data.failures`` lists the
+        providers tried with their error codes.
+        """
+        return _call(
+            "price",
+            lambda: c().get_reference_price_history(
+                symbol,
+                start,
+                end,
+                exclude=set(exclude or []),
+                no_cache=no_cache,
+                max_providers=max_providers,
+            ),
+            serialize=lambda r: {
+                "source": r.source,
+                "bars": _dump(r.bars),
+                "failures": r.failures,
+            },
+        )
+
+    @tool
     def get_company_info(symbol: str) -> dict[str, Any]:
         """Company profile including provider symbol, CIK, ISIN and ADR flag when available."""
         return _call("info", lambda: c().get_info(symbol))
+
+    @tool
+    def get_info(
+        symbol: str, no_cache: bool = False, provider: str | None = None
+    ) -> dict[str, Any]:
+        """Company profile for one symbol; canonical name of get_company_info."""
+        return _call("info", lambda: c().get_info(symbol, no_cache=no_cache, provider=provider))
+
+    @tool
+    def get_infos(
+        symbols: list[str], no_cache: bool = False, provider: str | None = None
+    ) -> dict[str, Any]:
+        """Company profiles for several symbols. A failed symbol returns an error row."""
+        return _call("infos", lambda: c().get_infos(symbols, no_cache=no_cache, provider=provider))
 
     @tool
     def get_identity(symbols: list[str], no_cache: bool = False) -> dict[str, Any]:
@@ -1822,6 +1949,54 @@ def build_server(
         )
 
     @tool
+    def get_indicator_series(
+        symbol: str,
+        series: str,
+        start: date | None = None,
+        end: date | None = None,
+        window: int | None = None,
+        cross: str | None = None,
+        macd: str = "12,26,9",
+        histogram_multiplier: int = 2,
+        signal_smoothing: str = "ema",
+        seed: str = "first",
+        ddof: int = 0,
+        vwma_price: str = "close",
+        atr_lookback: int = 60,
+        pivot_width: int = 3,
+        provider: str | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """Dated daily indicators, extrema, crossings and confirmed divergence.
+
+        Canonical name for the series mode of get_indicators. ``series`` is
+        comma-separated, e.g. ema10,ema50,macd,rsi14,atr5. The window limits
+        output only; no live quote is requested.
+        """
+        return _call(
+            "indicators",
+            lambda: c().get_indicator_series(
+                symbol,
+                series,
+                start,
+                end,
+                window=window,
+                cross=cross,
+                macd=macd,
+                histogram_multiplier=histogram_multiplier,
+                signal_smoothing=signal_smoothing,
+                seed=seed,
+                ddof=ddof,
+                vwma_price=vwma_price,
+                atr_lookback=atr_lookback,
+                pivot_width=pivot_width,
+                provider=provider,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.price_metadata,
+        )
+
+    @tool
     def get_news(
         symbol: str | None = None,
         limit: int = 20,
@@ -1928,6 +2103,16 @@ def build_server(
         return _call("holders", lambda: fetch(symbol))
 
     @tool
+    def get_mutual_fund_holders(
+        symbol: str, no_cache: bool = False, provider: str | None = None
+    ) -> dict[str, Any]:
+        """Mutual funds holding the most shares of a stock."""
+        return _call(
+            "holders",
+            lambda: c().get_mutual_fund_holders(symbol, no_cache=no_cache, provider=provider),
+        )
+
+    @tool
     def get_action_history(
         symbol: str,
         start: str,
@@ -2000,6 +2185,42 @@ def build_server(
             "filings",
             lambda: c().get_sec_filings(symbol, form=form, limit=limit),
             quality=lambda rows: filing_history(rows, form, limit),
+        )
+
+    @tool
+    def get_sec_filing_history(
+        symbol: str,
+        form: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        accession: str | None = None,
+        limit: int | None = None,
+        max_archives: int = 8,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """SEC filing history beyond the recent window, with coverage evidence.
+
+        Canonical name for the archive mode of get_sec_filings. Reads the
+        dated SEC archives overlapping since/until, containing accession, or
+        needed to fill limit; check metadata.submissions_coverage for gaps
+        and raise max_archives (up to 50) if request_capped.
+        """
+        from onefinance.core.filing_history import archive_history
+
+        return _call(
+            "filings",
+            lambda: c().get_sec_filing_history(
+                symbol,
+                form=form,
+                since=since,
+                until=until,
+                accession=accession,
+                limit=limit,
+                max_archives=max_archives,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: archive_history(r, form, None if accession or since else limit),
+            serialize=lambda r: _dump(r.filings),
         )
 
     @tool
@@ -2770,6 +2991,29 @@ def build_server(
             ),
             quality=lambda r: r.metadata(),
             serialize=lambda r: r.wire(),
+        )
+
+    @tool
+    def get_snapshot(
+        symbol: str,
+        include_options: bool = True,
+        as_of: str | None = None,
+        claims: list[dict[str, Any]] | None = None,
+        prospectus: bool = False,
+        sections: str | None = None,
+        no_cache: bool = False,
+        thesis: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """One-call overview of a stock; canonical name of get_ticker_snapshot."""
+        return get_ticker_snapshot(
+            symbol,
+            include_options=include_options,
+            as_of=as_of,
+            claims=claims,
+            prospectus=prospectus,
+            sections=sections,
+            no_cache=no_cache,
+            thesis=thesis,
         )
 
     @tool

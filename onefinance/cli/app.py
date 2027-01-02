@@ -8559,6 +8559,15 @@ def mcp(
     profile: str = typer.Option(
         "full", "--profile", help="full or research (peer comparisons, earnings and morning notes)."
     ),
+    groups: str | None = typer.Option(
+        None,
+        "--groups",
+        envvar="OFCLIENT_MCP_GROUPS",
+        help="Comma-separated tool categories to register (default: all). "
+        "Categories match `ofclient capabilities`: market-data, technicals, "
+        "fundamentals, earnings-filings, options, funds-portfolio, "
+        "macro-rates, corporate-research, admin.",
+    ),
     config: str | None = typer.Option(
         os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
     ),
@@ -8571,6 +8580,7 @@ def mcp(
     EXAMPLES
       uvx --from 'onefinance[mcp]' ofclient mcp
       ofclient mcp --profile research
+      ofclient mcp --groups technicals,options
       claude mcp add onefinance -- uvx --from 'onefinance[mcp]' ofclient mcp
     """
     if profile not in ("full", "research"):
@@ -8588,7 +8598,17 @@ def mcp(
     except FinanceError as exc:
         _error_exit("mcp", exc)
         return
-    build_server(client, profile="research" if profile == "research" else "full").run()
+    selected = [group.strip() for group in groups.split(",")] if groups else None
+    try:
+        server = build_server(
+            client,
+            profile="research" if profile == "research" else "full",
+            groups=selected,
+        )
+    except InvalidArgumentError as exc:
+        _error_exit("mcp", exc)
+        return
+    server.run()
 
 
 register_admin_commands(

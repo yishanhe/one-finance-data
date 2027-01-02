@@ -1230,7 +1230,9 @@ def test_capabilities_single_command_and_compact() -> None:
     manifest = json.loads(compact.output)
     assert manifest["compact"] is True
     assert len(manifest["commands"]) == len(json.loads(full.output)["commands"])
-    assert all(set(c) == {"name", "description", "arguments"} for c in manifest["commands"])
+    assert all(
+        set(c) == {"name", "category", "description", "arguments"} for c in manifest["commands"]
+    )
     assert len(compact.output) < len(full.output) // 3
 
 

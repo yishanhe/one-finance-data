@@ -3689,6 +3689,12 @@ against decoded `manifest.inputs_json`. Capture again for old `comps/1` files.
 For peer comparison, earnings and
 morning-note workflows use `ofclient mcp --profile research`. The default
 `ofclient mcp` registers the full catalog.
+To register only some tool categories, pass
+`ofclient mcp --groups technicals,options` (or set
+`OFCLIENT_MCP_GROUPS`). Categories match the `category` field in
+`ofclient capabilities`, which also lists every command's
+`python_method` and `mcp_tool` (null with a reason where there is
+none).
 
 Commands that take an `--inputs`/`--input` JSON packet publish its JSON schema as `input_schema` in `ofclient capabilities <command>`; `--compact` omits schemas. Unknown keys in a packet are rejected with `INVALID_ARGUMENT` naming the key, so a typo cannot silently fall back to a default. MCP tools carry the same schema on their typed `inputs` parameter. A saved `release-guidance` envelope passed to `guidance` may keep its envelope keys around the strict `data` payload.
 Every capabilities entry lists `status_values`: the possible top-level `data.status` completeness values (`ok`/`partial`/`unavailable`, or `[]` when data has no status). The envelope `status` stays `success`/`error`/`dry_run`.

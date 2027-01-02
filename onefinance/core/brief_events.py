@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +47,7 @@ def _stories(articles: list[NewsArticle]) -> list[Row]:
             story["symbols"].append(a.symbol)
         source = dict(
             article_id=a.article_id,
+            revision=a.revision,
             publisher=a.publisher,
             source=a.source,
             link=a.link,
@@ -79,7 +81,8 @@ def news_view(
             try:
                 page = client.get_news(
                     symbol,
-                    1000,
+                    # Read all local matches. Provider request budgets still apply.
+                    sys.maxsize,
                     since=start.isoformat(),
                     until=stop.isoformat(),
                     history=period == "history",

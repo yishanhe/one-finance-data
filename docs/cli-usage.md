@@ -767,10 +767,12 @@ are no events. Failed sources and unavailable views leave other views usable.
   Date-only records stay separate from filings accepted since the close.
   Overnight headlines run from just after the close through the earlier of
   now and the next regular open. Matching article IDs or matching normalized
-  titles within 24 hours share a row with publisher links. The headline
-  limit defaults to 10. Two seven-day windows ending at the close compare
-  observed stories per issuer. A bounded feed can miss stories, so verified
-  counts and the verified change remain null even for an observed zero.
+  titles within 24 hours share a row. Each publication retains its link,
+  article ID and revision for lookup with `news --article-id`. The headline
+  limit defaults to 10 and applies only to overnight rows. Two seven-day
+  windows ending at the close compare all observed stories per issuer.
+  Inspect `views.news.by_symbol.SYMBOL.history.archive` for gaps and caps.
+  Verified counts and the verified change stay null even for an observed zero.
 - With tickers, `performance` compares split-adjusted close returns against
   `--benchmark` (SPY) and one optional `--sector` ETF for the whole list.
   Excess returns are percentage points. Weekly endpoints roll back to US

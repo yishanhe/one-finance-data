@@ -528,10 +528,10 @@ existing ofclient commands and sharing inputs across analyses.
   Resolve R118 IDs within the matching feed. Retain publisher links,
   missing fields and coverage. Bind caller-authorized listings, dated
   figures and attributed quotes to the observed link and revision.
-- [ ] R152 **Morning brief archive counts** (Reuse)
-  Use all observed R134 articles for R068 weekly comparisons. The previous
-  1,000-row page can omit older articles in the prior week. Keep gaps
-  visible and include the revision for R123 lookups.
+- [x] R152 **Morning brief archive counts** (Reuse)
+  Use all observed R134 articles for R068 weekly comparisons, including
+  results beyond the first 1,000. Keep archive gaps visible and include
+  the article revision for R123 lookups.
 - [ ] R128 **Social discussion evidence** (Source)
   Accept authorized feeds or user-supplied posts with source, time and
   issuer attribution. Show daily mention counts, unique contributors,

@@ -138,6 +138,12 @@ def test_news_boundaries_syndication_and_incomplete_history(feeds: Mock) -> None
                 ]
             )
         ]
+        if history and symbol == "DEF":
+            # A busy recent week pushes the prior week past the old 1,000-row page.
+            rows.extend(
+                rows[2].model_copy(update={"title": f"Extra {i}", "link": f"https://wire.org/{i}"})
+                for i in range(1000)
+            )
         return NewsPage(ordered_feed(rows), query)
 
     feeds.get_news.side_effect = articles
@@ -149,6 +155,10 @@ def test_news_boundaries_syndication_and_incomplete_history(feeds: Mock) -> None
     counts = news["by_symbol"]["ABC"]["counts"]
     assert counts["recent_observed"] == counts["prior_observed"] == 1
     assert counts["verified_delta"] is None
+    busy = news["by_symbol"]["DEF"]["counts"]
+    assert (busy["recent_observed"], busy["prior_observed"]) == (1001, 1)
+    assert busy["verified_delta"] is None
+    assert all(p["revision"] for p in news["rows"][1]["publications"])
     assert result.coverage["news"]["status"] == "partial"
 
 

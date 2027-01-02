@@ -635,6 +635,8 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
             watchlist_views=WATCHLIST,
             max_symbols=25,
             rank_scope="watchlist regular session",
+            news_counts="All observed stories in two seven-day windows, subject to archive limits.",
+            news_archive="views.news.by_symbol.SYMBOL.history.archive",
             coverage="coverage.VIEW.status",
         )
     if name == "treasury":

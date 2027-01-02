@@ -12,6 +12,7 @@ from onefinance._clock import get_clock
 from onefinance.core.client import OneFinanceClient
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.models import OptionChain
+from onefinance.core.status import DataStatusValue
 from onefinance.options.chains import fetch_chains
 from onefinance.options.core import _find_gamma_flip, assess_oi_reliability, compute_max_pain
 
@@ -24,7 +25,10 @@ class Wall:
 
 @dataclass(frozen=True)
 class Walls:
-    status: str
+    # Top-level completeness; wall_status keeps the domain reason
+    # (incomplete / unreliable / missing_side / disabled / ...).
+    status: DataStatusValue
+    wall_status: str
     call: Wall | None = None
     put: Wall | None = None
     expirations: tuple[date, ...] = ()
@@ -83,6 +87,7 @@ def option_walls(
     except FinanceError as exc:
         return Walls(
             "unavailable",
+            "unavailable",
             failed=tuple(selected),
             warning=f"Option walls unavailable ({exc.effective_code}).",
         )
@@ -95,6 +100,7 @@ def option_walls(
         or any(c.symbol != symbol or not c.calls or not c.puts for c in chains)
     ):
         return Walls(
+            "partial",
             "incomplete",
             expirations=used,
             failed=tuple(failed),
@@ -108,6 +114,7 @@ def option_walls(
             (x.open_interest or 0) > 0 for c in sample for x in (*c.calls, *c.puts)
         ):
             return Walls(
+                "unavailable",
                 "unreliable",
                 expirations=used,
                 sources=sources,
@@ -136,6 +143,7 @@ def option_walls(
         ):
             flip = _find_gamma_flip(eligible, close, as_of=now.date(), risk_free_rate=None)
     return Walls(
+        "ok" if complete else "partial",
         "ok" if complete else "missing_side",
         call,
         put,

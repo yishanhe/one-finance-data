@@ -40,12 +40,12 @@ from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type Kind = Literal[
     "spin_off",
     "lockup_expiry",
@@ -149,7 +149,7 @@ class Coverage(FinanceModel):
 
 class SpecialSituations(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     as_of: date | None
     events: list[Event]  # Event date ascending, unknown dates last.
     coverage: Coverage
@@ -797,7 +797,7 @@ def build_special_situations(
         )
     if submissions_coverage is not None and not submissions_coverage.request_satisfied:
         notes.append("submissions search was not fully satisfied; see submissions_coverage gaps")
-    status: Status = (
+    status: DataStatusValue = (
         "unavailable"
         if not filings and parsed.include_provider and not parsed.events
         else "partial"

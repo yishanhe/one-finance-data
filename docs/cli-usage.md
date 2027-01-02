@@ -3594,8 +3594,10 @@ ofclient article-detail nasdaq "$PROVIDER_ID" --symbol AAPL
 ofclient article-detail licensed-wire wire-1 --inputs feed.json
 ```
 
-Statuses are `resolved_versioned`, `resolved_without_revisions`,
-`metadata_only_revisions_unavailable`, `not_found_in_feed` and
+Top-level `data.status` is completeness (`ok`, `partial` or
+`unavailable`); the domain value is `detail_status`:
+`resolved_versioned`, `resolved_without_revisions`,
+`metadata_only_revisions_unavailable`, `not_found_in_feed` or
 `feed_unavailable`. A caller feed JSON declares `feed_id`,
 `source`, `license`, optional `license_url` and
 `revisions_available`, plus `rows` of article versions
@@ -3689,6 +3691,7 @@ morning-note workflows use `ofclient mcp --profile research`. The default
 `ofclient mcp` registers the full catalog.
 
 Commands that take an `--inputs`/`--input` JSON packet publish its JSON schema as `input_schema` in `ofclient capabilities <command>`; `--compact` omits schemas. Unknown keys in a packet are rejected with `INVALID_ARGUMENT` naming the key, so a typo cannot silently fall back to a default. MCP tools carry the same schema on their typed `inputs` parameter. A saved `release-guidance` envelope passed to `guidance` may keep its envelope keys around the strict `data` payload.
+Every capabilities entry lists `status_values`: the possible top-level `data.status` completeness values (`ok`/`partial`/`unavailable`, or `[]` when data has no status). The envelope `status` stays `success`/`error`/`dry_run`.
 
 ## Checking the issuer
 

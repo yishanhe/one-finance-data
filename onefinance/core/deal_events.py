@@ -31,12 +31,12 @@ from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type StepKind = Literal[
     "announced",
     "amended",
@@ -176,7 +176,7 @@ class Coverage(FinanceModel):
 
 class PublicDealEvents(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     deals: list[Deal]
     timeline: list[DealStep]  # all steps, chronological, paged
     supplements: list[Supplement]
@@ -783,7 +783,7 @@ def build_public_deal_events(
     steps.sort(key=lambda s: (s.filing_date, s.accession or ""))
     deals = _group_deals(steps)
     page = steps[offset : offset + limit]
-    status: Status = (
+    status: DataStatusValue = (
         "unavailable"
         if not filings and parsed.include_provider
         else "partial"

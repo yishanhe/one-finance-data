@@ -32,12 +32,12 @@ from pydantic import Field, model_validator
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
+from onefinance.core.status import PartialDataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Amount = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial"]
 
 # FRED ICE swap rates, verified live 2027-01-02 to end 2016-10-28.
 _DSWP = {2.0: "DSWP2", 5.0: "DSWP5", 10.0: "DSWP10", 30.0: "DSWP30"}
@@ -194,7 +194,7 @@ class FloatingAssumption(FinanceModel):
 
 
 class SwapCurveReport(FinanceModel):
-    status: Status
+    status: PartialDataStatusValue
     curve: CurveSourceInfo
     conventions: Conventions
     conventions_note: str

@@ -32,6 +32,7 @@ from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import Currency, FinanceModel
 from onefinance.core.research import Budget, calculate_research, collect_research, research_symbols
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -39,7 +40,6 @@ if TYPE_CHECKING:
 
 Label = Annotated[str, Field(min_length=1)]
 Amount = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 # Metric universe shared by the private company and its public peers.
 # name -> (basis for a 12-month annual private period, unit)
@@ -338,7 +338,7 @@ class PrivacyBlock(FinanceModel):
 
 
 class PrivateBenchmark(FinanceModel):
-    status: Status
+    status: DataStatusValue
     company: PrivateCompany
     statements: list[PrivateStatement]
     latest_period: str

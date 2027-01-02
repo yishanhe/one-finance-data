@@ -11,6 +11,7 @@ from typing import Any
 from onefinance.audit._capture import current_metadata
 from onefinance.core.errors import FinanceError
 from onefinance.core.quality import Statement
+from onefinance.core.status import EnvelopeStatus
 
 
 def statement_records(rows: list[Statement], citations: bool) -> list[dict[str, Any]]:
@@ -81,7 +82,7 @@ def make_envelope(command: str, data: Any, metadata: dict[str, Any]) -> dict[str
     """
     return {
         "schema_version": "1.0",
-        "status": "success",
+        "status": EnvelopeStatus.SUCCESS.value,
         "command": command,
         "data": data,
         "metadata": {**provenance(data), **current_metadata(), **metadata},
@@ -92,7 +93,7 @@ def make_error_envelope(command: str, error: FinanceError) -> dict[str, Any]:
     """Build a standard error response envelope."""
     return {
         "schema_version": "1.0",
-        "status": "error",
+        "status": EnvelopeStatus.ERROR.value,
         "command": command,
         "error": error.to_dict(),
         **({"metadata": meta} if (meta := current_metadata()) else {}),
@@ -111,7 +112,7 @@ def make_batch_error(
     return {
         "command": command,
         "schema_version": "1.0",
-        "status": "error",
+        "status": EnvelopeStatus.ERROR.value,
         "error": {
             "code": "ALL_PROVIDERS_FAILED",
             "effective_code": effective.pop() if len(effective) == 1 else "MIXED_FAILURES",
@@ -128,7 +129,7 @@ def make_batch_error(
 def make_dry_run_envelope(command: str, plan: dict[str, Any]) -> dict[str, Any]:
     """Build a dry-run response envelope."""
     return {
-        "status": "dry_run",
+        "status": EnvelopeStatus.DRY_RUN.value,
         "command": command,
         "plan": plan,
     }

@@ -344,4 +344,4 @@ def register_admin_commands(
         )
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(default_config_template())
-        print_json({"status": "created", "path": str(destination)})
+        print_json({"status": "ok", "action_status": "created", "path": str(destination)})

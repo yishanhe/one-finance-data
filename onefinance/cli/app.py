@@ -3492,7 +3492,8 @@ def options_walls(
     """Find the largest call OI above and put OI below the latest completed close.
 
     Aggregate open interest by strike for the supplied symbol without chart
-    proxies. Check data.status and data.warning for missing or unreliable chains.
+    proxies. Check data.status (ok/partial/unavailable), data.wall_status
+    and data.warning for missing or unreliable chains.
     """
     from dataclasses import asdict
 

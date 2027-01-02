@@ -138,14 +138,19 @@ def test_incomplete_unreliable_and_missing_chains() -> None:
     client.get_option_chain.side_effect = partial
     partial_result = option_walls(client, "QQQ", 100)
     assert partial_result.call is None and partial_result.put is None
-    assert partial_result.status == "incomplete" and "private" not in repr(partial_result)
+    assert (
+        partial_result.status == "partial"
+        and partial_result.wall_status == "incomplete"
+        and "private" not in repr(partial_result)
+    )
     client.get_options_expirations.return_value = [exp]
     client.get_option_chain.side_effect = None
     bad = OptionContract(contract_symbol="x", strike=102, volume=15000, open_interest=1)
     client.get_option_chain.return_value = _chain(exp).model_copy(
         update={"calls": [bad], "puts": [bad]}
     )
-    assert option_walls(client, "QQQ", 100).status == "unreliable"
+    unreliable = option_walls(client, "QQQ", 100)
+    assert unreliable.status == "unavailable" and unreliable.wall_status == "unreliable"
 
 
 @freeze_time("2026-12-29 15:00:00")

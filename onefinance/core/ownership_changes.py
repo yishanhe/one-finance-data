@@ -45,6 +45,7 @@ from onefinance.core.models import (
     SecFullTextResult,
     SecSubmissionsCoverage,
 )
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -52,7 +53,6 @@ if TYPE_CHECKING:
 
 Label = Annotated[str, Field(min_length=1)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 # 13F values are reported in dollars for filings submitted from
 # 2023-01-03 (periods ending 2022-12-31 onward); earlier tables state
@@ -206,7 +206,7 @@ class OwnershipChanges(FinanceModel):
     symbol: str | None
     manager_cik: str | None
     cusip: str | None
-    status: Status
+    status: DataStatusValue
     quarters: list[QuarterSummary]
     positions: list[Position]
     total_positions: int
@@ -1200,7 +1200,7 @@ def build_ownership_changes(
     if cusip is not None and manager_cik is None and not fts_positions:
         missing.append("13F full-text sample: no sampled position for the cusip")
 
-    status: Status = (
+    status: DataStatusValue = (
         "ok"
         if (periods or beneficial) and not missing and not errors
         else "partial"

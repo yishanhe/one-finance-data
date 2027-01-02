@@ -3572,6 +3572,7 @@ error-level finding: reinstall so PATH matches (for a checkout,
 Agents and scripts can depend on the CLI and MCP output contract:
 
 - The envelope fields (`schema_version`, `status`, `command`, `data`, `metadata`, `error`), error `code` strings, and exit codes do not change within a `schema_version`.
+- Status has two vocabularies: the envelope `status` is `success`, `error` or `dry_run`; a top-level `data.status`, where present, is data completeness — `ok`, `partial` or `unavailable` (some endpoints only `ok`/`partial`). `ofclient capabilities` lists each command's `status_values` (`[]` when data carries no status). Domain values that used to sit in top-level `status` moved to named siblings: `detail_status` (article-detail), `catalog_status` (macro-series), `wall_status` (options-walls) and `action_status` (config init, audit truncate). Field-level statuses keep their domain values.
 - New fields, new metadata keys, and new commands or tools can be added at any time. Ignore keys you do not know.
 - A change that removes or renames a field, or changes its type or meaning, increments `schema_version`.
 

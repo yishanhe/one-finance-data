@@ -18,7 +18,7 @@ EBITDA when the caller omits it. No investment conclusion is made.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import Field
 
@@ -26,12 +26,12 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import CashFlow, FinanceModel, IncomeStatement
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 
 class TrancheInput(FinanceModel):
@@ -173,7 +173,7 @@ class Reconciliation(FinanceModel):
 
 class LboScenarios(FinanceModel):
     symbol: str | None
-    status: Status
+    status: DataStatusValue
     entry_enterprise_value: float | None
     entry_ebitda: float | None
     entry_ebitda_basis: str
@@ -729,7 +729,7 @@ def build_lbo_scenarios(
         "amortisation for DSCR); lender definitions may differ",
     ]
     if base["entry_ev"] is None or ebitda is None:
-        status: Status = "unavailable" if base["entry_ev"] is None else "partial"
+        status: DataStatusValue = "unavailable" if base["entry_ev"] is None else "partial"
     elif (
         not base["feasible"]
         or balanced is not True

@@ -40,6 +40,7 @@ from pydantic import AwareDatetime, Field
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, NewsArticle
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -197,7 +198,10 @@ type EvidenceKind = Literal["versioned_detail", "detail_without_revisions", "met
 
 
 class ArticleDetail(FinanceModel):
-    status: DetailStatus
+    # Top-level completeness (ok/partial/unavailable); the domain value
+    # that used to live here is preserved as detail_status.
+    status: DataStatusValue
+    detail_status: DetailStatus
     feed: str
     article_id: str
     origin: str
@@ -218,7 +222,7 @@ class ArticleDetail(FinanceModel):
         return dict(
             sources=self.sources,
             rows=self.revision_count,
-            data_quality="complete" if self.status == "resolved_versioned" else "partial",
+            data_quality="complete" if self.detail_status == "resolved_versioned" else "partial",
         )
 
 
@@ -321,7 +325,14 @@ def resolve_article_detail(
         else ["article"]
     )
     return ArticleDetail(
-        status=status,
+        status=(
+            "ok"
+            if status == "resolved_versioned"
+            else "unavailable"
+            if status in {"not_found_in_feed", "feed_unavailable"}
+            else "partial"
+        ),
+        detail_status=status,
         feed=adapter.feed_id,
         article_id=article_id,
         origin=adapter.origin,

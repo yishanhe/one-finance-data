@@ -33,13 +33,13 @@ from onefinance._clock import get_clock
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import Currency, FinanceModel
+from onefinance.core.status import PartialDataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
 Amount = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial"]
 type DayCount = Literal["30/360", "ACT/ACT", "ACT/360", "ACT/365"]
 
 KEY_TENORS = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0]
@@ -239,7 +239,7 @@ class CallAnalysis(FinanceModel):
 
 
 class BondRelativeValue(FinanceModel):
-    status: Status
+    status: PartialDataStatusValue
     mode: str
     constructed: bool
     identifier: IdentifierResolution | None

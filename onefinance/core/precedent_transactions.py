@@ -29,12 +29,12 @@ from onefinance.core.comps import _percentile
 from onefinance.core.errors import FinanceError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type DealStatus = Literal["announced", "closed", "terminated", "unknown"]
 
 
@@ -151,7 +151,7 @@ class Coverage(FinanceModel):
 
 
 class PrecedentTransactions(FinanceModel):
-    status: Status
+    status: DataStatusValue
     deals: list[DealRow]
     summary: dict[str, MetricStats]
     sampling_bias: SamplingBias
@@ -842,7 +842,7 @@ def build_precedent_transactions(
     ]
     complete = sum(1 for r in rows if r.complete)
     errors = {f"{row.target_name}:{key}": code for row in rows for key, code in row.errors.items()}
-    status: Status = (
+    status: DataStatusValue = (
         "ok"
         if complete == len(rows) and not errors
         else "partial"

@@ -35,12 +35,12 @@ from onefinance.core.bond import BondTerms, build_bond_relative_value
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
+from onefinance.core.status import PartialDataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Amount = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial"]
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ class BasisHistorySummary(FinanceModel):
 
 
 class BondFuturesBasisReport(FinanceModel):
-    status: Status
+    status: PartialDataStatusValue
     futures: FuturesInfo
     valuation_date: date
     delivery_date: date

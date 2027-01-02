@@ -26,12 +26,12 @@ from onefinance.core.exhibits import document
 from onefinance.core.filing_grid import Grid, grids
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 
 class Supplement(FinanceModel):
@@ -167,7 +167,7 @@ class RelatedParty(FinanceModel):
 
 class ProxyGovernance(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     filing: FilingRef | None
     leadership: Leadership
     directors: list[Director]
@@ -1068,7 +1068,7 @@ def parse_proxy(
     if related.has_disclosed_transactions is None:
         missing.append(f"related_party: {related.reason}")
     missing.extend(f"leadership.{name}" for name in leadership.missing)
-    status: Status = "ok" if not missing else "partial"
+    status: DataStatusValue = "ok" if not missing else "partial"
     return ProxyGovernance(
         symbol=symbol,
         status=status,

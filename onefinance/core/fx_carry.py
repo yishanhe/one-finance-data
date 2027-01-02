@@ -54,6 +54,7 @@ from pydantic import Field, model_validator
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
+from onefinance.core.status import PartialDataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -239,7 +240,7 @@ class ScenarioRow(FinanceModel):
 
 
 class FxCarryReport(FinanceModel):
-    status: Literal["ok", "partial"]
+    status: PartialDataStatusValue
     pair: str
     base_currency: str
     quote_currency: str
@@ -756,7 +757,7 @@ def build_fx_carry(
 
     if parsed.illustrative:
         disclosures.append("illustrative: caller inputs are not market data.")
-    status: Literal["ok", "partial"] = "partial" if missing else "ok"
+    status: PartialDataStatusValue = "partial" if missing else "ok"
     return FxCarryReport(
         status=status,
         pair=f"{base}{quote}",

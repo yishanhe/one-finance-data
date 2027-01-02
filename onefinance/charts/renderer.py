@@ -866,9 +866,9 @@ def _figure_labels(
             else f"Option OI   ·   {len(walls.expirations)} expirations"
         )
         info += f"   {walls.expirations[0]:%m/%d} – {walls.expirations[-1]:%m/%d}"
-    elif walls.status == "disabled":
+    elif walls.wall_status == "disabled":
         info = "期权墙已关闭" if zh else "Options disabled"
-    elif walls.status == "missing_side":
+    elif walls.wall_status == "missing_side":
         info = "部分期权墙缺失" if zh else "Incomplete option walls"
     else:
         info = "期权数据不可用 · 未绘制期权墙" if zh else "Option data unavailable · Walls omitted"

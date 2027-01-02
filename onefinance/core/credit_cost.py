@@ -41,12 +41,12 @@ from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.exhibits import document
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling, SecSubmissionsCoverage
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 # bucket -> (label, OAS code, effective-yield code). Verified live
 # 2027-01-02 against fredgraph.csv (latest obs 2026-12-30).
@@ -227,7 +227,7 @@ class Coverage(FinanceModel):
 
 class CreditDebtCost(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     as_of: date | None
     market_cost: MarketCost
     accounting_cost: list[AccountingCostRow]  # newest first
@@ -879,7 +879,7 @@ def build_credit_debt_cost(
         ),
         bond_trades=trade_rows,
     )
-    status: Status = (
+    status: DataStatusValue = (
         "unavailable"
         if parsed.include_provider and not proxies and not accounting and not timeline
         else "partial"

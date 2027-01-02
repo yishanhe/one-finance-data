@@ -181,7 +181,9 @@ def register_audit_commands(
             path = log.path
             log.clear()
             log.close()
-            print_json({"status": "truncated", "path": str(path) if path else None})
+            print_json(
+                {"status": "ok", "action_status": "truncated", "path": str(path) if path else None}
+            )
         except FinanceError as exc:
             error_exit("audit truncate", exc)
 

@@ -34,6 +34,7 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, IncomeStatement
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
 Label = Annotated[str, Field(min_length=1)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 
 class CallerAmount(FinanceModel):
@@ -198,7 +198,7 @@ class Assumption(FinanceModel):
 class Economics(FinanceModel):
     basis: Literal["blended", "cohort"]
     label: str
-    status: Status
+    status: DataStatusValue
     arpu_monthly: float | None
     gross_margin: float | None
     cac: float | None
@@ -258,7 +258,7 @@ class ConcentrationRisk(FinanceModel):
 
 class UnitEconomics(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     conventions: list[str]
     disclosed: Disclosed
     assumptions: list[Assumption]
@@ -444,7 +444,7 @@ def _economics(
             if share < 0.9:
                 notes.append(f"horizon LTV captures {share:.1%} of infinite-horizon LTV")
     truncated = survival is not None and tail_monthly_churn is None
-    status: Status = (
+    status: DataStatusValue = (
         "ok" if not missing and ltv_horizon is not None and not truncated else "partial"
     )
     if ltv_horizon is None and payback_simple is None:
@@ -1045,7 +1045,7 @@ def build_unit_economics(
             f"No disclosed or caller unit-economics inputs for {symbol}"
             + (f" (errors: {errors})" if errors else "")
         )
-    status: Status = (
+    status: DataStatusValue = (
         "ok"
         if blended is not None
         and blended.status == "ok"

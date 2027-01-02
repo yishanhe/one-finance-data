@@ -48,6 +48,7 @@ from pydantic import Field, model_validator
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel
+from onefinance.core.status import PartialDataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -264,7 +265,7 @@ class FundingCoverage(FinanceModel):
 
 
 class FundingHistoryReport(FinanceModel):
-    status: Literal["ok", "partial"]
+    status: PartialDataStatusValue
     as_of: date | None
     rounds: list[FundingRound]
     recipients: list[RecipientSummary]

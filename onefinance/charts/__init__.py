@@ -235,9 +235,13 @@ def render_chart(
         )
     )
     if no_walls:
-        walls = Walls("disabled")
+        walls = Walls("unavailable", "disabled")
     elif as_of or series.metadata["split_after_last_bar"]:
-        walls = Walls("unavailable", warning="Current options cannot be paired with this snapshot.")
+        walls = Walls(
+            "unavailable",
+            "unavailable",
+            warning="Current options cannot be paired with this snapshot.",
+        )
     else:
         walls = option_walls(
             client,

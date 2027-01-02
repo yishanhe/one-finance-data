@@ -39,13 +39,13 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, ShortInterest
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
-type Status = Literal["ok", "partial", "unavailable"]
 
 # FINRA Rule 4560: compiled short interest is provided for publication
 # on the 7th business day after the reporting settlement date.
@@ -140,7 +140,7 @@ class Coverage(FinanceModel):
 
 class ShortPositioning(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     as_of: date
     rows: list[TrendRow]  # Settlement-date ascending.
     borrow_fees: list[CallerBorrowFee]  # Caller only, kept separate.
@@ -420,7 +420,7 @@ def build_short_positioning(
         "stays null and caller fees are listed separately",
     ]
     if not rows:
-        status: Status = "unavailable"
+        status: DataStatusValue = "unavailable"
     elif errors or excluded or len(rows) < 2:
         status = "partial"
     else:

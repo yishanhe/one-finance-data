@@ -592,6 +592,21 @@ _EXAMPLES: dict[str, list[str]] = {
     "providers check": ["ofclient providers check", "ofclient providers check --ping"],
 }
 
+# Possible top-level ``data.status`` values per command (see
+# onefinance.core.status). Commands not listed have no top-level data
+# status; their status_values is []. Narrower ok/partial lists are the
+# endpoints that never answer unavailable.
+_STATUS_VALUES: dict[str, list[str]] = {
+    "article-detail": ["ok", "partial", "unavailable"],
+    "macro-series": ["ok", "partial", "unavailable"],
+    "market-top": ["ok", "partial"],
+    "options-walls": ["ok", "partial", "unavailable"],
+    "sotp": ["ok", "partial", "unavailable"],
+    "vol-surface": ["ok", "partial", "unavailable"],
+    "config init": ["ok"],
+    "audit truncate": ["ok"],
+}
+
 _ARGUMENT_OVERLAYS: dict[tuple[str, str], dict[str, Any]] = {
     ("stage", "--maturity"): {"type": "enum", "allowed": ["early", "middle", "late"]},
     ("patterns", "--timeframe"): {"type": "enum", "allowed": ["daily", "weekly", "both"]},
@@ -702,6 +717,8 @@ def build_capabilities(
     manifest: dict[str, Any] = {
         "schema_version": "1.0",
         "quality_version": 2,
+        "envelope_status_values": ["success", "error", "dry_run"],
+        "data_status_values": ["ok", "partial", "unavailable"],
         "commands": sorted(commands, key=lambda cmd: str(cmd["name"])),
     }
     if compact:
@@ -761,6 +778,13 @@ def _command_capability(name: str, command: Command) -> dict[str, Any]:
         capability["input_schema"] = input_json_schema(method)
         capability["python_method"] = method
         capability["mcp_tool"] = method
+    # Every command declares its possible top-level data.status values;
+    # [] means data carries no status. ``statuses`` stays as an alias
+    # where it was already published.
+    status_values = capability.get("statuses") or _STATUS_VALUES.get(name, [])
+    capability["status_values"] = status_values
+    if status_values:
+        capability["statuses"] = status_values
     if any(arg["name"] == "--summary" for arg in capability["arguments"]):
         capability["field_selection"] = dict(
             root="data", separator=",", wildcard="*", after_summary=True, metadata="fields"
@@ -2544,7 +2568,8 @@ def _output_contract(name: str) -> dict[str, Any]:
                 article_fields=describe(FeedArticleRow)["fields"],
                 version_fields=describe(ArticleVersion)["fields"],
                 provider_feeds=list(PROVIDER_FEEDS),
-                statuses=[
+                statuses=["ok", "partial", "unavailable"],
+                detail_status_values=[
                     "resolved_versioned",
                     "resolved_without_revisions",
                     "metadata_only_revisions_unavailable",
@@ -2999,7 +3024,7 @@ def _output_contract(name: str) -> dict[str, Any]:
             "levels trendlines file layout bars averages"
         ),
         "options-walls": (
-            "symbol as_of close status call put secondary_call secondary_put profile "
+            "symbol as_of close status wall_status call put secondary_call secondary_put profile "
             "max_pain gamma_flip expirations failed sources fetched_at warning"
         ),
         "vcp": technical_fields
@@ -3032,9 +3057,9 @@ def _output_contract(name: str) -> dict[str, Any]:
         "version": "version schema_version",
         "doctor": "healthy executable summary active_providers fallback_order findings",
         "audit path": "path enabled",
-        "audit truncate": "status path",
+        "audit truncate": "status action_status path",
         "cache stats": "entries size_mb size_limit_bytes hits misses hit_rate provider_usage",
-        "config init": "status path",
+        "config init": "status action_status path",
         "config show": "tiers cache cooldown",
         "providers status": "<provider>",
         "providers budget": "day_start_utc audit_enabled providers",

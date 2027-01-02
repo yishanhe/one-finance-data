@@ -23,6 +23,7 @@ from onefinance._clock import get_clock
 from onefinance.cache.manager import last_expected_session
 from onefinance.core.errors import InsufficientDataError, InvalidArgumentError
 from onefinance.core.models import FinanceModel, OptionChain, OptionContract, Quote
+from onefinance.core.status import DataStatusValue
 from onefinance.options.atm import ET, atm_pair, expiry_days
 from onefinance.options.chains import fetch_chains
 from onefinance.options.greeks import sensitivities
@@ -103,7 +104,7 @@ class ConstantMaturity(FinanceModel):
 
 class VolatilitySurface(FinanceModel):
     symbol: str
-    status: str  # ok, partial or unavailable
+    status: DataStatusValue
     spot: float
     spot_time: datetime
     spot_source: str

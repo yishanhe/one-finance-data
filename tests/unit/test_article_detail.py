@@ -63,7 +63,7 @@ def build(feed: str, article_id: str, inputs: Any = FEED, client: Any = None) ->
 
 def test_caller_feed_versioned_evidence_latest_wins() -> None:
     r = build("licensed-wire", "wire-1")
-    assert r.status == "resolved_versioned"
+    assert r.detail_status == "resolved_versioned" and r.status == "ok"
     assert r.evidence_kind == "versioned_detail"
     assert r.origin == "caller_authorized_feed_detail"
     assert r.article.title == "Corrected version"
@@ -79,7 +79,7 @@ def test_caller_feed_versioned_evidence_latest_wins() -> None:
 def test_revisions_unavailable_flagged_not_versioned() -> None:
     feed = {**FEED, "revisions_available": False}
     r = build("licensed-wire", "wire-2", inputs=feed)
-    assert r.status == "resolved_without_revisions"
+    assert r.detail_status == "resolved_without_revisions" and r.status == "partial"
     assert r.evidence_kind == "detail_without_revisions"
     assert "revisions_unavailable_from_publisher" in r.flags
     assert "body_unavailable" in r.flags
@@ -89,7 +89,7 @@ def test_revisions_unavailable_flagged_not_versioned() -> None:
 
 def test_not_found_in_feed() -> None:
     r = build("licensed-wire", "wire-99")
-    assert r.status == "not_found_in_feed"
+    assert r.detail_status == "not_found_in_feed" and r.status == "unavailable"
     assert r.article is None
     assert r.revision_count == 0
 
@@ -153,7 +153,7 @@ def test_provider_feed_metadata_only_flagged() -> None:
     client = FakeNewsClient([article("native-1"), article("native-2")])
     r = build("nasdaq", "native-1", inputs=None, client=client)
     assert client.calls[0]["provider"] == "nasdaq"
-    assert r.status == "metadata_only_revisions_unavailable"
+    assert r.detail_status == "metadata_only_revisions_unavailable" and r.status == "partial"
     assert r.evidence_kind == "metadata_only"
     assert r.origin == "provider_feed_metadata"
     assert r.article.revision is None
@@ -167,13 +167,13 @@ def test_provider_id_from_other_feed_not_resolved() -> None:
     # Same native ID present only under a different source: no match.
     client = FakeNewsClient([article("native-1", source="yfinance")])
     r = build("nasdaq", "native-1", inputs=None, client=client)
-    assert r.status == "not_found_in_feed"
+    assert r.detail_status == "not_found_in_feed" and r.status == "unavailable"
 
 
 def test_provider_feed_unavailable_status() -> None:
     client = FakeNewsClient(ProviderError("NETWORK_ERROR", "offline", provider="nasdaq"))
     r = build("nasdaq", "native-1", inputs=None, client=client)
-    assert r.status == "feed_unavailable"
+    assert r.detail_status == "feed_unavailable" and r.status == "unavailable"
     assert r.error_code is not None
     assert "feed_unavailable" in r.flags
 

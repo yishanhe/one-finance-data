@@ -52,7 +52,9 @@ if TYPE_CHECKING:
 Label = Annotated[str, Field(min_length=1)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 type Classification = Literal["bank", "reit", "software", "other"]
-type Status = Literal["ok", "partial", "unavailable", "unsuitable"]
+# Field-level metric status: "unsuitable" is domain vocabulary, not
+# top-level data completeness (see onefinance.core.status).
+type MetricStatus = Literal["ok", "partial", "unavailable", "unsuitable"]
 
 CLASSIFICATIONS: tuple[str, ...] = ("bank", "reit", "software", "other")
 
@@ -142,7 +144,7 @@ class SectorValuationInputs(FinanceModel):
 
 class SectorMetric(FinanceModel):
     name: str
-    status: Status
+    status: MetricStatus
     value: float | None
     unit: str | None  # "x", "percent", "points" or a currency code.
     formula: str
@@ -204,7 +206,7 @@ def classify(profile: CompanyInfo | None) -> Classification:
 
 def _metric(
     name: str,
-    status: Status,
+    status: MetricStatus,
     value: float | None,
     unit: str | None,
     formula: str,
@@ -474,7 +476,7 @@ def _bank_metrics(
                 source=source,
             )
     else:
-        status: Status = "partial" if tbv_missing else "ok"
+        status: MetricStatus = "partial" if tbv_missing else "ok"
         if shares:
             out["tangible_book_per_share"] = _metric(
                 "tangible_book_per_share",
@@ -696,7 +698,7 @@ def _reit_metrics(
                 definition=definition,
             )
     else:
-        status: Status = "partial" if ffo_missing else "ok"
+        status: MetricStatus = "partial" if ffo_missing else "ok"
         out["ffo"] = _metric(
             "ffo",
             status,

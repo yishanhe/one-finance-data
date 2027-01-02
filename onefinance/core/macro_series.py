@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from onefinance.core.errors import InvalidArgumentError
 from onefinance.core.models import FinanceModel
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
@@ -723,7 +724,10 @@ class MacroSeries(FinanceModel):
     source_agency: str | None
     license: str | None
     attribution: str | None
-    status: str
+    # Top-level completeness; the catalog value (active /
+    # unavailable_licensing / direct_fred_code) is catalog_status.
+    status: DataStatusValue
+    catalog_status: str
     transform: str
     transform_formula: str
     transformed_unit: str | None
@@ -996,7 +1000,14 @@ def build_macro_series(
         source_agency=entry.source_agency if entry else None,
         license=entry.license if entry else None,
         attribution=entry.attribution if entry else None,
-        status=entry.status if entry else "direct_fred_code",
+        status=(
+            "unavailable"
+            if entry and entry.status == "unavailable_licensing"
+            else "ok"
+            if entry
+            else "partial"
+        ),
+        catalog_status=entry.status if entry else "direct_fred_code",
         transform=transform,
         transform_formula=formula,
         transformed_unit=transformed_unit,

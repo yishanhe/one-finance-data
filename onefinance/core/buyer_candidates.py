@@ -27,12 +27,12 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CashFlow, FinanceModel, IncomeStatement
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type CandidateSource = Literal["disclosed_peer", "adjacent", "caller", "provider_peer"]
 
 
@@ -136,7 +136,7 @@ class Coverage(FinanceModel):
 
 class BuyerCandidates(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     target: TargetProfile
     candidates: list[CandidateRow]  # ranked first, unranked last
     coverage: Coverage
@@ -637,7 +637,7 @@ def build_buyer_candidates(
     )
     ranked = [row.model_copy(update={"rank": i}) for i, row in enumerate(ranked, start=1)]
     ordered = ranked + [r for r in rows if r.composite_score is None]
-    status: Status = (
+    status: DataStatusValue = (
         "ok"
         if ranked and all(r.completeness == 1 for r in ranked) and not errors
         else "partial"

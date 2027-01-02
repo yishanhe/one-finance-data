@@ -25,12 +25,12 @@ from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import FinanceError, InvalidArgumentError
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, IncomeStatement
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type Basis = Literal["ltm", "annual", "ntm", "caller"]
 
 
@@ -157,7 +157,7 @@ class SensitivityCell(FinanceModel):
 class MergerAnalysis(FinanceModel):
     buyer_symbol: str
     target_symbol: str
-    status: Status
+    status: DataStatusValue
     buyer: PartyRow
     target: PartyRow
     alignment: Alignment
@@ -639,7 +639,7 @@ def build_merger_analysis(
         limitations.append("buyer standalone EPS is nonpositive; accretion % is null")
 
     if base["pf_eps"] is None:
-        status: Status = "unavailable" if base["equity_pp"] is None else "partial"
+        status: DataStatusValue = "unavailable" if base["equity_pp"] is None else "partial"
     elif aligned is not True or missing_pf or errors:
         status = "partial"
     else:

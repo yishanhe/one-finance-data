@@ -41,12 +41,12 @@ from onefinance.core.exhibits import document
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import FinanceModel, SecFiling
 from onefinance.core.segments import SegmentPeriod, segment_periods
+from onefinance.core.status import DataStatusValue
 
 if TYPE_CHECKING:
     from onefinance.core.client import OneFinanceClient
 
 Label = Annotated[str, Field(min_length=1)]
-type Status = Literal["ok", "partial", "unavailable"]
 type Grade = Literal["documented_dollar", "text_mention_only", "no_evidence"]
 type RelKind = Literal["customer", "supplier", "competitor"]
 
@@ -260,7 +260,7 @@ class Coverage(FinanceModel):
 
 class ThemeExposure(FinanceModel):
     symbol: str
-    status: Status
+    status: DataStatusValue
     themes: list[ThemeRow]
     market_sizes: list[MarketSizeRow]
     growth_series: list[GrowthSeries]
@@ -908,7 +908,7 @@ def build_theme_exposure(
         or any(t.unmatched_segment_members or t.unmatched_geography_members for t in themes)
         or any(r.implied.status != "aligned" for r in market_rows)
     )
-    status: Status = (
+    status: DataStatusValue = (
         "unavailable"
         if parsed.include_provider and not docs and not themes and not market_rows
         else "partial"

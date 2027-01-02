@@ -33,6 +33,7 @@ from onefinance.core.errors import FinanceError, InsufficientDataError, InvalidA
 from onefinance.core.input_schemas import parse_inputs
 from onefinance.core.models import BalanceSheet, CompanyInfo, FinanceModel, Quote
 from onefinance.core.segments import SegmentPeriod
+from onefinance.core.status import DataStatusValue
 from onefinance.core.valuation import load_balance
 
 if TYPE_CHECKING:
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
 Label = Annotated[str, Field(min_length=1)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 type Method = Literal["ev_to_sales", "ev_to_operating_income", "ev_to_ebitda", "fixed_value"]
-type Status = Literal["ok", "partial", "unavailable"]
 
 
 class SegmentAssumption(FinanceModel):
@@ -114,7 +114,7 @@ class SegmentValue(FinanceModel):
     ownership_source: str | None
     peers: list[str]
     value: float | None
-    status: Status
+    status: DataStatusValue
     reason: str | None
     source: str | None
     definition: str | None
@@ -141,7 +141,7 @@ class Reconciliation(FinanceModel):
 
 class NetDebt(FinanceModel):
     value: float | None
-    status: Status
+    status: DataStatusValue
     basis: str
     debt: float | None
     debt_formula: str | None
@@ -172,7 +172,7 @@ class SumOfParts(FinanceModel):
     reconciliation: list[Reconciliation]
     corporate_expense: float | None
     corporate_value: float | None
-    corporate_status: Status
+    corporate_status: DataStatusValue
     corporate_reason: str | None
     corporate_source: str | None
     corporate_definition: str | None
@@ -181,7 +181,7 @@ class SumOfParts(FinanceModel):
     net_debt: NetDebt
     equity_value: float | None
     known_components_total: float | None
-    status: Status
+    status: DataStatusValue
     missing: list[str]
     price: float | None
     market_cap: float | None
@@ -539,7 +539,7 @@ def build_sotp(
                 # corporate costs are allocated, there is no second charge.
                 corporate_expense = 0.0
     corporate_value: float | None = None
-    corporate_status: Status = "unavailable"
+    corporate_status: DataStatusValue = "unavailable"
     corporate_reason: str | None = None
     if corporate_expense is None:
         corporate_reason = (
@@ -588,7 +588,7 @@ def build_sotp(
             known -= net_debt.value
     complete = not missing and segment_total is not None
     equity_value = known if complete else None
-    status: Status = (
+    status: DataStatusValue = (
         "ok" if complete else ("partial" if segment_total is not None else "unavailable")
     )
 

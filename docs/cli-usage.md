@@ -2131,6 +2131,37 @@ preserved beside the filed evidence and never merged into it;
 `include_provider: false` returns supplements only. Unstated fields
 are listed in `missing`, never filled with zero or inferred.
 
+**Ownership changes.** `ofclient ownership-changes --manager-cik
+1067983`, `ofclient ownership-changes AAPL --cusip 037833100` or
+`get_ownership_changes(symbol, manager_cik=..., cusip=...)` builds
+timestamped ownership evidence from EDGAR. With a manager CIK, the
+latest 13F-HR/13F-HR/A quarters (bounded by `--max-filings` and
+`--max-archives`, paged by `--quarters`/`--limit`/`--offset`) are
+parsed from the cover page and information-table XML: each aggregated
+position keeps issuer, CUSIP, title of class, value with its unit
+(USD from the 2022-12-31 period onward, USD thousands before, with
+`value_usd` normalized), shares and share type (SH/PRN), put/call,
+investment discretion, other managers and voting authority, plus
+accession and form. Holding dates (`period_end`) stay distinct from
+filing dates. Restatement amendments supersede earlier filings for a
+period; new-holdings amendments add positions. Quarter summaries
+carry total value, top-1/5/10 concentration and HHI, and changes
+compare aggregated positions between the two most recent quarters as
+entries, exits, increases, decreases and unchanged with share/value
+deltas. With a symbol, Schedule 13D/13G filings (current SCHEDULE and
+legacy SC forms, amendments included, bounded by
+`--beneficial-limit`) form a separate timeline with event date,
+reporting persons, aggregate shares, class percent, voting/dispositive
+power and purpose excerpt. With a CUSIP and no manager, one bounded
+EDGAR full-text search samples 13F information tables naming that
+CUSIP for the latest period; `coverage` reports total hits, sampled
+managers, managers/quarters searched and what was not searched, so
+the sample is never read as a holder census. Caller `positions` and
+`beneficial` rows (source and definition preserved) stay labeled
+caller and can drive the same quarter comparison with
+`include_provider: false`. 13F is quarter-end long holdings filed up
+to 45 days later; shorts and intra-quarter trades are not shown.
+
 **Next twelve months.** `ofclient ntm AAPL` or `get_ntm("AAPL")`
 returns four forecast slots, coverage and missing slots by metric, plus
 separate FY1 and FY2 rows. Yahoo's relative 0q is slot one. For dated

@@ -5015,6 +5015,99 @@ def proxy_governance(
         _error_exit("proxy-governance", InvalidArgumentError("Cannot read proxy governance JSON."))
 
 
+@app.command("ownership-changes")
+def ownership_changes(
+    symbol: str | None = typer.Argument(
+        None, help="Issuer ticker for the 13D/13G timeline (optional)"
+    ),
+    manager_cik: str | None = typer.Option(
+        None, "--manager-cik", help="13F manager CIK, e.g. 1067983 (Berkshire Hathaway)."
+    ),
+    cusip: str | None = typer.Option(
+        None,
+        "--cusip",
+        help="Issuer CUSIP: filter a manager portfolio, or sample 13F "
+        "holders by bounded full-text search when no manager is given.",
+    ),
+    quarters: int = typer.Option(2, "--quarters", help="13F quarters to return (1-8)."),
+    limit: int = typer.Option(50, "--limit", help="Positions/changes page size (1-200)."),
+    offset: int = typer.Option(0, "--offset", help="Positions page offset."),
+    max_filings: int = typer.Option(
+        16, "--max-filings", help="Most 13F filings / sampled managers (1-50)."
+    ),
+    beneficial_limit: int = typer.Option(
+        8, "--beneficial-limit", help="Most 13D/13G filings to parse (0-50)."
+    ),
+    max_archives: int = typer.Option(
+        8, "--max-archives", help="Most SEC archive files to read (0-50)."
+    ),
+    path: str | None = typer.Option(
+        None,
+        "--inputs",
+        help="JSON object with caller positions/beneficial rows. Use - for stdin.",
+    ),
+    no_cache: bool = no_cache_option(),
+    fmt: str = output_option(),
+    fields: str | None = fields_option(),
+    config: str | None = typer.Option(
+        os.environ.get("OFCLIENT_CONFIG"), "--config", help=_HELP_CONFIG
+    ),
+) -> None:
+    """
+    Ownership changes: 13F positions and 13D/13G timelines.
+    With --manager-cik, the manager's latest 13F quarters are parsed
+    from EDGAR (amendments resolved, holding dates distinct from
+    filing dates, value unit/share type/put-call/discretion kept)
+    with concentration and entry/exit/share changes. With a symbol,
+    the issuer's bounded Schedule 13D/13G timeline is returned.
+    With --cusip and no manager, a bounded full-text search samples
+    13F holders; coverage discloses total hits and the sample.
+
+    EXAMPLES
+      ofclient ownership-changes --manager-cik 1067983
+      ofclient ownership-changes AAPL --cusip 037833100 --fields quarters,coverage
+    """
+    from pathlib import Path
+
+    try:
+        inputs = None
+        if path:
+            raw = json.loads(
+                sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+            )
+            inputs = raw.get("data") if isinstance(raw, dict) and "data" in raw else raw
+            if not isinstance(inputs, dict):
+                raise InvalidArgumentError("Expected a JSON object of caller inputs.")
+        client = _make_client(config)
+        with capture_cache_activity() as activity:
+            result = client.get_ownership_changes(
+                symbol,
+                manager_cik=manager_cik,
+                cusip=cusip,
+                quarters=quarters,
+                limit=limit,
+                offset=offset,
+                max_filings=max_filings,
+                beneficial_limit=beneficial_limit,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            )
+        _emit(
+            make_envelope(
+                "ownership-changes",
+                result.model_dump(mode="json"),
+                {**activity.metadata, **result.metadata()},
+            ),
+            fmt,
+            fields=fields,
+        )
+    except FinanceError as exc:
+        _error_exit("ownership-changes", exc)
+    except (OSError, ValueError):
+        _error_exit("ownership-changes", InvalidArgumentError("Cannot read ownership JSON."))
+
+
 @app.command()
 def snapshot(
     symbol: str = typer.Argument(..., help="Ticker symbol, e.g. AAPL"),

@@ -1119,6 +1119,27 @@ class SecFilingDocument(FinanceModel):
     fetched_at: datetime
 
 
+class SecFullTextHit(FinanceModel):
+    """One EDGAR full-text search hit (relevance-ordered, bounded)."""
+
+    id: str | None
+    accession: str | None
+    ciks: list[str]
+    display_names: list[str]
+    form: str | None
+    file_date: str | None
+    period_ending: str | None
+    file_type: str | None
+
+
+class SecFullTextResult(FinanceModel):
+    """Bounded EDGAR full-text search result with its total hit count."""
+
+    total: int | None
+    total_relation: str | None
+    hits: list[SecFullTextHit]
+
+
 class SecFilingSection(FinanceModel):
     """One section (or a page of it) of an SEC filing, as plain text.
 

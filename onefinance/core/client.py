@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from onefinance.core.insider_activity import InsiderActivity
     from onefinance.core.model_diff import ModelDiff
     from onefinance.core.ntm import NextTwelveMonths
+    from onefinance.core.ownership_changes import OwnershipChanges
     from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Performance
     from onefinance.core.portfolio import PortfolioReport
@@ -2955,6 +2956,49 @@ class OneFinanceClient:
             inputs=inputs,
             accession=accession,
             max_archives=max_archives,
+            no_cache=no_cache,
+        )
+
+    def get_ownership_changes(
+        self,
+        symbol: str | None = None,
+        *,
+        manager_cik: str | None = None,
+        cusip: str | None = None,
+        quarters: int = 2,
+        limit: int = 50,
+        offset: int = 0,
+        max_filings: int = 16,
+        beneficial_limit: int = 8,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> OwnershipChanges:
+        """13F positions/changes and 13D/13G timelines from EDGAR.
+
+        With manager_cik, the manager's latest 13F quarters are parsed
+        (amendments resolved, holding dates distinct from filing
+        dates) with concentration and entry/exit/share changes versus
+        the prior quarter. With symbol, the issuer's bounded
+        Schedule 13D/13G timeline is returned. With cusip and no
+        manager, one bounded full-text search samples 13F managers
+        holding that CUSIP; coverage discloses the sample. Caller
+        position/beneficial rows in inputs stay labeled caller.
+        """
+        from onefinance.core.ownership_changes import build_ownership_changes
+
+        return build_ownership_changes(
+            self,
+            symbol,
+            manager_cik=manager_cik,
+            cusip=cusip,
+            quarters=quarters,
+            limit=limit,
+            offset=offset,
+            max_filings=max_filings,
+            beneficial_limit=beneficial_limit,
+            max_archives=max_archives,
+            inputs=inputs,
             no_cache=no_cache,
         )
 

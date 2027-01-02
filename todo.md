@@ -610,7 +610,7 @@ existing ofclient commands and sharing inputs across analyses.
 - [x] R054 **Proxy and governance data** (Adapter)
   Extract DEF 14A leadership, tenure, board independence, compensation
   incentives, insider stakes and related-party disclosures with filing dates.
-- [ ] R056 **Ownership changes** (Adapter)
+- [x] R056 **Ownership changes** (Adapter)
   Build timestamped 13F positions, concentration, entries and exits. Track 13D
   and 13G amendments separately. Keep holding dates distinct from filing dates.
   Page by quarter and manager with accession, amendments, value unit, share

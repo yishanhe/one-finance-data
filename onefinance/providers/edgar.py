@@ -49,6 +49,8 @@ from onefinance.core.models import (
     IncomeStatement,
     SecFiling,
     SecFilingDocument,
+    SecFullTextHit,
+    SecFullTextResult,
     SecSubmissionsResult,
     StatementCitation,
 )
@@ -557,6 +559,60 @@ class SecEdgarProvider(HttpProviderMixin, BaseProvider):
             html=resp.content.decode("utf-8", errors="replace"),
             source=_SOURCE,
             fetched_at=utc_now(),
+        )
+
+    def search_13f_information_tables(
+        self, cusip: str, start: date, end: date
+    ) -> SecFullTextResult:
+        """One bounded EDGAR full-text search for 13F tables naming *cusip*.
+
+        The search index returns relevance-ordered hits and a total that
+        can run to thousands of managers for one quarter, so callers must
+        treat any sample as partial coverage. Requests share the EDGAR
+        pacing above (10 req/s ceiling).
+        """
+        resp = self._request(
+            "GET",
+            "https://efts.sec.gov/LATEST/search-index",
+            params={
+                "q": f'"{cusip}"',
+                "forms": "13F-HR,13F-HR/A",
+                "dateRange": "custom",
+                "startdt": start.isoformat(),
+                "enddt": end.isoformat(),
+            },
+            headers={"User-Agent": self._user_agent},
+        )
+        self._raise_for_status(resp)
+        data = resp.json()
+        hits = data.get("hits") if isinstance(data, dict) else None
+        if not isinstance(hits, dict):
+            raise ProviderError(
+                code="PROVIDER_ERROR",
+                message="SEC EDGAR full-text search returned an unexpected shape",
+                provider=self.name,
+                retry_safe=False,
+            )
+        total = hits.get("total") or {}
+        rows = []
+        for hit in hits.get("hits") or []:
+            source = hit.get("_source") or {}
+            rows.append(
+                SecFullTextHit(
+                    id=hit.get("_id"),
+                    accession=source.get("adsh"),
+                    ciks=source.get("ciks") or [],
+                    display_names=source.get("display_names") or [],
+                    form=source.get("form"),
+                    file_date=source.get("file_date"),
+                    period_ending=source.get("period_ending"),
+                    file_type=source.get("file_type"),
+                )
+            )
+        return SecFullTextResult(
+            total=total.get("value"),
+            total_relation=total.get("relation"),
+            hits=rows,
         )
 
     # -------------------------------------------------------------------

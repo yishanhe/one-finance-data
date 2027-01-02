@@ -2052,6 +2052,48 @@ def build_server(
         )
 
     @tool
+    def get_ownership_changes(
+        symbol: str | None = None,
+        manager_cik: str | None = None,
+        cusip: str | None = None,
+        quarters: int = 2,
+        limit: int = 50,
+        offset: int = 0,
+        max_filings: int = 16,
+        beneficial_limit: int = 8,
+        max_archives: int = 8,
+        inputs: dict[str, Any] | None = None,
+        no_cache: bool = False,
+    ) -> dict[str, Any]:
+        """13F positions/changes and 13D/13G timelines from EDGAR.
+
+        manager_cik parses the manager's latest 13F quarters with
+        amendments resolved, concentration, and entry/exit/share
+        changes; symbol returns the issuer's bounded 13D/13G
+        timeline with beneficial percent and purpose; cusip without
+        a manager samples 13F holders by bounded full-text search.
+        Holding dates stay distinct from filing dates; coverage
+        states managers/quarters searched and what was not.
+        """
+        return _call(
+            "ownership-changes",
+            lambda: c().get_ownership_changes(
+                symbol,
+                manager_cik=manager_cik,
+                cusip=cusip,
+                quarters=quarters,
+                limit=limit,
+                offset=offset,
+                max_filings=max_filings,
+                beneficial_limit=beneficial_limit,
+                max_archives=max_archives,
+                inputs=inputs,
+                no_cache=no_cache,
+            ),
+            quality=lambda r: r.metadata(),
+        )
+
+    @tool
     def get_ticker_snapshot(
         symbol: str,
         include_options: bool = True,

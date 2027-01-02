@@ -99,6 +99,7 @@ _FRESHNESS: dict[str, str] = {
     "peer-read-through": "A",
     "unit-economics": "A",
     "proxy-governance": "A",
+    "ownership-changes": "A",
     "snapshot": "B",
     "maxpain": "B",
     "performance": "A",
@@ -439,6 +440,10 @@ _EXAMPLES: dict[str, list[str]] = {
     "proxy-governance": [
         "ofclient proxy-governance AAPL",
         "ofclient proxy-governance JPM --fields leadership,directors,board_independence",
+    ],
+    "ownership-changes": [
+        "ofclient ownership-changes --manager-cik 1067983",
+        "ofclient ownership-changes AAPL --cusip 037833100 --fields quarters,coverage",
     ],
     "snapshot": [
         "ofclient snapshot AAPL",
@@ -1268,6 +1273,7 @@ def _output_contract(name: str) -> dict[str, Any]:
     from onefinance.core.identity import IdentityCheck, Listing
     from onefinance.core.model_diff import ModelCell, ModelChange, ModelDiff
     from onefinance.core.ntm import FourQuarterMetric, NextTwelveMonths
+    from onefinance.core.ownership_changes import OwnershipChanges
     from onefinance.core.peer_readthrough import PeerReadThrough
     from onefinance.core.performance import Drawdown, Performance, PerformanceRow, Regression
     from onefinance.core.portfolio import PortfolioReport
@@ -1376,6 +1382,7 @@ def _output_contract(name: str) -> dict[str, Any]:
         "peer-read-through": PeerReadThrough,
         "unit-economics": UnitEconomics,
         "proxy-governance": ProxyGovernance,
+        "ownership-changes": OwnershipChanges,
         "snapshot": TickerSnapshot,
     }
 
@@ -1735,6 +1742,36 @@ def _output_contract(name: str) -> dict[str, Any]:
                 "clawback/hedging policies, insider and 5% stakes, "
                 "related-party disclosures with spans. Unstated fields "
                 "stay null with a reason; caller supplements separate.",
+            )
+        if name == "ownership-changes":
+            from onefinance.core.ownership_changes import (
+                BeneficialFiling,
+                OwnershipInputs,
+                QuarterSummary,
+            )
+            from onefinance.core.ownership_changes import Change as OwnershipChange
+            from onefinance.core.ownership_changes import Coverage as OwnershipCoverage
+            from onefinance.core.ownership_changes import Position as OwnershipPosition
+
+            base.update(
+                python_method="get_ownership_changes",
+                mcp_tool="get_ownership_changes",
+                input_schema=OwnershipInputs.model_json_schema(),
+                quarter_fields=describe(QuarterSummary)["fields"],
+                position_fields=describe(OwnershipPosition)["fields"],
+                change_fields=describe(OwnershipChange)["fields"],
+                beneficial_fields=describe(BeneficialFiling)["fields"],
+                coverage_fields=describe(OwnershipCoverage)["fields"],
+                change_kinds=["entry", "exit", "increase", "decrease", "unchanged"],
+                statuses=["ok", "partial", "unavailable"],
+                coverage="Manager 13F-HR/A quarters from EDGAR "
+                "submissions (bounded max_filings/archives, amendments "
+                "resolved, holding vs filing dates separate, value "
+                "unit/share type/put-call/discretion/voting kept) with "
+                "concentration and entry/exit changes; issuer Schedule "
+                "13D/13G timeline separately; optional CUSIP full-text "
+                "13F sample with total hits and sampled managers "
+                "disclosed. Caller rows stay labeled caller.",
             )
         if name == "social":
             from onefinance.core.social import SocialDay, SocialInput, ToneScore

@@ -41,6 +41,7 @@ from onefinance.core.quality import normalize_ratios
 from onefinance.providers._consensus import breadth, covered
 from onefinance.providers._fiscal import optional_date
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._news import NewsBatch, event_fields
 from onefinance.providers._statements import FieldMap, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
@@ -679,8 +680,9 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                 params["time_to"] = (stop + timedelta(minutes=1)).strftime("%Y%m%dT%H%M")
         data = self._get("NEWS_SENTIMENT", params)
 
-        articles: list[NewsArticle] = []
-        for item in data.get("feed", []):
+        feed = data.get("feed", [])
+        articles = NewsBatch(len(feed))
+        for item in feed:
             if len(articles) >= limit:
                 break
             if not isinstance(item, dict):
@@ -697,6 +699,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
                 if isinstance(tag, dict) and (ticker := _av_str(tag.get("ticker")))
             ]
             if sym and not any(t.symbol == sym for t in tags):
+                articles.rejected_tags += 1
                 continue
             try:
                 published_at = _parse_av_datetime(item.get("time_published", ""))
@@ -713,6 +716,7 @@ class AlphaVantageProvider(HttpProviderMixin, BaseProvider):
             articles.append(
                 NewsArticle(
                     symbol=sym,
+                    **event_fields(item),
                     title=title,
                     publisher=publisher,
                     link=url,

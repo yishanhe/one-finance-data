@@ -46,6 +46,7 @@ from onefinance.core.quality import normalize_ratios
 from onefinance.providers._consensus import breadth, covered
 from onefinance.providers._fiscal import issuer_period, optional_date, statement_period
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._news import NewsBatch, event_fields
 from onefinance.providers._statements import FieldMap, sec_reference, statement_fields
 from onefinance.providers._utils import (
     _safe_float,
@@ -709,13 +710,14 @@ class FinnhubProvider(HttpProviderMixin, BaseProvider):
         if not data or not isinstance(data, list):
             return []
 
-        articles = []
+        articles = NewsBatch(len(data))
         for n in data[:limit]:
             try:
                 published_at = news_epoch(n.get("datetime"))
                 articles.append(
                     NewsArticle(
                         symbol=sym,
+                        **event_fields(n),
                         provider_id=str(n["id"]) if n.get("id") is not None else None,
                         related_symbols=[
                             t.strip().upper()

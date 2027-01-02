@@ -2728,9 +2728,12 @@ quote only. Check `target_error` and `rating_error` when only one feed answered.
 **News search.** Omit the symbol for market news. Use `--keyword` for a
 case-insensitive literal match on the title, summary, topics or keywords.
 The default searches one recent feed (up to 50 rows). Add `--history` with
-both bounds to request a provider window (up to 1,000 rows from one request).
-Finnhub supports ticker history. Alpha Vantage and Massive also accept
-market windows, subject to access. Dates are inclusive UTC days. Timestamps
+both bounds for up to eight provider queries per cache miss. Finnhub
+refills ticker history by date. Alpha Vantage splits full windows and
+Massive follows continuations. Both also accept market windows when
+authorized. Inspect `metadata.archive` for request limits, uncovered dates,
+overlap and revisions. `issuer_tag` describes provider attribution.
+`matched_rows` counts articles. `verified_issuer_events` stays null. Dates are inclusive UTC days. Timestamps
 require an offset. Time filters exclude unknown publication times.
 Yahoo's `listed_at` and retrieval time never replace `published_at`.
 

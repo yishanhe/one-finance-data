@@ -26,6 +26,7 @@ import logging
 import os
 from datetime import UTC, date, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -43,6 +44,7 @@ from onefinance.core.models import (
     option_quote_quality,
 )
 from onefinance.providers._http import HttpProviderMixin
+from onefinance.providers._news import NewsBatch, event_fields
 from onefinance.providers._utils import (
     _safe_float,
     _safe_int,
@@ -372,6 +374,7 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
         *,
         start: datetime | None = None,
         stop: datetime | None = None,
+        cursor: str | None = None,
     ) -> list[NewsArticle]:
         now = utc_now()
         sym = normalize_symbol(symbol) if symbol else None
@@ -382,10 +385,23 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
             params.update(
                 {"published_utc.gte": start.isoformat(), "published_utc.lte": stop.isoformat()}
             )
-        data = self._get("/v2/reference/news", params=params)
-
-        articles: list[NewsArticle] = []
-        for item in data.get("results") or []:
+        path = "/v2/reference/news"
+        if cursor:
+            params = {"cursor": cursor}
+        data = self._get(path, params=params)
+        results = data.get("results") or []
+        articles = NewsBatch(len(results))
+        # Only reuse the cursor on our configured endpoint. Never forward a URL.
+        if start and (url := data.get("next_url")):
+            try:
+                parts = urlsplit(url if isinstance(url, str) else "")
+                cursors = parse_qs(parts.query, keep_blank_values=True).get("cursor", [])
+                if parts.path == path and len(cursors) == 1 and cursors[0].strip():
+                    articles.next_cursor = cursors[0]
+            except ValueError:
+                articles.next_cursor = None
+            articles.invalid_cursor = articles.next_cursor is None
+        for item in results:
             try:
                 publisher_obj = item.get("publisher") or {}
                 publisher = publisher_obj.get("name") or "Unknown"
@@ -397,6 +413,7 @@ class MassiveProvider(HttpProviderMixin, BaseProvider):
                 articles.append(
                     NewsArticle(
                         symbol=sym,
+                        **event_fields(item),
                         title=title,
                         publisher=publisher,
                         link=url,

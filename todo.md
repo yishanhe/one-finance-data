@@ -519,12 +519,11 @@ existing ofclient commands and sharing inputs across analyses.
   or R070 and R146 inputs. Mark uncovered sessions and conflicts with
   provider aliases. Twelve Data returns one META label for the entire
   June 8–10, 2022 window. Test venue transfers and ticker reuse.
-- [ ] R134 **News archive coverage** (Adapter)
-  Follow provider continuations or partition time windows beyond R118's
-  single response. Track holes, caps, revisions, boundary duplicates and
-  unverified issuer tags. Preserve explicitly sourced event types and impact
-  scores with their units when a provider supplies them. Keep article counts
-  distinct from verified issuer events.
+- [x] R134 **News archive coverage** (Adapter)
+  R118 history follows Massive continuations, splits full Alpha Vantage
+  windows and refills Finnhub dates. Report gaps, limits, revisions,
+  overlap and issuer tags. Keep provider event types and unit-bearing
+  impact separate from article counts and unverified issuer events.
 - [ ] R123 **Article evidence by ID** (Source)
   Resolve R118 IDs to authorized detail with source URL, related listings,
   dated figures, attributed quotes and explicit missing fields. Retain the

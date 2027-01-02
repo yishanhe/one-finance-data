@@ -106,6 +106,7 @@ from onefinance.core.models import (
     IpoCalendarEntry,
     MarketSentiment,
     MarketStatus,
+    NewsArchive,
     NewsArticle,
     OptionChain,
     OptionsAnalytics,
@@ -2329,17 +2330,27 @@ class OneFinanceClient:
         """Search market or ticker news. Pass next_cursor with identical filters.
 
         Dates and offset-aware timestamps are inclusive. Use history=True with
-        both bounds for a provider date query. No feed guarantees completeness.
+        both bounds for up to eight provider queries. Inspect page.archive
+        for gaps and limits. No feed guarantees completeness.
         """
         from onefinance.core.news import NewsQuery, ordered_feed
 
         query = NewsQuery.parse(symbol, since, until, keyword, history, provider, limit, cursor)
         sym = query.symbol
 
-        def fetch_news(current_provider: BaseProvider) -> list[NewsArticle]:
+        def fetch_news(current_provider: BaseProvider) -> list[NewsArticle] | NewsArchive:
             if history:
-                rows = current_provider.query_news(sym, 1000, start=query.start, stop=query.stop)
-            elif sym is None:
+                from onefinance.core.news_archive import fetch_archive
+
+                archive = fetch_archive(current_provider, query)
+                _require_rows(
+                    archive.articles,
+                    forced=provider is not None,
+                    provider=current_provider,
+                    what=f"news articles for {sym or 'the market'}",
+                )
+                return archive
+            if sym is None:
                 rows = current_provider.query_news(None, _NEWS_FETCH_MAX)
             else:
                 rows = current_provider.get_news(sym, limit=_NEWS_FETCH_MAX)
@@ -2352,16 +2363,17 @@ class OneFinanceClient:
                 )
             )
 
-        def remember_source(rows: list[NewsArticle]) -> None:
+        def remember_source(result: list[NewsArticle] | NewsArchive) -> None:
+            rows = result.articles if isinstance(result, NewsArchive) else result
             # A forced retry can recover from the same source's earlier routed answer.
             stale = self._config.stale
             seconds = stale.ttl_for("news")
             if rows and stale.enabled and seconds and all(r.source == rows[0].source for r in rows):
                 self._cache.set_last_known_good(
-                    query.key(rows[0].source), rows, seconds, tag="news"
+                    query.key(rows[0].source), result, seconds, tag="news"
                 )
 
-        articles: list[NewsArticle] = self._cached_fetch(
+        articles: list[NewsArticle] | NewsArchive = self._cached_fetch(
             cache_key=query.key(provider),
             # Recent-only sources must not be negative-cached for the ticker
             # when an archive lookup is unsupported.

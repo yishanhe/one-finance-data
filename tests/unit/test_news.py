@@ -181,3 +181,137 @@ def test_unsupported_queries_do_not_return_a_different_feed(
         pytest.raises(InvalidArgumentError),
     ):
         c.get_news(**args)
+
+
+def test_archive_revisions_across_continuations_and_disk_cache(tmp_path: Path) -> None:
+    from onefinance.providers.massive import MassiveProvider
+
+    first = dict(
+        id="wire",
+        article_url="https://example.org/wire",
+        title="Preliminary",
+        published_utc="2024-01-03T09:00:00Z",
+        tickers=["ABC"],
+    )
+    corrected = first | dict(title="Corrected", event_type="guidance", impact=3, impact_unit="bps")
+    other = dict(
+        article_url="https://example.org/story",
+        title="Other",
+        impact=5,
+        published_utc="2024-01-01T10:00:00Z",
+    )
+    url = "https://api.massive.com/v2/reference/news?cursor=upstream"
+    pages = [dict(results=[first], next_url=url), dict(results=[corrected, other], next_url=url)]
+    args = [
+        "news",
+        "ABC",
+        "--history",
+        "--since",
+        "2024-01-01",
+        "--until",
+        "2024-01-03",
+        "--limit",
+        "1",
+    ]
+    provider = MassiveProvider(api_key="test")
+    with (
+        patch.object(provider, "_get", side_effect=pages),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as c,
+    ):
+        result = invoke(c, args)
+        meta = result["metadata"]
+        evidence = meta["archive"]
+        assert "upstream" not in str(result)
+        assert evidence["windows"][-1]["issues"] == ["repeated_continuation"]
+        assert evidence["unobserved_dates"] == [dict(since="2024-01-02", until="2024-01-02")]
+        assert evidence["boundary_duplicates"] == 1 and meta["matched_rows"] == 2
+        assert meta["issuer_tag_counts"] == dict(matched=1, missing=1, other=0, market=0)
+        assert meta["event_typed_articles"] == 1 and meta["verified_issuer_events"] is None
+        (article,) = result["data"]
+        assert (article["title"], article["impact"], article["impact_unit"]) == (
+            "Corrected",
+            3,
+            "bps",
+        )
+        versions = evidence["revisions"][article["article_id"]]
+        assert len(versions) == 2 and versions[-1] == article["revision"]
+        assert invoke(c, [*args, "--keyword", "Preliminary"])["data"] == []
+    provider = MassiveProvider(api_key="test")
+    with (
+        patch.object(provider, "_get", return_value=dict(results=[first, other])),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as c,
+    ):
+        second = invoke(c, [*args, "--cursor", meta["next_cursor"]])
+        assert second["metadata"]["archive"] == evidence
+        assert second["data"][0]["impact"] is None
+        with pytest.raises(InvalidArgumentError, match="Restart"):
+            c.get_news(
+                "ABC",
+                history=True,
+                since="2024-01-01",
+                until="2024-01-03",
+                cursor=meta["next_cursor"],
+                no_cache=True,
+            )
+
+
+def test_archive_split_uses_raw_rows_before_tag_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from onefinance.providers.alpha_vantage import AlphaVantageProvider
+    from tests.unit.test_alpha_vantage_provider import _NEWS_PAYLOAD
+
+    monkeypatch.setattr("onefinance.core.news_archive._LIMIT", 2)
+    latest = _NEWS_PAYLOAD["feed"][0]
+    assert isinstance(latest, dict)
+    older = latest | dict(
+        title="Earlier", time_published="20240105T142900", url="https://example.org/first"
+    )
+    provider = AlphaVantageProvider(api_key="test")
+    with (
+        patch.object(
+            provider, "_get", side_effect=[_NEWS_PAYLOAD, dict(feed=[latest]), dict(feed=[older])]
+        ),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as c,
+    ):
+        page = c.get_news(
+            "AAPL", history=True, since="2024-01-05T14:29Z", until="2024-01-05T14:30Z"
+        )
+        assert [a.title for a in page] == ["Apple Reports Record Revenue", "Earlier"]
+        assert page.archive and page.archive["requests"] == 3
+        window = page.archive["windows"][0]
+        assert window["rejected_tags"] == 1 and "row_limit" in window["issues"]
+        assert page.archive["unresolved_until"] is None
+
+
+@pytest.mark.parametrize("limited", [True, False])
+def test_finnhub_unfinished_refill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limited: bool
+) -> None:
+    from onefinance.core.errors import RateLimitError
+    from onefinance.providers.finnhub import FinnhubProvider
+
+    monkeypatch.setattr("onefinance.core.news_archive._MAX_REQUESTS", 2)
+    story = dict(headline="Watch", datetime=1704196800, related="DEF", id=1)
+    more = dict(headline="More", datetime=1704153600, related="ABC", id=2)
+    provider = FinnhubProvider(api_key="test")
+    with (
+        patch.object(
+            provider,
+            "_get",
+            side_effect=[
+                [story],
+                RateLimitError("finnhub", "slow down") if limited else [story, more],
+            ],
+        ),
+        OneFinanceClient(provider, cache_dir=tmp_path, audit=False) as c,
+    ):
+        page = c.get_news("ABC", history=True, since="2024-01-01", until="2024-01-03")
+        assert page.archive and page[0].issuer_tag == "other"
+        last = page.archive["windows"][-1]
+        if limited:
+            assert len(page) == 1 and last["error_code"] == "PROVIDER_QUOTA_EXHAUSTED"
+            assert page.archive["unresolved_until"].startswith("2024-01-02")
+        else:
+            assert len(page) == 2 and "request_limit" in last["issues"]
+            assert page.archive["unresolved_until"].startswith("2024-01-01")

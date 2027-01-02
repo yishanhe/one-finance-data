@@ -2344,9 +2344,9 @@ ofclient news --keyword earnings --limit 5 --cursor "$NEXT_CURSOR"
 ```
 
 Copy `metadata.next_cursor` into `NEXT_CURSOR` to continue. Keep the symbol,
-provider, dates, keyword and history mode fixed. If the sequence changes,
-restart from the first page. Cursors page through one response, up to 50
-recent rows or 1,000 archive rows. `coverage` is `recent_feed` or
+provider, dates, keyword and history mode fixed. If the sequence changes
+or a story is revised, restart from the first page. Cursors page through
+a cached feed of up to 50 recent rows or a bounded archive. `coverage` is `recent_feed` or
 `provider_window`. Filtered results have partial quality and
 `history_complete` is always false. `matched_rows` counts all matches after
 deduplication and before paging. `duplicates_removed` counts repeated article
@@ -2358,7 +2358,31 @@ time. Different URLs for syndicated copies may survive.
 the article is about the issuer. Alpha Vantage ticker queries require a
 matching sentiment tag. Inspect `ticker_sentiment` for per-symbol scores,
 relevance or reasoning. Article sentiment and topic relevance are separate.
-`event_type` and `impact` remain null without explicit source evidence.
+`issuer_tag` is `matched`, `other`, `missing` or `market`. The metadata
+counts tags and event-typed articles across matches before paging.
+Only explicit provider fields populate `event_type` and the pair `impact`
+and `impact_unit`. `verified_issuer_events` stays null.
+
+For `--history`, inspect `metadata.archive` (Python `page.archive`).
+A cache miss permits eight queries to the selected provider, each asking
+for up to 1,000 rows where supported. Finnhub can truncate below 250 rows,
+so the next request covers the oldest observed day and earlier days.
+A single day may still be truncated. Alpha Vantage splits full windows
+down to a minute, before ticker filtering. Massive follows provider cursors
+and stops on a malformed or repeated continuation.
+
+- `windows` lists UTC bounds, raw and parsed counts, rejected ticker tags,
+  observed times, issues and any error code after a partial fetch.
+- `unobserved_dates` lists UTC days without observed publications before
+  keyword filtering. Silence and incomplete data can look alike.
+  `unresolved_until` marks the upper bound of unfinished work. Retry with
+  a narrower date range when paging or request limits intervene.
+- `boundary_duplicates` counts stories repeated across provider requests.
+  Archive deduplication precedes keyword search. For the same ID the latest
+  response wins. `revisions` lists distinct content fingerprints observed
+  per changed article during this fetch. A later refresh can invalidate a
+  local cursor even when the publication time stays the same.
+
 Multi-row tables show publication time, publisher and title by default.
 Use JSON for pagination and the full record.
 

@@ -2710,8 +2710,9 @@ def news(
     """Search ticker or market news, newest first. Coverage is limited.
 
     Recent queries search one cached feed. --history queries provider dates
-    with Finnhub (ticker only), Massive or Alpha Vantage. Repeat the query
-    with --cursor to continue. Restart if the article sequence changes.
+    with Finnhub (ticker only), Massive or Alpha Vantage. See metadata.archive
+    for gaps and request limits. Repeat filters with --cursor to continue.
+    Restart if the articles change.
 
     EXAMPLES
       ofclient news --keyword earnings

@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from onefinance.cache.keys import make_key
 from onefinance.core._symbols import normalize_symbol
 from onefinance.core.errors import InvalidArgumentError
-from onefinance.core.models import NewsArticle
+from onefinance.core.models import NewsArchive, NewsArticle
 
 
 def news_key(
@@ -29,7 +29,7 @@ def news_key(
         provider=provider,
         start=start,
         stop=stop,
-        version=3,
+        version=4,
     )
 
 
@@ -94,8 +94,40 @@ def ordered_feed(rows: list[NewsArticle]) -> list[NewsArticle]:
     for row in rows:
         stamp = row.published_at
         published = stamp.astimezone(UTC) if stamp and stamp.tzinfo else None
+        tags = {s.upper() for s in row.related_symbols}
+        tags.update(tag.symbol.upper() for tag in row.ticker_sentiment)
+        issuer_tag = (
+            "market"
+            if not row.symbol
+            else "matched"
+            if row.symbol in tags
+            else "other"
+            if tags
+            else "missing"
+        )
+        content = row.model_dump(
+            mode="json",
+            exclude={
+                "symbol",
+                "fetched_at",
+                "via_search",
+                "link",
+                "listed_at",
+                "article_id",
+                "issuer_tag",
+                "revision",
+                "published_at",
+            },
+        )
         items.append(
-            row.model_copy(update={"article_id": _identity(row), "published_at": published})
+            row.model_copy(
+                update=dict(
+                    article_id=_identity(row),
+                    published_at=published,
+                    issuer_tag=issuer_tag,
+                    revision=_digest([str(published), content]),
+                )
+            )
         )
     return sorted(
         items, key=lambda r: r.published_at or datetime.min.replace(tzinfo=UTC), reverse=True
@@ -178,12 +210,21 @@ class NewsPage(list[NewsArticle]):
 
     history_complete = False
 
-    def __init__(self, feed: list[NewsArticle], query: NewsQuery):
-        self.feed_sources = sorted({r.source for r in feed})
-        self.feed_rows = len(feed)
+    def __init__(self, feed: list[NewsArticle] | NewsArchive, query: NewsQuery):
+        self.archive = None
+        self.duplicates = 0
+        if isinstance(feed, NewsArchive):
+            from onefinance.core.news_archive import coverage
+
+            self.archive = coverage(feed, query)
+            self.feed_sources = [feed.source]
+            self.duplicates = sum(w.parsed_rows for w in feed.windows) - len(feed.articles)
+            feed = feed.articles
+        else:
+            self.feed_sources = sorted({r.source for r in feed})
+        self.feed_rows = len(feed) + self.duplicates
         self.via_search = any(r.via_search for r in feed)
         self.excluded_undated = 0
-        self.duplicates = 0
         self.coverage = "provider_window" if query.history else "recent_feed"
         self.filtered = bool(query.keyword or query.start or query.stop)
         seen: set[str] = set()
@@ -218,7 +259,12 @@ class NewsPage(list[NewsArticle]):
                 continue
             unique.append(article)
         self.matched_rows = len(unique)
-        snapshot = _digest([[r.source, r.article_id, str(r.published_at)] for r in unique])
+        self.tag_counts = {
+            tag: sum(a.issuer_tag == tag for a in unique)
+            for tag in ("matched", "missing", "other", "market")
+        }
+        self.typed_articles = sum(bool(a.event_type) for a in unique)
+        snapshot = _digest([[r.source, r.article_id, r.revision] for r in unique])
         if query.snapshot and (query.snapshot != snapshot or query.offset >= len(unique)):
             raise InvalidArgumentError(
                 "News feed changed or cursor expired. Restart at the first page."
@@ -247,9 +293,14 @@ def news_metadata(rows: list[NewsArticle]) -> dict[str, Any]:
             coverage=rows.coverage,
             excluded_undated=rows.excluded_undated,
             duplicates_removed=rows.duplicates,
+            issuer_tag_counts=rows.tag_counts,
+            event_typed_articles=rows.typed_articles,
+            verified_issuer_events=None,
             matched_rows=rows.matched_rows,
             next_cursor=rows.next_cursor,
         )
+        if rows.archive is not None:
+            meta["archive"] = rows.archive
         if rows.filtered:
             meta["data_quality"] = "partial"
     if (isinstance(rows, NewsPage) and rows.via_search) or any(r.via_search for r in rows):

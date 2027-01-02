@@ -1437,6 +1437,11 @@ def _output_contract(name: str) -> dict[str, Any]:
             base["change_fields"] = describe(Change)["fields"]
             base["snapshot_fields"] = describe(EstimateSnapshot)["fields"]
         if name == "news":
+            base["archive_window_fields"] = describe(m.NewsWindow)["fields"]
+            base["archive"] = (
+                "metadata.archive includes windows, request_limit, requests, unobserved_dates, "
+                "unresolved_until, boundary_duplicates and revisions. Counts refer to articles."
+            )
             base["topic_fields"] = describe(m.NewsTopic)["fields"]
             base["ticker_sentiment_fields"] = describe(m.TickerSentiment)["fields"]
             base["pagination"] = (

@@ -566,6 +566,8 @@ class NewsArticle(FinanceModel):
 
     symbol: Symbol | None
     article_id: str | None = None
+    revision: str | None = None
+    issuer_tag: Literal["matched", "missing", "other", "market"] | None = None
     provider_id: str | None = None
     related_symbols: list[str] = Field(default_factory=list)
     topics: list[NewsTopic] = Field(default_factory=list)
@@ -576,6 +578,7 @@ class NewsArticle(FinanceModel):
     overall_sentiment_score: float | None = None
     ticker_sentiment: list[TickerSentiment] = Field(default_factory=list)
     impact: float | None = None
+    impact_unit: str | None = None
     title: str
     publisher: str
     link: str
@@ -585,6 +588,30 @@ class NewsArticle(FinanceModel):
     summary: str | None = None
     source: str
     fetched_at: datetime
+
+
+class NewsWindow(FinanceModel):
+    since: datetime
+    until: datetime
+    raw_rows: int
+    parsed_rows: int
+    rejected_tags: int = 0
+    earliest: datetime | None
+    latest: datetime | None
+    issues: list[str]
+    error_code: str | None = None
+
+
+class NewsArchive(FinanceModel):
+    """Cache the evidence with its articles, including empty forced responses."""
+
+    source: str
+    fetched_at: datetime
+    articles: list[NewsArticle]
+    windows: list[NewsWindow]
+    unresolved_until: datetime | None = None
+    boundary_duplicates: int = 0
+    revisions: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class CorporateAction(FinanceModel):
